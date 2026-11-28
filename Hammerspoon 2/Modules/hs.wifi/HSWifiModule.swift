@@ -210,7 +210,7 @@ private enum HSWifiError: LocalizedError {
 ///   - countryCode?: {string} The network's country code. Absent without Location Services authorization
 ///   - beaconInterval: {number} The beacon interval, in milliseconds
 ///   - security: {string[]} The kinds of security the network supports
-///   - phyModes: {string[]} The PHY modes the network supports, e.g. `"802.11ax"`
+///   - phyModes: {string[]} The PHY modes the network supports, e.g. `"AX"` for 802.11ax
 ///   - wlanChannel: {HSWifiChannel} The network's channel
 ///   - informationElementData: {number[]} The raw beacon/probe-response data, as byte values (0-255) rather than a string, since it can contain sequences that are unsafe to render as text
 @objc protocol HSWifiModuleAPI: JSExport {
@@ -240,7 +240,7 @@ private enum HSWifiError: LocalizedError {
     ///   - bssid?: {string} The MAC address of the access point it's using
     ///   - security: {string} The security of the network it's on
     ///   - interfaceMode: {string} e.g. `"Station"`
-    ///   - activePHYMode: {string} e.g. `"802.11ax"`
+    ///   - activePHYMode: {string} e.g. `"AX"` for 802.11ax
     ///   - rssi: {number} Signal strength in dBm
     ///   - noise: {number} Noise in dBm
     ///   - transmitRate: {number} The transmit rate, in Mbps

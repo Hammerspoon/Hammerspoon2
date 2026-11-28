@@ -14,7 +14,7 @@ import JavaScriptCore
 ///
 /// - Typedef HSMenuShortcut: A keyboard shortcut spelled out, for the `shortcut` of a menu item. Modifier and key names are the same as for `hs.hotkey.bind()`
 ///   - mods?: {string[]} The modifier keys, e.g. `["cmd", "shift"]`. Leave out for no modifiers
-///   - key: {string} The key: a character, a key name such as `"return"`, `"delete"`, `"left"` or `"f5"`, or the symbol a menu draws for it such as `"↩"`
+///   - key: {string | number} The key: a numeric virtual key code, a character, a key name such as `"return"`, `"delete"`, `"left"` or `"f5"`, or the symbol a menu draws for it such as `"↩"`
 /// - Typedef HSMenuItem: An item in a menu built from JavaScript, for `HSMenuBarItem.setMenu()`, `HSMenuBarItem.popUpMenu()` and `hs.dockicon.setMenu()`
 ///   - title: {string} The item's label. Use `"-"` for a separator line
 ///   - fn?: {() => void} Called when the item is chosen

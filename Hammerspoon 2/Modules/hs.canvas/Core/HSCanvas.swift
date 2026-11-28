@@ -40,8 +40,8 @@ import SwiftUI
 ///   - trackMouseEnterExit?: {boolean} Report the mouse entering and leaving the element to the mouse callback
 ///   - trackMouseMove?: {boolean} Report the mouse moving over the element to the mouse callback
 ///   - rotation?: {number} Degrees to rotate the element by, about `rotationPoint`
-///   - rotationPoint?: {{x: number | string, y: number | string}} The point to rotate about. Defaults to the centre of the element's bounds
-///   - transformation?: {{m11: number, m12: number, m21: number, m22: number, tX: number, tY: number}} An affine transformation matrix, used instead of `rotation`
+///   - rotationPoint?: {{x?: number | string, y?: number | string}} The point to rotate about. Defaults to the centre of the element's bounds
+///   - transformation?: {{m11?: number, m12?: number, m21?: number, m22?: number, tX?: number, tY?: number}} An affine transformation matrix, used instead of `rotation`. Missing entries are the identity matrix's
 ///   - windingRule?: {"nonZero" | "evenOdd"} How overlapping parts of a built-up path are filled. Defaults to `"nonZero"`
 ///   - fillColor?: {string | HSColor | HSCanvasColor} The colour to fill the shape with
 ///   - strokeColor?: {string | HSColor | HSCanvasColor} The colour to outline the shape with
@@ -49,17 +49,17 @@ import SwiftUI
 ///   - fillGradient?: {"linear" | "radial"} Fill with a gradient instead of `fillColor`
 ///   - fillGradientColors?: {(string | HSColor | HSCanvasColor)[]} The gradient's colours, at least two, evenly spaced
 ///   - fillGradientAngle?: {number} The angle of a linear gradient, in degrees. Defaults to `0`
-///   - fillGradientCenter?: {{x: number | string, y: number | string}} The centre of a radial gradient. Defaults to the centre of the shape's bounds
-///   - frame?: {{x: number | string, y: number | string, w: number | string, h: number | string}} The bounds of a `rectangle`, `oval`, `ellipticalArc`, `text`, `image` or `canvas`. Defaults to the whole canvas
-///   - roundedRectRadii?: {number | {xRadius: number, yRadius: number}} The corner radius of a `rectangle`
-///   - center?: {{x: number | string, y: number | string}} The centre of a `circle` or `arc`. Defaults to the centre of the canvas
+///   - fillGradientCenter?: {{x?: number | string, y?: number | string}} The centre of a radial gradient. Defaults to the centre of the shape's bounds
+///   - frame?: {{x?: number | string, y?: number | string, w?: number | string, h?: number | string}} The bounds of a `rectangle`, `oval`, `ellipticalArc`, `text`, `image` or `canvas`. Defaults to the whole canvas; a missing `x` or `y` is `0`, and a missing `w` or `h` is the canvas's
+///   - roundedRectRadii?: {number | {xRadius?: number, yRadius?: number}} The corner radius of a `rectangle`
+///   - center?: {{x?: number | string, y?: number | string}} The centre of a `circle` or `arc`. Defaults to the centre of the canvas
 ///   - radius?: {number | string} The radius of a `circle` or `arc`. Defaults to half the canvas's shorter side
 ///   - reversePath?: {boolean} Reverse the direction of a `circle`'s path, to cut a hole with `build` and `clip`
 ///   - startAngle?: {number} Where an `arc` or `ellipticalArc` starts, in degrees. Defaults to `0`
 ///   - endAngle?: {number} Where an `arc` or `ellipticalArc` ends, in degrees. Defaults to `360`
 ///   - arcClockwise?: {boolean} Draw an `arc` or `ellipticalArc` clockwise. Defaults to `false`
 ///   - arcRadii?: {boolean} Also draw the lines from an `arc`'s centre to its ends. Defaults to `false`
-///   - coordinates?: {{x: number | string, y: number | string, c1x?: number | string, c1y?: number | string, c2x?: number | string, c2y?: number | string}[]} The points of a `segments` or `points` element. `c1x`/`c1y`/`c2x`/`c2y` curve a segment into its point
+///   - coordinates?: {{x?: number | string, y?: number | string, c1x?: number | string, c1y?: number | string, c2x?: number | string, c2y?: number | string}[]} The points of a `segments` or `points` element. `c1x`/`c1y`/`c2x`/`c2y` curve a segment into its point
 ///   - closed?: {boolean} Join the last point of a `segments` element back to its first. Defaults to `false`
 ///   - text?: {string} The text of a `text` element
 ///   - textSize?: {number} The text's font size. Defaults to `27`
@@ -474,19 +474,19 @@ import SwiftUI
     /// - Parameters:
     ///   - index: The element index
     ///   - angle: The rotation angle, in degrees
-    ///   - point: {{x: number | string, y: number | string}} A `{x, y}` dictionary giving the pivot point
+    ///   - point: {{x?: number | string, y?: number | string}} A `{x, y}` dictionary giving the pivot point
     /// - Returns: Self for chaining
     @objc func rotateElementAroundPoint(_ index: Int, _ angle: Double, _ point: [String: Any]) -> HSCanvas
 
     /// Apply a raw 2D affine transformation matrix to a single element
     /// - Parameters:
     ///   - index: The element index
-    ///   - matrix: {{m11: number, m12: number, m21: number, m22: number, tX: number, tY: number}} A `{m11, m12, m21, m22, tX, tY}` matrix dictionary
+    ///   - matrix: {{m11?: number, m12?: number, m21?: number, m22?: number, tX?: number, tY?: number}} A `{m11, m12, m21, m22, tX, tY}` matrix dictionary
     /// - Returns: Self for chaining
     @objc func setElementTransformation(_ index: Int, _ matrix: [String: Any]) -> HSCanvas
 
     /// Apply a raw 2D affine transformation matrix to the whole canvas
-    /// - Parameter matrix: {{m11: number, m12: number, m21: number, m22: number, tX: number, tY: number}} A `{m11, m12, m21, m22, tX, tY}` matrix dictionary
+    /// - Parameter matrix: {{m11?: number, m12?: number, m21?: number, m22?: number, tX?: number, tY?: number}} A `{m11, m12, m21, m22, tX, tY}` matrix dictionary
     /// - Returns: Self for chaining
     @objc func setTransformation(_ matrix: [String: Any]) -> HSCanvas
 
