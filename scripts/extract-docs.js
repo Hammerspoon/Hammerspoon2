@@ -15,7 +15,7 @@
 const fs = require('fs');
 const path = require('path');
 const { THROWS_DESCRIPTION } = require('./docs-strings');
-const { parseParamDescription, extractParamDescriptions, extractReturnDetails } = require('./docs-params');
+const { parseParamDescription, extractParamDescriptions, extractReturnDetails, separateTypedefs, substituteObjectType, locateObjectType, objectTypeFromFields } = require('./docs-params');
 
 const REPO_ROOT = path.join(__dirname, '..');
 const MODULES_DIR = path.join(__dirname, '..', 'Hammerspoon 2', 'Modules');
@@ -150,7 +150,9 @@ function parseSwiftFile(filePath, repoRoot) {
             }
         }
 
-        const rawProtocolDoc = protocolDoc.join('\n');
+        // Shared object types it declares are documented on their own, not as part of the protocol
+        const { typedefs, lines: protocolDocLines } = separateTypedefs(protocolDoc);
+        const rawProtocolDoc = protocolDocLines.join('\n');
         const protocolDescription = formatDocCToJSDoc(rawProtocolDoc);
 
         // Skip this protocol if it has SKIP_DOCS marker
@@ -200,6 +202,7 @@ function parseSwiftFile(filePath, repoRoot) {
             type: isType ? 'typedef' : 'protocol',
             rawDocumentation: rawProtocolDoc,
             description: protocolDescription,
+            typedefs,
             methods: [],
             properties: []
         };
@@ -441,7 +444,7 @@ function parseSwiftFile(filePath, repoRoot) {
         }
 
         if (moduleDoc.length > 0) {
-            const rawModuleDoc = moduleDoc.join('\n');
+            const rawModuleDoc = separateTypedefs(moduleDoc).lines.join('\n');
             moduleDocumentation = {
                 rawDocumentation: rawModuleDoc,
                 description: formatDocCToJSDoc(rawModuleDoc)
@@ -475,12 +478,18 @@ function extractParams(signature, docLines = []) {
         if (paramMatch) {
             const paramName = paramMatch[1];
             const paramInfo = descriptions[paramName] || { description: '', optional: false, tsType: null };
+            const swiftType = paramMatch[2].trim();
+            // An object type made from documented fields is the dictionary's, so a Swift optional
+            // still takes null
+            const tsType = paramInfo.typeFromFields && swiftType.endsWith('?')
+                ? `${paramInfo.tsType} | null`
+                : paramInfo.tsType;
             params.push({
                 name: paramName,
-                type: paramMatch[2].trim(),
+                type: swiftType,
                 description: paramInfo.description,
                 optional: paramInfo.optional,
-                tsType: paramInfo.tsType || null,
+                tsType: tsType || null,
                 ...(paramInfo.fields ? { fields: paramInfo.fields } : {})
             });
         }
@@ -585,6 +594,17 @@ function extractReturns(signature, docLines) {
         if (details) {
             result.description = details.description;
             if (details.fields) result.fields = details.fields;
+        }
+
+        // Documented fields of a returned dictionary give it an object type, in place of the
+        // untyped `[String: Any]` (or `Record<string, any>` in a type hint)
+        if (result.fields && !locateObjectType(fieldsType)) {
+            const literal = objectTypeFromFields(result.fields);
+            if (promiseType) {
+                result.promiseType = substituteObjectType(promiseType, literal) || promiseType;
+            } else {
+                result.type = substituteObjectType(result.type, literal) || result.type;
+            }
         }
 
         return result;
@@ -1138,6 +1158,7 @@ function processModule(moduleName, modulePath) {
         return namespaces.get(name);
     }
     const moduleData = dataForNamespace(moduleName);
+    moduleData.typedefs = [];
 
     // Helper to recursively find all Swift and JS files
     function findFilesRecursive(dir) {
@@ -1178,6 +1199,9 @@ function processModule(moduleName, modulePath) {
 
             // Process each protocol
             for (const protocol of protocols) {
+                // Shared object types are declared module-wide, whichever protocol documents them
+                moduleData.typedefs.push(...protocol.typedefs);
+                delete protocol.typedefs;
                 if (protocol.type === 'typedef') {
                     // Type definitions go into types array
                     moduleData.types.push(protocol);
@@ -1281,7 +1305,7 @@ function formatDocCToJSDoc(documentation) {
 
     const lines = documentation.split('\n');
     const result = [];
-    // Set while skipping a DocC tag (a parameter, Note: or Throws:) and the indented
+    // Set while skipping a DocC tag (a parameter, Note:, Throws: or Typedef) and the indented
     // lines that continue it; 'params' while inside a "- Parameters:" list.
     let skipping = null;
     let inList = false;
@@ -1316,7 +1340,8 @@ function formatDocCToJSDoc(documentation) {
         }
 
         // A single parameter, a Note: (not rendered yet) or Throws: (rendered as its own section)
-        if (/^-\s*Parameter\s+[\w?]+:/.test(trimmed) || /^-?\s*(Note|Throws):/.test(trimmed)) {
+        if (/^-\s*Parameter\s+[\w?]+:/.test(trimmed) || /^-?\s*(Note|Throws):/.test(trimmed) ||
+            /^-\s*Typedef\s+\w+:/.test(trimmed)) {
             skipping = 'tag';
             continue;
         }

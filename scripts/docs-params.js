@@ -88,9 +88,20 @@ function closingIndex(text) {
 }
 
 /**
+ * A field as the key of an object type member: `name`, `name?`, or for a field named `[key]`
+ * (which documents an object's other fields), the index signature `[key: string]`.
+ */
+function memberKey(field) {
+    const index = field.name.match(/^\[(\w+)\]$/);
+    if (index) return `[${index[1]}: string]`;
+    return `${field.name}${field.optional ? '?' : ''}`;
+}
+
+/**
  * Take an object type literal (`{a: string, b?: number}`) apart into its fields.
  * Returns [{ name, optional, tsType }], or null if tsType isn't a single object literal
- * with named fields (a union, an index signature such as `{[key: string]: any}`, etc).
+ * with named fields (a union, only an index signature such as `{[key: string]: any}`, etc).
+ * An index signature beside named fields is a field named `[key]`.
  */
 function parseObjectType(tsType) {
     if (!tsType) return null;
@@ -104,11 +115,16 @@ function parseObjectType(tsType) {
     for (const member of splitTopLevel(body, ',;')) {
         const trimmed = member.text.trim();
         if (!trimmed) continue;
+        const index = trimmed.match(/^\[(\w+)\s*:\s*string\s*\]\s*:\s*([\s\S]+)$/);
+        if (index) {
+            fields.push({ name: `[${index[1]}]`, optional: false, tsType: index[2].trim() });
+            continue;
+        }
         const match = trimmed.match(/^(\w+)(\?)?\s*:\s*([\s\S]+)$/);
         if (!match) return null;
         fields.push({ name: match[1], optional: !!match[2], tsType: match[3].trim() });
     }
-    return fields.length > 0 ? fields : null;
+    return fields.some(f => !f.name.startsWith('[')) ? fields : null;
 }
 
 /**
@@ -156,7 +172,7 @@ function locateObjectType(tsType) {
  * A field without a type is `any`.
  */
 function objectTypeFromFields(fields) {
-    const members = fields.map(f => `${f.name}${f.optional ? '?' : ''}: ${f.tsType || 'any'}`);
+    const members = fields.map(f => `${memberKey(f)}: ${f.tsType || 'any'}`);
     return `{${members.join(', ')}}`;
 }
 
@@ -218,6 +234,7 @@ function resolveFieldTypes(node, where) {
 
     if (!node.tsType) {
         node.tsType = objectTypeFromFields(node.fields);
+        node.typeFromFields = true;
     }
 }
 
@@ -237,7 +254,7 @@ function readNestedFields(lines, from, rootIndent, root) {
         const indent = lineIndent(lines[i]);
         if (!trimmed || indent <= rootIndent) break;
 
-        const bullet = trimmed.match(/^-\s+(\w+)(\?)?\s*:\s*(.*)$/);
+        const bullet = trimmed.match(/^-\s+(\w+|\[\w+\])(\?)?\s*:\s*(.*)$/);
         if (bullet && !SECTION_NAMES.has(bullet[1])) {
             while (stack[stack.length - 1].indent >= indent) stack.pop();
             const { description, tsType } = parseParamDescription(bullet[3]);
@@ -347,6 +364,75 @@ function extractReturnDetails(docLines, tsType, description) {
 }
 
 /**
+ * Put an object type literal in place of the untyped dictionary in a return type, so a return
+ * value whose fields are documented gets their types rather than `Record<string, any>`. type is
+ * either TypeScript (the first `Record<string, any>` is replaced) or Swift (`[String: Any]`, also
+ * inside arrays, optionals and dictionary values). Returns the TypeScript type, or null if type
+ * has no untyped dictionary in it.
+ */
+function substituteObjectType(type, literal) {
+    if (!type) return null;
+    const t = type.trim();
+
+    const untyped = 'Record<string, any>';
+    const index = t.indexOf(untyped);
+    if (index !== -1) return t.slice(0, index) + literal + t.slice(index + untyped.length);
+
+    if (t.endsWith('?')) {
+        const inner = substituteObjectType(t.slice(0, -1), literal);
+        return inner && `${inner} | null`;
+    }
+    if (!t.startsWith('[') || closingIndex(t) !== t.length - 1) return null;
+
+    const inner = t.slice(1, -1).trim();
+    const colon = splitTopLevel(inner, ':');
+    if (colon.length === 2) {
+        const [key, value] = colon.map(part => part.text.trim());
+        if (key !== 'String') return null;
+        if (value === 'Any') return literal;
+        const valueType = substituteObjectType(value, literal);
+        return valueType && `Record<string, ${valueType}>`;
+    }
+    const element = substituteObjectType(inner, literal);
+    return element && (element.includes('|') ? `(${element})[]` : `${element}[]`);
+}
+
+/**
+ * Take the shared object types (TypeScript interfaces) a protocol's doc comment declares out of
+ * it, so several members can refer to one shape by name instead of repeating it:
+ *
+ *     - Typedef HSMenuItem: An entry in a menu
+ *       - title: {string} The text of the entry
+ *       - menu?: {HSMenuItem[]} A submenu
+ *
+ * The fields are documented as a parameter's are.
+ * Returns { typedefs: [{ name, description, fields }], lines }, where lines are docLines without
+ * the typedefs, for the protocol's own documentation.
+ */
+function separateTypedefs(docLines) {
+    const typedefs = [];
+    const lines = [];
+    let i = 0;
+    while (i < docLines.length) {
+        const match = docLines[i].trim().match(/^-\s*Typedef\s+(\w+)\s*:\s*(.*)$/);
+        if (!match) {
+            lines.push(docLines[i]);
+            i++;
+            continue;
+        }
+        const node = { name: match[1], description: match[2].trim(), fields: [] };
+        i = readNestedFields(docLines, i + 1, lineIndent(docLines[i]), node);
+        resolveFieldTypes(node, `typedef ${node.name}`);
+        delete node.tsType;
+        if (!node.fields) console.warn(`⚠ typedef ${node.name} documents no fields`);
+        typedefs.push({ ...node, fields: node.fields || [] });
+    }
+    // Don't leave a blank line where the typedefs were at the end
+    while (lines.length && !lines[lines.length - 1].trim()) lines.pop();
+    return { typedefs, lines };
+}
+
+/**
  * Rewrite a type so the object it's about lists its fields one per line, each under its
  * description as a doc comment, so editors show them. Types whose fields have no descriptions
  * are left as they are. indent is the indentation of the line the type starts on.
@@ -362,7 +448,7 @@ function typeWithFieldDocs(tsType, fields, indent, escape = text => text.replace
     const members = fields.map(f => {
         const doc = f.description ? `${inner}/** ${escape(f.description)} */\n` : '';
         const type = typeWithFieldDocs(f.tsType || 'any', f.fields, inner, escape);
-        return `${doc}${inner}${f.name}${f.optional ? '?' : ''}: ${type};\n`;
+        return `${doc}${inner}${memberKey(f)}: ${type};\n`;
     });
     const literal = `{\n${members.join('')}${indent}}`;
     return tsType.slice(0, found.start) + literal + tsType.slice(found.end);
@@ -372,10 +458,13 @@ module.exports = {
     parseParamDescription,
     extractParamDescriptions,
     extractReturnDetails,
+    separateTypedefs,
+    substituteObjectType,
     parseObjectType,
     locateObjectType,
     objectTypeFromFields,
     displayType,
     fieldsOf,
-    typeWithFieldDocs
+    typeWithFieldDocs,
+    memberKey
 };

@@ -51,6 +51,19 @@ import SwiftUI
 /// - **Page Up / Page Down** (or **Fn-↑ / Fn-↓**) — move through results a page (`visibleRows` rows) at a time
 /// - **Home / End** (or **Fn-← / Fn-→**) — jump to the first / last result
 /// - **Cmd-1 ... Cmd-9, Cmd-0** — instantly select one of the first ten results
+///
+/// - Typedef HSChooserChoice: A row of a chooser
+///   - text: {string} The row's main text, which the query is matched against
+///   - subText?: {string} Smaller text shown under `text`, also matched against the query if `searchSubText` is `true`
+///   - image?: {HSImage} An icon shown at the left of the row
+///   - valid?: {boolean} `false` makes choosing the row call `onInvalid` instead of `onSelect`. Defaults to `true`
+///   - contextMenu?: {boolean} `false` shows no `contextMenu` for the row
+///   - [key]: {any} Any other fields, which are passed back to your callbacks unchanged
+/// - Typedef HSChooserMenuItem: An entry of a chooser's `contextMenu`
+///   - title?: {string} The entry's label. Required unless `type` is `"divider"`
+///   - type?: {"divider"} Makes the entry a separator line
+///   - shortcut?: {string | HSMenuShortcut} A keyboard shortcut shown beside the entry, as for `HSMenuItem`. It only works while the menu is open
+///   - [key]: {any} Any other fields, such as an `id`, which are passed back to `onContextMenuSelect` unchanged
 @objc protocol HSChooserAPI: HSTypeAPI, JSExport {
 
     /// Read-only type identifier.
@@ -100,7 +113,7 @@ import SwiftUI
     /// - **Function** — called with the current query string on every `refreshChoices()` and
     ///   on show. The function is responsible for filtering; the chooser displays all items it returns.
     ///
-    /// - Parameter choices: {Array<Record<string, any>> | ((query: string) => Array<Record<string, any>>)} An array of choice objects, or a function `(query) => [...]`
+    /// - Parameter choices: {HSChooserChoice[] | ((query: string) => HSChooserChoice[])} An array of choices, or a function `(query) => [...]`
     /// - Returns: Self for chaining
     /// - Example:
     /// ```js
@@ -309,7 +322,7 @@ import SwiftUI
 
     // MARK: Callbacks
 
-    /// {((item: Record<string, any> | null) => void) | null} Called when the user confirms a selection, or null to remove the handler.
+    /// {((item: HSChooserChoice | null) => void) | null} Called when the user confirms a selection, or null to remove the handler.
     ///
     /// The argument is the chosen row object (the original dict you passed to `setChoices`,
     /// with `text`, `subText`, `image`, `valid`, and any custom fields intact).
@@ -336,7 +349,7 @@ import SwiftUI
     /// ```
     @objc var onQueryChange: JSFunction? { get set }
 
-    /// {((row: number, item: Record<string, any> | null) => void) | null} Called when the selected row changes while the chooser is visible, or null to remove the handler.
+    /// {((row: number, item: HSChooserChoice | null) => void) | null} Called when the selected row changes while the chooser is visible, or null to remove the handler.
     ///
     /// Use this to show something that depends on the selected row, such as a preview, and keep it
     /// up to date as the user moves through the rows.
@@ -369,7 +382,7 @@ import SwiftUI
     /// ```
     @objc var onHide: JSFunction? { get set }
 
-    /// {((item: Record<string, any>) => void) | null} Called when the user activates a row whose `valid` field is `false`, or null to remove the handler.
+    /// {((item: HSChooserChoice) => void) | null} Called when the user activates a row whose `valid` field is `false`, or null to remove the handler.
     /// The chooser stays open; the argument is the row dict (same shape as `onSelect`).
     /// If unset, activating an invalid row is silently ignored.
     /// - Example:
@@ -378,7 +391,7 @@ import SwiftUI
     /// ```
     @objc var onInvalid: JSFunction? { get set }
 
-    /// {Array<Record<string, any>>} The right-click menu shown for every row (default: `[]`, no menu).
+    /// {HSChooserMenuItem[]} The right-click menu shown for every row (default: `[]`, no menu).
     ///
     /// Each entry is either `{ title: "..." }` for a menu item, or `{ type: "divider" }` for a
     /// separator. Any other fields on an entry (e.g. an `id`) are passed back to
@@ -404,7 +417,7 @@ import SwiftUI
     /// ```
     @objc var contextMenu: [Any] { get set }
 
-    /// {((choice: Record<string, any>, menuItem: Record<string, any>) => void) | null} Called when the user picks an entry from the `contextMenu`, or null to remove the handler.
+    /// {((choice: HSChooserChoice, menuItem: HSChooserMenuItem) => void) | null} Called when the user picks an entry from the `contextMenu`, or null to remove the handler.
     ///
     /// `choice` is the row that was right-clicked (same shape as `onSelect`'s argument) and
     /// `menuItem` is the `contextMenu` entry that was picked, with any custom fields intact.
@@ -435,7 +448,7 @@ import SwiftUI
     /// Returns `null` if the index is out of range or no choices are set.
     ///
     /// - Parameter row: {number | null} Zero-based row index, or omit to query the highlighted row.
-    /// - Returns: The row dict (`{ text, subText?, image?, valid, ...extras }`) or `null`.
+    /// - Returns: {HSChooserChoice | null} The row's choice, or `null`.
     /// - Example:
     /// ```js
     /// const item = chooser.selectedRowContents()

@@ -139,7 +139,8 @@ import CoreBluetooth
     /// Searches for discoverable classic Bluetooth devices nearby, such as headphones in pairing mode. Only one search can run at a time.
     ///
     /// This interrupts the audio of connected Bluetooth headphones while it runs.
-    /// - Parameter options?: An object with `seconds` (number, default `10`, at most `255`): how long to search for
+    /// - Parameter options?: How to search
+    ///   - seconds?: {number} How long to search for, from 1 to 255. Defaults to `10`
     /// - Returns: {Promise<HSBluetoothDevice[]>} A Promise resolving to the devices found when the search ends, or when `stopInquiry()` is called. Rejects if a search is already running, the options are invalid, or the search fails
     /// - Example:
     /// ```js

@@ -144,7 +144,7 @@ import Darwin
     /// Returns a plain object describing this service, for JSON serialisation
     ///
     /// `JSON.stringify()` calls this automatically, so you rarely need to call it yourself.
-    /// - Returns: An object with the service's `name`, `type`, `domain`, `hostname`, `port`, `addresses`, `txtRecord` and `includesPeerToPeer`. `hostname` and `txtRecord` are `null` until the service has been resolved
+    /// - Returns: {{name: string, type: string, domain: string, hostname: string | null, port: number, addresses: string[], txtRecord: Record<string, string> | null, includesPeerToPeer: boolean}} An object with the values of the service's properties of the same names. `hostname` and `txtRecord` are `null` until the service has been resolved
     /// - Example:
     /// ```js
     /// console.log(JSON.stringify(service))

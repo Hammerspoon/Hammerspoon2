@@ -25,7 +25,7 @@ import JavaScriptCore
     /// Perform an HTTP GET request.
     /// - Parameter url: The URL to request.
     /// - Parameter headers?: Optional dictionary of request headers.
-    /// - Returns: {Promise<{status: number, url: string, body: string, headers: object}>} Resolves with the HTTP response.
+    /// - Returns: {Promise<{status: number, url: string, body: string, headers: Record<string, string>}>} Resolves with the HTTP response.
     /// - Example:
     /// ```js
     /// hs.http.get("https://httpbin.org/get").then(r => console.log(r.status))
@@ -36,7 +36,7 @@ import JavaScriptCore
     /// - Parameter url: The URL to request.
     /// - Parameter body?: Optional request body string.
     /// - Parameter headers?: Optional dictionary of request headers.
-    /// - Returns: {Promise<{status: number, url: string, body: string, headers: object}>} Resolves with the HTTP response.
+    /// - Returns: {Promise<{status: number, url: string, body: string, headers: Record<string, string>}>} Resolves with the HTTP response.
     /// - Example:
     /// ```js
     /// hs.http.post("https://httpbin.org/post", '{"key":"val"}', {"Content-Type": "application/json"}).then(r => console.log(r.status))
@@ -47,7 +47,7 @@ import JavaScriptCore
     /// - Parameter url: The URL to request.
     /// - Parameter body?: Optional request body string.
     /// - Parameter headers?: Optional dictionary of request headers.
-    /// - Returns: {Promise<{status: number, url: string, body: string, headers: object}>} Resolves with the HTTP response.
+    /// - Returns: {Promise<{status: number, url: string, body: string, headers: Record<string, string>}>} Resolves with the HTTP response.
     /// - Example:
     /// ```js
     /// hs.http.put("https://httpbin.org/put", "updated data", null).then(r => console.log(r.status))
@@ -62,7 +62,7 @@ import JavaScriptCore
     /// - Parameter method: The HTTP method string (e.g. "DELETE", "PATCH", "HEAD").
     /// - Parameter body?: Optional request body string.
     /// - Parameter headers?: Optional dictionary of request headers.
-    /// - Returns: {Promise<{status: number, url: string, body: string, headers: object}>} Resolves with the HTTP response.
+    /// - Returns: {Promise<{status: number, url: string, body: string, headers: Record<string, string>}>} Resolves with the HTTP response.
     /// - Example:
     /// ```js
     /// hs.http.doRequest("https://httpbin.org/delete", "DELETE", null, null).then(r => console.log(r.status))
@@ -85,11 +85,17 @@ import JavaScriptCore
 
     /// Parse a URL into its component parts.
     ///
-    /// Returns an object containing only the fields present in the URL. The `queryItems` field
-    /// is an array of `{name, value}` objects from the query string.
-    ///
     /// - Parameter url: The URL string to parse.
-    /// - Returns: An object with any of the fields: `scheme`, `host`, `port`, `user`, `password`, `path`, `query`, `fragment`, `queryItems`. Returns `null` if the URL is unparseable.
+    /// - Returns: The parts of the URL, with only the fields present in it, or `null` if the URL is unparseable.
+    ///   - scheme?: {string} e.g. `"https"`
+    ///   - host?: {string}
+    ///   - port?: {number}
+    ///   - user?: {string}
+    ///   - password?: {string}
+    ///   - path: {string} The path, which may be empty
+    ///   - query?: {string} The query string, without the `?`
+    ///   - fragment?: {string} The fragment, without the `#`
+    ///   - queryItems?: {{name: string, value: string}[]} The items of the query string
     /// - Example:
     /// ```js
     /// const parts = hs.http.urlParts("https://user:pass@example.com:8080/path?key=val#frag")

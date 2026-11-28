@@ -105,11 +105,7 @@ import JavaScriptCore
 
     /// Sets sort descriptors that control the order of results.
     ///
-    /// Pass an array of objects, each with:
-    /// - `attribute` (string): a `kMDItem*` key to sort on
-    /// - `ascending` (boolean): `true` for ascending order (optional, defaults to `true`)
-    ///
-    /// - Parameter descriptors: An array of sort descriptor objects
+    /// - Parameter descriptors: {{attribute: string, ascending?: boolean}[]} The sort descriptors, in order of precedence: each a `kMDItem*` key to sort on, and whether to sort in ascending order (the default)
     /// - Returns: this query, for chaining
     /// - Example:
     /// ```js
@@ -173,7 +169,7 @@ import JavaScriptCore
     /// - `update` (object, `"didUpdate"` only): `{ added, changed, removed }` — each an array
     ///   of `HSSpotlightItem` objects describing what changed in this update cycle
     ///
-    /// - Parameter fn: {(event: string, update?: Record<string, any>) => void} Called with lifecycle event name and optional update data containing added/changed/removed item arrays
+    /// - Parameter fn: {(event: "didStart" | "inProgress" | "didFinish" | "didUpdate", update?: {added: HSSpotlightItem[], changed: HSSpotlightItem[], removed: HSSpotlightItem[]}) => void} Called with lifecycle event name and optional update data containing added/changed/removed item arrays
     /// - Returns: this query, for chaining
     /// - Example:
     /// ```js
@@ -240,12 +236,10 @@ import JavaScriptCore
 
     /// Returns aggregate value-list summaries for attributes set via `setValueListAttributes()`.
     ///
-    /// Each entry is a plain object with:
-    /// - `attribute` (string): the attribute name
-    /// - `values` (array): objects with `value` and `count` keys for each distinct value
-    ///
     /// Returns an empty array if `setValueListAttributes()` was not called.
-    /// - Returns: An array of summary objects
+    /// - Returns: The summaries
+    ///   - attribute: {string} The attribute name
+    ///   - values: {{value: any, count: number}[]} Each distinct value of the attribute, and how many results have it
     /// - Example:
     /// ```js
     /// q.valueLists().forEach(vl =>

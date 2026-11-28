@@ -160,7 +160,7 @@ import CoreGraphics
     /// Returns a plain object containing this rect's origin and size, for JSON serialisation
     ///
     /// `JSON.stringify()` calls this automatically, so you rarely need to call it yourself.
-    /// - Returns: An object with `x`, `y`, `w` and `h` properties
+    /// - Returns: {{x: number, y: number, w: number, h: number}} An object with `x`, `y`, `w` and `h` properties
     /// - Example:
     /// ```js
     /// JSON.stringify(hs.screen.main().frame) // '{"x":0,"y":25,"w":1440,"h":875}'

@@ -196,6 +196,23 @@ private enum HSWifiError: LocalizedError {
 /// ```js
 /// hs.wifi.on('ssidChange', info => console.log("SSID changed on " + info.interface))
 /// ```
+///
+/// - Typedef HSWifiChannel: A Wi-Fi channel
+///   - band: {"2GHz" | "5GHz" | "6GHz" | "unknown"} The channel's band
+///   - number: {number} The channel number
+///   - width: {"20MHz" | "40MHz" | "80MHz" | "160MHz" | "unknown"} The channel's width
+/// - Typedef HSWifiNetwork: A Wi-Fi network found by a scan
+///   - ssid?: {string} The network's name. Absent for a hidden network
+///   - bssid?: {string} The access point's MAC address. Absent without Location Services authorization
+///   - rssi: {number} Signal strength in dBm
+///   - noise: {number} Noise in dBm
+///   - ibss: {boolean} Whether it's an ad-hoc (IBSS) network
+///   - countryCode?: {string} The network's country code. Absent without Location Services authorization
+///   - beaconInterval: {number} The beacon interval, in milliseconds
+///   - security: {string[]} The kinds of security the network supports
+///   - phyModes: {string[]} The PHY modes the network supports, e.g. `"802.11ax"`
+///   - wlanChannel: {HSWifiChannel} The network's channel
+///   - informationElementData: {number[]} The raw beacon/probe-response data, as byte values (0-255) rather than a string, since it can contain sequences that are unsafe to render as text
 @objc protocol HSWifiModuleAPI: JSExport {
 
     /// Returns the names of all Wi-Fi interfaces attached to the system (e.g. `["en0"]`).
@@ -215,7 +232,23 @@ private enum HSWifiError: LocalizedError {
     /// `active` reports whether the interface is in use, and does not need Location Services
     /// authorization, so it's a way to check that Wi-Fi is connected without that permission.
     /// - Parameter interface?: the interface name as returned by `interfaces()`; omit for the system's default Wi-Fi interface
-    /// - Returns: a table with keys `interface, active, power, ssid, bssid, security, interfaceMode, activePHYMode, rssi, noise, transmitRate, transmitPower, countryCode, hardwareAddress, wlanChannel, supportedChannels`; or null if the interface doesn't exist. `ssid`/`bssid`/`countryCode`/`wlanChannel` may be absent without Location Services authorization.
+    /// - Returns: The interface's details, or null if the interface doesn't exist. `ssid`/`bssid`/`countryCode`/`wlanChannel` may be absent without Location Services authorization
+    ///   - interface?: {string} The interface's name
+    ///   - active: {boolean} Whether the interface is in use
+    ///   - power: {boolean} Whether the interface is powered on
+    ///   - ssid?: {string} The name of the network it's on
+    ///   - bssid?: {string} The MAC address of the access point it's using
+    ///   - security: {string} The security of the network it's on
+    ///   - interfaceMode: {string} e.g. `"Station"`
+    ///   - activePHYMode: {string} e.g. `"802.11ax"`
+    ///   - rssi: {number} Signal strength in dBm
+    ///   - noise: {number} Noise in dBm
+    ///   - transmitRate: {number} The transmit rate, in Mbps
+    ///   - transmitPower: {number} The transmit power, in mW
+    ///   - countryCode?: {string} The country code the interface is using
+    ///   - hardwareAddress?: {string} The interface's MAC address
+    ///   - wlanChannel?: {HSWifiChannel} The channel it's on
+    ///   - supportedChannels: {HSWifiChannel[]} The channels the interface supports
     /// - Example:
     /// ```js
     /// const info = hs.wifi.interfaceDetails()
@@ -229,7 +262,7 @@ private enum HSWifiError: LocalizedError {
     /// scan cache, so polling it in a long-running configuration can grow Hammerspoon's memory use. Use
     /// `scanNetworks()` for a fresh scan, or `on('scanCacheUpdated', ...)` to learn when the cache changes.
     /// - Parameter interface?: the interface name as returned by `interfaces()`; omit for the system's default Wi-Fi interface
-    /// - Returns: an array of network tables, with the same keys as `scanNetworks()`; or null if the interface doesn't exist
+    /// - Returns: {HSWifiNetwork[] | null} The networks, or null if the interface doesn't exist
     /// - Example:
     /// ```js
     /// const networks = hs.wifi.cachedScanResults() ?? []
@@ -242,7 +275,12 @@ private enum HSWifiError: LocalizedError {
     /// Avoid calling this frequently: macOS leaks memory on every call, so polling this function in a
     /// long-running configuration grows Hammerspoon's memory use.
     /// - Parameter interface?: the interface name as returned by `interfaces()`; omit for the system's default Wi-Fi interface
-    /// - Returns: a table with keys `rememberJoinedNetworks, requireAdministratorForAssociation, requireAdministratorForIBSSMode, requireAdministratorForPower, networkProfiles`, where `networkProfiles` is an array of tables with keys `ssid, security`; or null if the interface doesn't exist. Profile `ssid`s may be absent without Location Services authorization.
+    /// - Returns: The interface's configuration, or null if the interface doesn't exist
+    ///   - rememberJoinedNetworks: {boolean} Whether networks the interface joins are remembered
+    ///   - requireAdministratorForAssociation: {boolean} Whether changing networks needs an administrator
+    ///   - requireAdministratorForIBSSMode: {boolean} Whether creating an ad-hoc network needs an administrator
+    ///   - requireAdministratorForPower: {boolean} Whether turning Wi-Fi on or off needs an administrator
+    ///   - networkProfiles: {{ssid?: string, security: string}[]} The remembered networks. Their `ssid` may be absent without Location Services authorization
     /// - Example:
     /// ```js
     /// const config = hs.wifi.configuration()
@@ -298,7 +336,7 @@ private enum HSWifiError: LocalizedError {
     ///
     /// This can take a few seconds; it runs off the main thread so it does not block the app.
     /// - Parameter interface?: the interface name as returned by `interfaces()`; omit for the system's default Wi-Fi interface
-    /// - Returns: {Promise<object[]>} A Promise that resolves to an array of network tables, each with keys `ssid, bssid, rssi, noise, ibss, countryCode, beaconInterval, security, phyModes, wlanChannel, informationElementData`; or rejects if the interface doesn't exist or the scan fails. `bssid`/`countryCode` may be absent without Location Services authorization. `informationElementData` is raw beacon/probe-response data returned as an array of byte values (0-255) rather than a string, since it can contain sequences that are unsafe to render as text.
+    /// - Returns: {Promise<HSWifiNetwork[]>} A Promise that resolves to the networks found, or rejects if the interface doesn't exist or the scan fails
     /// - Example:
     /// ```js
     /// hs.wifi.scanNetworks().then(networks => {

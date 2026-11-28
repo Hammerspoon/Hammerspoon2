@@ -196,7 +196,7 @@ import EventKit
     /// takes. Without a `listID`, the reminder goes in the default list for new reminders.
     ///
     /// A due date doesn't produce a notification by itself; add `alarmDates` for that.
-    /// - Parameter properties: The new reminder's properties
+    /// - Parameter properties: {HSReminderChanges & {title: string}} The new reminder's properties
     /// - Returns: The new reminder
     /// - Throws: true
     /// - Example:

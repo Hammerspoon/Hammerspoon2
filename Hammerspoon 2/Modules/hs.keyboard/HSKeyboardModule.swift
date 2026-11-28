@@ -205,10 +205,14 @@ private func writeLEDState(_ usage: Int, _ state: Bool, on device: IOHIDDevice) 
 
     /// Returns all currently attached keyboard HID devices.
     ///
-    /// Each object has `keyboardID` (number — pass to `keyboardCapsLockState()`/`setKeyboardLED()`),
-    /// `productName` (string), `vendorName` (string), `productID` (number), and `vendorID` (number).
-    /// `serialNumber` (string) and `locationID` (number) are included when available.
-    /// - Returns: An array of objects describing each attached keyboard
+    /// - Returns: The attached keyboards
+    ///   - keyboardID: {number} The keyboard's ID, for `keyboardCapsLockState()` and `setKeyboardLED()`
+    ///   - productName: {string} The keyboard's product name, or `""` if it doesn't have one
+    ///   - vendorName: {string} The keyboard's manufacturer, or `""` if it doesn't have one
+    ///   - productID: {number} The USB product ID
+    ///   - vendorID: {number} The USB vendor ID
+    ///   - serialNumber?: {string} The keyboard's serial number, if it has one
+    ///   - locationID?: {number} Where the keyboard is attached, if known
     /// - Example:
     /// ```js
     /// const keyboards = hs.keyboard.attachedKeyboards()

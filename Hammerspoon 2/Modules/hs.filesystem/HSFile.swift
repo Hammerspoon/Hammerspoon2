@@ -320,7 +320,7 @@ import Darwin
     /// Returns the same object as `hs.fs.attributes()`, but reads it from the open file itself, so it
     /// remains accurate after the file has been renamed or removed.
     ///
-    /// - Returns: {Record<string, any> | null} Attributes object, or `null` on failure.
+    /// - Returns: {HSFileAttributes | null} The file's attributes, or `null` on failure.
     /// - Example:
     /// ```js
     /// console.log(f.attributes().modificationDate)

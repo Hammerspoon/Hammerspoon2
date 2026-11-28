@@ -10,6 +10,8 @@ const assert = require('node:assert/strict');
 const {
     extractParamDescriptions,
     extractReturnDetails,
+    separateTypedefs,
+    substituteObjectType,
     parseObjectType,
     locateObjectType,
     displayType,
@@ -165,4 +167,55 @@ test('a partially documented nested object takes its types from a hint further u
         ['count', false, 'number', 'How many times'],
         ['delay', true, 'number', '']
     ]);
+});
+
+test('substituteObjectType types the untyped dictionary in Swift and TypeScript return types', () => {
+    const literal = '{a: string}';
+    assert.equal(substituteObjectType('[String: Any]', literal), '{a: string}');
+    assert.equal(substituteObjectType('[String: Any]?', literal), '{a: string} | null');
+    assert.equal(substituteObjectType('[[String: Any]]', literal), '{a: string}[]');
+    assert.equal(substituteObjectType('[[String: Any]?]', literal), '({a: string} | null)[]');
+    assert.equal(substituteObjectType('[String: [String: Any]]', literal), 'Record<string, {a: string}>');
+    assert.equal(substituteObjectType('Record<string, any>[]', literal), '{a: string}[]');
+    assert.equal(substituteObjectType('[String]', literal), null);
+    assert.equal(substituteObjectType('[Int: Any]', literal), null);
+    assert.equal(substituteObjectType('String?', literal), null);
+});
+
+test('separateTypedefs takes shared object types and their fields out of a doc comment', () => {
+    const { typedefs, lines } = separateTypedefs([
+        'A module',
+        '',
+        '- Typedef HSThing: A thing',
+        '  - name: {string} Its name',
+        '  - size?: How big',
+        '    - width: {number} How wide',
+        '- Typedef HSOther: Another',
+        '  - id: {number} Its ID',
+        'Not part of it'
+    ]);
+    assert.deepEqual(typedefs.map(t => [t.name, t.description]), [['HSThing', 'A thing'], ['HSOther', 'Another']]);
+    const [name, size] = typedefs[0].fields;
+    assert.deepEqual([name.name, name.optional, name.tsType], ['name', false, 'string']);
+    assert.deepEqual([size.name, size.optional, size.tsType], ['size', true, '{width: number}']);
+    assert.equal(typedefs[1].fields.length, 1);
+    assert.deepEqual(lines, ['A module', '', 'Not part of it']);
+});
+
+test('a field named [key] documents an index signature', () => {
+    const params = extractParamDescriptions([
+        '- Parameter choice: A choice',
+        '  - text: {string} Its text',
+        '  - [key]: {any} Anything else'
+    ]);
+    assert.equal(params.choice.tsType, '{text: string, [key: string]: any}');
+    assert.deepEqual(parseObjectType(params.choice.tsType).map(f => [f.name, f.tsType]), [['text', 'string'], ['[key]', 'any']]);
+    assert.equal(typeWithFieldDocs(params.choice.tsType, params.choice.fields, ''), [
+        '{',
+        '    /** Its text */',
+        '    text: string;',
+        '    /** Anything else */',
+        '    [key: string]: any;',
+        '}'
+    ].join('\n'));
 });

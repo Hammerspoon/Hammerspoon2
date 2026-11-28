@@ -59,7 +59,7 @@ import AppKit
     @objc @discardableResult func stop() -> HSVolumeWatcher
 
     /// Sets the callback function invoked when volume events occur.
-    /// - Parameter fn: {(event: string, info: Record<string, any>) => void} Called with the event name and an info dictionary; see type documentation for event names and info keys.
+    /// - Parameter fn: {(event: "didMount" | "didUnmount" | "willUnmount" | "didRename", info: {path: string, name?: string, oldPath?: string, oldName?: string}) => void} Called with the event name and an info object; see the type documentation for which info keys each event has.
     /// - Returns: self, for chaining
     /// - Example:
     /// ```js

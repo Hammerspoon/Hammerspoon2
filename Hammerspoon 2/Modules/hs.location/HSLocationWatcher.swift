@@ -20,7 +20,7 @@ import CoreLocation
 ///
 /// | Event | Data |
 /// |-------|------|
-/// | `"location"` | a locationTable |
+/// | `"location"` | an `HSLocation` |
 /// | `"error"` | an error message string |
 /// | `"authorizationChanged"` | the new status string (`"authorized"`, `"denied"`, `"restricted"`, `"notDetermined"`) |
 ///
@@ -60,7 +60,7 @@ import CoreLocation
     @objc @discardableResult func stop() -> HSLocationWatcher
 
     /// Sets the callback function invoked when location events occur.
-    /// - Parameter fn: {(event: string, data: Record<string, any>) => void} Called with the event name and associated data; see type documentation for event names
+    /// - Parameter fn: {(event: "location" | "error" | "authorizationChanged", data: HSLocation | string) => void} Called with the event name and associated data: an `HSLocation` for `"location"`, otherwise a string; see the type documentation
     /// - Returns: self, for chaining
     /// - Example:
     /// ```js
@@ -71,7 +71,7 @@ import CoreLocation
     @objc func setCallback(_ fn: JSFunction) -> HSLocationWatcher
 
     /// Returns the most recently received location, or null if none yet.
-    /// - Returns: a locationTable, or null
+    /// - Returns: {HSLocation | null} The location, or null
     /// - Example:
     /// ```js
     /// const loc = w.location()

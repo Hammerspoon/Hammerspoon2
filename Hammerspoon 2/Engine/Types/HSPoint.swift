@@ -128,7 +128,7 @@ import CoreGraphics
     /// Returns a plain object containing this point's coordinates, for JSON serialisation
     ///
     /// `JSON.stringify()` calls this automatically, so you rarely need to call it yourself.
-    /// - Returns: An object with `x` and `y` properties
+    /// - Returns: {{x: number, y: number}} An object with `x` and `y` properties
     /// - Example:
     /// ```js
     /// JSON.stringify(new HSPoint(10, 20)) // '{"x":10,"y":20}'

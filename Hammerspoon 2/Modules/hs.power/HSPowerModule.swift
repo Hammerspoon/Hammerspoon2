@@ -87,7 +87,10 @@ import IOKit.pwr_mgt
 
     /// Returns the active power management assertions from all processes on the system.
     ///
-    /// - Returns: An array of objects with `pid` (number), `name` (string), and `type` (string) properties.
+    /// - Returns: The assertions
+    ///   - pid: {number} The process that holds the assertion
+    ///   - name?: {string} The assertion's name, if it has one
+    ///   - type?: {string} The kind of assertion, e.g. `"PreventUserIdleDisplaySleep"`
     /// - Example:
     ///   ```js
     ///   hs.power.currentAssertions().forEach(a => console.log(a.pid + " " + a.name))
@@ -170,25 +173,24 @@ import IOKit.pwr_mgt
 
     /// Returns a snapshot of all available battery information, or `null` if no battery is present.
     ///
-    /// The returned object contains (values may be `null` if unavailable on the current hardware):
-    /// - `percentage` — charge level 0–100
-    /// - `isCharging` — whether charging
-    /// - `isCharged` — whether fully charged
-    /// - `source` — `"ac"`, `"battery"`, `"ups"`, or `"unknown"`
-    /// - `health` — health string, e.g. `"Good"`
-    /// - `healthCondition` — health condition detail, or `null`
-    /// - `cycleCount` — charge cycle count
-    /// - `capacity` — current capacity in mAh
-    /// - `maxCapacity` — current maximum capacity in mAh
-    /// - `designCapacity` — original design capacity in mAh
-    /// - `voltage` — voltage in millivolts
-    /// - `amperage` — current in milliamps (negative when discharging)
-    /// - `watts` — power in watts (negative when discharging)
-    /// - `temperature` — temperature in °C
-    /// - `timeRemaining` — estimated minutes remaining, or `null` if calculating
-    /// - `timeToFullCharge` — estimated minutes to full charge, or `null` if not applicable
-    /// - `serial` — battery serial number
-    /// - Returns: An object with battery fields, or `null` if no battery is present.
+    /// - Returns: The battery's information, or `null` if no battery is present. Values are `null` if unavailable on the current hardware
+    ///   - percentage: {number} Charge level 0–100, or `-1` if unknown
+    ///   - isCharging: {boolean} Whether it's charging
+    ///   - isCharged: {boolean} Whether it's fully charged
+    ///   - source: {"ac" | "battery" | "ups" | "unknown"} What the Mac is running on
+    ///   - health: {string} Health string, e.g. `"Good"`, or `"Unknown"`
+    ///   - healthCondition: {string | null} Health condition detail
+    ///   - cycleCount: {number | null} Charge cycle count
+    ///   - capacity: {number | null} Current capacity in mAh
+    ///   - maxCapacity: {number | null} Current maximum capacity in mAh
+    ///   - designCapacity: {number | null} Original design capacity in mAh
+    ///   - voltage: {number | null} Voltage in millivolts
+    ///   - amperage: {number | null} Current in milliamps (negative when discharging)
+    ///   - watts: {number | null} Power in watts (negative when discharging)
+    ///   - temperature: {number | null} Temperature in °C
+    ///   - timeRemaining: {number | null} Estimated minutes remaining, or `null` if calculating
+    ///   - timeToFullCharge: {number | null} Estimated minutes to full charge, or `null` if not applicable
+    ///   - serial: {string | null} Battery serial number
     /// - Example:
     ///   ```js
     ///   const info = hs.power.batteryInfo()

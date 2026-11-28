@@ -402,7 +402,7 @@ import SwiftUI
     @objc func cornerRadius(_ radius: Double) -> HSUIWindow
 
     /// Set the frame (size) of an element
-    /// - Parameter dict: Dictionary with `w` and/or `h` (can be numbers or percentage strings like "50%")
+    /// - Parameter dict: {{w?: number | string, h?: number | string}} The width and/or height, each a number of points or a percentage string like "50%"
     /// - Returns: Self for chaining
     @objc func frame(_ dict: [String: Any]) -> HSUIWindow
 
