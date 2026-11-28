@@ -35,6 +35,8 @@ import JavaScriptCore
 /// | `EAUTH` | Authentication failed |
 /// | `EINTERACTION` | The keychain needed to ask you something, but couldn't |
 /// | `EUNAVAILABLE` | The keychain isn't available, e.g. before you've logged in |
+/// | `ENOENT` | A file to import can't be read |
+/// | `EEXIST` | A certificate or private key to import is already stored under another name |
 /// | `EKEYCHAIN` | Any other keychain error. The message includes its `OSStatus`, which is also in the `status` property |
 ///
 /// ## Quick start
@@ -67,6 +69,27 @@ import JavaScriptCore
 ///     })
 /// }).then(response => console.log(`Status: ${response.status}`))
 ///   .catch(err => console.error(err.message))
+/// ```
+///
+/// ## Certificates
+///
+/// Certificates, and certificates with their private keys (identities), can be stored under a
+/// name of your choosing, and then used by name for TLS, so neither the certificate files nor
+/// their passphrases have to stay on disk or in your config:
+///
+/// - `hs.httpserver`'s `setTLSFromKeychain(name)` and `hs.socket`'s
+///   `enableServerTLSFromKeychain(name)` serve TLS with an identity
+/// - `hs.mqtt`'s `caCertificate: "keychain:<name>"` option trusts certificates, and its
+///   `clientCertificate: "keychain:<name>"` option identifies the client with an identity
+///
+/// Those look for a certificate stored here first, then for one in your login keychain.
+///
+/// ```js
+/// // Once, from the Console:
+/// hs.keychain.importIdentity("my server", "~/Downloads/server.p12", "the passphrase")
+///
+/// // Then in your config:
+/// const server = hs.httpserver.create().setPort(8443).setTLSFromKeychain("my server")
 /// ```
 @objc protocol HSKeychainModuleAPI: JSExport {
     /// Whether this copy of Hammerspoon 2 can use the keychain. Copies built without code
@@ -156,6 +179,73 @@ import JavaScriptCore
     /// }
     /// ```
     @objc func items(_ service: String?) -> [[String: Any]]
+
+    /// Store a certificate and its private key (an identity) from a PKCS#12 (`.p12`) file,
+    /// replacing any certificates already stored under the same name. Once stored, the private key
+    /// can be used for TLS, but can't be read back out. The file can be deleted afterwards.
+    ///
+    /// A PKCS#12 file can be exported from Keychain Access, or made from a certificate and key
+    /// with `openssl pkcs12 -export -in cert.pem -inkey key.pem -out identity.p12`.
+    /// - Parameter name: The name to store it under, which is how other modules find it. Can't be empty.
+    /// - Parameter path: The path of the PKCS#12 file
+    /// - Parameter passphrase?: The file's passphrase, if it has one
+    /// - Throws: true
+    /// - Example:
+    /// ```js
+    /// try {
+    ///     hs.keychain.importIdentity("my server", "~/Downloads/server.p12", "the passphrase")
+    /// } catch (err) {
+    ///     console.error(err.message)
+    /// }
+    /// ```
+    @objc func importIdentity(_ name: String, _ path: String, _ passphrase: String?)
+
+    /// Store the certificates in a PEM or DER file, such as a private certificate authority's, so
+    /// other modules can trust them, replacing any certificates already stored under the same name.
+    /// A PEM file may hold several certificates, which are all stored under the name.
+    /// - Parameter name: The name to store them under, which is how other modules find them. Can't be empty.
+    /// - Parameter path: The path of the PEM or DER file
+    /// - Throws: true
+    /// - Example:
+    /// ```js
+    /// try {
+    ///     hs.keychain.importCertificate("home CA", "~/Downloads/ca.pem")
+    /// } catch (err) {
+    ///     console.error(err.message)
+    /// }
+    /// ```
+    @objc func importCertificate(_ name: String, _ path: String)
+
+    /// Remove the certificates, and any private key, stored under a name
+    /// - Parameter name: The name they were stored under
+    /// - Returns: true if they were removed, false if nothing was stored under that name
+    /// - Throws: true
+    /// - Example:
+    /// ```js
+    /// try {
+    ///     if (!hs.keychain.removeCertificate("my server")) console.log("There was no such certificate")
+    /// } catch (err) {
+    ///     console.error(err.message)
+    /// }
+    /// ```
+    @objc func removeCertificate(_ name: String) -> Bool
+
+    /// List the stored certificates
+    /// - Returns: {Array<{name: string, subject?: string, expires?: Date, hasPrivateKey: boolean}>}
+    ///   The stored certificates, sorted by name. `subject` is the certificate's subject, usually
+    ///   its common name, and `hasPrivateKey` is true for an identity stored with `importIdentity()`.
+    /// - Throws: true
+    /// - Example:
+    /// ```js
+    /// try {
+    ///     for (const cert of hs.keychain.certificates()) {
+    ///         console.log(`${cert.name}: ${cert.subject}, expires ${cert.expires}`)
+    ///     }
+    /// } catch (err) {
+    ///     console.error(err.message)
+    /// }
+    /// ```
+    @objc func certificates() -> [[String: Any]]
 }
 
 // MARK: - Implementation
@@ -272,6 +362,60 @@ import JavaScriptCore
         }
     }
 
+    @objc func importIdentity(_ name: String, _ path: String, _ passphrase: String?) {
+        do throws(KeychainError) {
+            let arguments = Arguments()
+            let name = try arguments.name(at: 0)
+            let path = try arguments.requiredString(at: 1, named: "path")
+            let passphrase = try arguments.optionalString(at: 2, named: "passphrase") ?? ""
+            let data = try Self.readFile(path)
+            try store.importIdentity(name: name, pkcs12: data, passphrase: passphrase)
+        } catch {
+            fail("importIdentity", error)
+        }
+    }
+
+    @objc func importCertificate(_ name: String, _ path: String) {
+        do throws(KeychainError) {
+            let arguments = Arguments()
+            let name = try arguments.name(at: 0)
+            let path = try arguments.requiredString(at: 1, named: "path")
+            guard let der = CertificateFiles.derCertificates(in: try Self.readFile(path)) else {
+                throw .invalidArgument("\(path) isn't a PEM or DER certificate file")
+            }
+            try store.importCertificates(name: name, der: der)
+        } catch {
+            fail("importCertificate", error)
+        }
+    }
+
+    @objc func removeCertificate(_ name: String) -> Bool {
+        do throws(KeychainError) {
+            return try store.removeCertificates(name: try Arguments().name(at: 0))
+        } catch {
+            fail("removeCertificate", error)
+            return false
+        }
+    }
+
+    @objc func certificates() -> [[String: Any]] {
+        do throws(KeychainError) {
+            return try store.certificates().map(\.dictionary)
+        } catch {
+            fail("certificates", error)
+            return []
+        }
+    }
+
+    private static func readFile(_ path: String) throws(KeychainError) -> Data {
+        let expanded = (path as NSString).expandingTildeInPath
+        do {
+            return try Data(contentsOf: URL(fileURLWithPath: expanded))
+        } catch {
+            throw KeychainError(code: "ENOENT", message: "can't read \(path): \(error.localizedDescription)", status: nil)
+        }
+    }
+
     // MARK: - Reading
 
     private func startRead(holder: JSPromiseHolder, service: String, account: String, reason: String?) {
@@ -348,6 +492,12 @@ import JavaScriptCore
             let account = try requiredString(at: index, named: "account")
             guard !account.isEmpty else { throw .invalidArgument("account can't be empty") }
             return account
+        }
+
+        func name(at index: Int) throws(KeychainError) -> String {
+            let name = try requiredString(at: index, named: "name")
+            guard !name.isEmpty else { throw .invalidArgument("name can't be empty") }
+            return name
         }
     }
 

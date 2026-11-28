@@ -97,6 +97,23 @@ nonisolated struct KeychainItemInfo: Sendable, Equatable {
     }
 }
 
+/// What can be known about a stored certificate
+nonisolated struct KeychainCertificateInfo: Sendable, Equatable {
+    var name: String
+    /// The certificate's subject, usually its common name
+    var subject: String?
+    var expires: Date?
+    /// Whether its private key is stored with it, making it an identity that can be used for TLS
+    var hasPrivateKey: Bool
+
+    var dictionary: [String: Any] {
+        var result: [String: Any] = ["name": name, "hasPrivateKey": hasPrivateKey]
+        result["subject"] = subject
+        result["expires"] = expires
+        return result
+    }
+}
+
 // MARK: - Authentication
 
 /// The authentication session for one read, so a read that's waiting for the user to
@@ -145,6 +162,16 @@ nonisolated protocol KeychainStore: Sendable {
     func remove(service: String, account: String) throws(KeychainError) -> Bool
     /// Every item, or every item for one service, without their secrets
     func items(service: String?) throws(KeychainError) -> [KeychainItemInfo]
+
+    /// Stores the certificate and private key in a PKCS#12 archive under `name`, replacing
+    /// anything already stored under that name
+    func importIdentity(name: String, pkcs12: Data, passphrase: String) throws(KeychainError)
+    /// Stores DER-encoded certificates under `name`, replacing anything already stored under that name
+    func importCertificates(name: String, der: [Data]) throws(KeychainError)
+    /// Removes the certificates and private key stored under `name`. Returns false if there were none.
+    func removeCertificates(name: String) throws(KeychainError) -> Bool
+    /// Every stored certificate
+    func certificates() throws(KeychainError) -> [KeychainCertificateInfo]
 }
 
 /// The data protection keychain (the iOS-style one), restricted to Hammerspoon 2's own keychain
@@ -332,6 +359,149 @@ nonisolated struct SecurityKeychainStore: KeychainStore {
             return []
         default:
             throw KeychainError(status: status)
+        }
+    }
+
+    // MARK: Certificates
+
+    /// The attributes shared by every certificate and key query and add
+    private func certificateQuery(_ itemClass: CFString, name: String?) throws(KeychainError) -> [CFString: Any] {
+        guard let accessGroup else { throw .missingEntitlement }
+        var query: [CFString: Any] = [
+            kSecClass: itemClass,
+            kSecUseDataProtectionKeychain: true,
+            kSecAttrAccessGroup: accessGroup,
+        ]
+        query[kSecAttrLabel] = name
+        return query
+    }
+
+    func importIdentity(name: String, pkcs12: Data, passphrase: String) throws(KeychainError) {
+        guard isAvailable else { throw .missingEntitlement }
+        let identity = try CertificateFiles.identity(pkcs12: pkcs12, passphrase: passphrase)
+        var certificate: SecCertificate?
+        var key: SecKey?
+        guard unsafe SecIdentityCopyCertificate(identity, &certificate) == errSecSuccess, let certificate,
+              unsafe SecIdentityCopyPrivateKey(identity, &key) == errSecSuccess, let key else {
+            throw KeychainError(code: "EKEYCHAIN", message: "the PKCS#12 archive's identity can't be read", status: nil)
+        }
+        try store(name: name, refs: [certificate, key])
+    }
+
+    func importCertificates(name: String, der: [Data]) throws(KeychainError) {
+        guard isAvailable else { throw .missingEntitlement }
+        var certificates: [SecCertificate] = []
+        for data in der {
+            guard let certificate = SecCertificateCreateWithData(nil, data as CFData) else {
+                throw .invalidArgument("that isn't a DER or PEM certificate")
+            }
+            certificates.append(certificate)
+        }
+        try store(name: name, refs: certificates)
+    }
+
+    /// Adds certificates and keys under `name`, replacing what was stored under it. If any can't
+    /// be added, none of them are left stored (and neither is what was stored before).
+    private func store(name: String, refs: [AnyObject]) throws(KeychainError) {
+        _ = try removeCertificates(name: name)
+        var added: [[CFString: Any]] = []
+        for ref in refs {
+            let itemClass = CFGetTypeID(ref) == SecKeyGetTypeID() ? kSecClassKey : kSecClassCertificate
+            var attributes = try certificateQuery(itemClass, name: name)
+            // Like secrets, usable while the screen is locked, e.g. by a server started by a timer.
+            // Never synced: a private key should stay on the Mac it was imported on.
+            attributes[kSecAttrAccessible] = kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly
+            attributes[kSecValueRef] = ref
+            let status = SecItemAdd(attributes as CFDictionary, nil)
+            guard status == errSecSuccess else {
+                for item in added {
+                    SecItemDelete(item as CFDictionary)
+                }
+                if status == errSecDuplicateItem {
+                    throw KeychainError(code: "EEXIST",
+                                        message: "that certificate or private key is already stored under another name, "
+                                            + "remove it first (see certificates())",
+                                        status: status)
+                }
+                throw KeychainError(status: status)
+            }
+            var item = attributes
+            item[kSecAttrAccessible] = nil
+            added.append(item)
+        }
+    }
+
+    func removeCertificates(name: String) throws(KeychainError) -> Bool {
+        var removed = false
+        for itemClass in [kSecClassCertificate, kSecClassKey] {
+            let status = SecItemDelete(try certificateQuery(itemClass, name: name) as CFDictionary)
+            switch status {
+            case errSecSuccess: removed = true
+            case errSecItemNotFound: break
+            default: throw KeychainError(status: status)
+            }
+        }
+        return removed
+    }
+
+    func certificates() throws(KeychainError) -> [KeychainCertificateInfo] {
+        let rows = try attributes(of: kSecClassCertificate, returningRefs: true)
+        // A certificate's public key hash is its private key's application label
+        let keyHashes = Set(try attributes(of: kSecClassKey, returningRefs: false).compactMap {
+            $0[kSecAttrApplicationLabel as String] as? Data
+        })
+        return rows.map { row in
+            // swiftlint:disable:next force_cast
+            let certificate = row[kSecValueRef as String].map { $0 as! SecCertificate }
+            return KeychainCertificateInfo(
+                name: row[kSecAttrLabel as String] as? String ?? "",
+                subject: certificate.flatMap { SecCertificateCopySubjectSummary($0) as String? },
+                expires: certificate.flatMap { SecCertificateCopyNotValidAfterDate($0) as Date? },
+                hasPrivateKey: (row[kSecAttrPublicKeyHash as String] as? Data).map(keyHashes.contains) ?? false
+            )
+        }
+        .sorted { ($0.name, $0.subject ?? "") < ($1.name, $1.subject ?? "") }
+    }
+
+    private func attributes(of itemClass: CFString, returningRefs: Bool) throws(KeychainError) -> [[String: Any]] {
+        var query = try certificateQuery(itemClass, name: nil)
+        query[kSecReturnAttributes] = true
+        query[kSecReturnRef] = returningRefs
+        query[kSecMatchLimit] = kSecMatchLimitAll
+        var result: CFTypeRef?
+        let status = unsafe SecItemCopyMatching(query as CFDictionary, &result)
+        switch status {
+        case errSecSuccess: return result as? [[String: Any]] ?? []
+        case errSecItemNotFound: return []
+        default: throw KeychainError(status: status)
+        }
+    }
+
+    /// The identity stored under `name`, or nil if there's no certificate with a private key stored under it
+    func identity(named name: String) throws(KeychainError) -> SecIdentity? {
+        var query = try certificateQuery(kSecClassIdentity, name: name)
+        query[kSecReturnRef] = true
+        query[kSecMatchLimit] = kSecMatchLimitOne
+        var result: CFTypeRef?
+        let status = unsafe SecItemCopyMatching(query as CFDictionary, &result)
+        switch status {
+        case errSecSuccess: return result.flatMap(CertificateFiles.asIdentity)
+        case errSecItemNotFound: return nil
+        default: throw KeychainError(status: status)
+        }
+    }
+
+    /// The certificates stored under `name`, empty if there are none
+    func certificates(named name: String) throws(KeychainError) -> [SecCertificate] {
+        var query = try certificateQuery(kSecClassCertificate, name: name)
+        query[kSecReturnRef] = true
+        query[kSecMatchLimit] = kSecMatchLimitAll
+        var result: CFTypeRef?
+        let status = unsafe SecItemCopyMatching(query as CFDictionary, &result)
+        switch status {
+        case errSecSuccess: return result as? [SecCertificate] ?? []
+        case errSecItemNotFound: return []
+        default: throw KeychainError(status: status)
         }
     }
 }

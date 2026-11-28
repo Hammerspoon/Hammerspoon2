@@ -19,6 +19,13 @@ nonisolated final class MockKeychainStore: KeychainStore {
         /// the user to authenticate
         var readsWaitForCancellation = false
         var readsStarted = 0
+        /// Stored certificates by name: an identity's PKCS#12 archive and passphrase, or DER certificates
+        var certificates: [String: StoredCertificates] = [:]
+    }
+
+    enum StoredCertificates: Equatable {
+        case identity(pkcs12: Data, passphrase: String)
+        case certificates([Data])
     }
 
     let state = Mutex(State())
@@ -76,5 +83,44 @@ nonisolated final class MockKeychainStore: KeychainStore {
 
     func write(service: String, account: String) -> KeychainWrite? {
         state.withLock { $0.items[Self.key(service, account)]?.write }
+    }
+
+    func importIdentity(name: String, pkcs12: Data, passphrase: String) throws(KeychainError) {
+        try state.withLock { state throws(KeychainError) in
+            if let failure = state.failure { throw failure }
+            state.certificates[name] = .identity(pkcs12: pkcs12, passphrase: passphrase)
+        }
+    }
+
+    func importCertificates(name: String, der: [Data]) throws(KeychainError) {
+        try state.withLock { state throws(KeychainError) in
+            if let failure = state.failure { throw failure }
+            state.certificates[name] = .certificates(der)
+        }
+    }
+
+    func removeCertificates(name: String) throws(KeychainError) -> Bool {
+        try state.withLock { state throws(KeychainError) in
+            if let failure = state.failure { throw failure }
+            return state.certificates.removeValue(forKey: name) != nil
+        }
+    }
+
+    func certificates() throws(KeychainError) -> [KeychainCertificateInfo] {
+        try state.withLock { state throws(KeychainError) in
+            if let failure = state.failure { throw failure }
+            return state.certificates.map { name, stored in
+                if case .identity = stored {
+                    return KeychainCertificateInfo(name: name, subject: "identity", expires: Date(timeIntervalSince1970: 0),
+                                                   hasPrivateKey: true)
+                }
+                return KeychainCertificateInfo(name: name, subject: nil, expires: nil, hasPrivateKey: false)
+            }
+            .sorted { $0.name < $1.name }
+        }
+    }
+
+    func storedCertificates(named name: String) -> StoredCertificates? {
+        state.withLock { $0.certificates[name] }
     }
 }

@@ -57,6 +57,21 @@ import JavaScriptCore
 ///     .setCallback(handler)
 ///     .start()
 /// ```
+///
+/// To keep the p12 file and its passphrase out of your config, store it in the keychain once
+/// with `hs.keychain.importIdentity()`, and then use it by name:
+///
+/// ```js
+/// // Once, from the Console:
+/// hs.keychain.importIdentity("my server", "/path/to/identity.p12", "passphrase")
+///
+/// // Then in your config:
+/// const server = hs.httpserver.create()
+///     .setPort(8443)
+///     .setTLSFromKeychain("my server")
+///     .setCallback(handler)
+///     .start()
+/// ```
 @objc protocol HSHTTPServerModuleAPI: JSExport {
 
     /// Create a new HTTP server instance.

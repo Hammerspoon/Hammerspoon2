@@ -171,6 +171,21 @@ import UniformTypeIdentifiers
     /// ```
     @objc @discardableResult func setTLSFromPKCS12(_ path: String, _ password: String) -> HSHTTPServer
 
+    /// Configure TLS using a certificate and private key (an identity) from the keychain.
+    ///
+    /// When TLS is configured, the server accepts HTTPS connections. The identity is one stored
+    /// with `hs.keychain.importIdentity()` under `name`, or else one in your login keychain whose
+    /// certificate is called `name`, as Keychain Access shows it (usually the certificate's common name).
+    ///
+    /// - Note: For an identity in your login keychain, macOS may ask for permission to use the private key the first time a client connects
+    /// - Parameter name: The name of the identity
+    /// - Returns: This server, for chaining.
+    /// - Example:
+    /// ```js
+    /// server.setTLSFromKeychain("my server").start()
+    /// ```
+    @objc @discardableResult func setTLSFromKeychain(_ name: String) -> HSHTTPServer
+
     /// Start the server and begin accepting connections.
     ///
     /// The server must be configured before calling `start()`. To restart the server with new
@@ -403,6 +418,16 @@ struct ParsedHTTPRequest {
         _tlsIdentity = loadIdentityFromP12(atPath: path, password: password)
         if _tlsIdentity == nil {
             AKError("HSHTTPServer(\(identifier)): Failed to load TLS identity from \(path)")
+        }
+        return self
+    }
+
+    @objc @discardableResult func setTLSFromKeychain(_ name: String) -> HSHTTPServer {
+        do throws(KeychainError) {
+            _tlsIdentity = try KeychainCertificates.identity(named: name)
+        } catch {
+            _tlsIdentity = nil
+            AKError("HSHTTPServer(\(identifier)): Failed to load TLS identity \"\(name)\" from the keychain: \(error.message)")
         }
         return self
     }
@@ -937,26 +962,16 @@ struct ParsedHTTPRequest {
     }
 
     private func loadIdentityFromP12(atPath path: String, password: String) -> SecIdentity? {
-        guard let data = FileManager.default.contents(atPath: path) else {
+        guard let data = FileManager.default.contents(atPath: (path as NSString).expandingTildeInPath) else {
             AKError("HSHTTPServer: Cannot read PKCS12 file at \(path)")
             return nil
         }
-        let options = [kSecImportExportPassphrase: password] as CFDictionary
-        var items: CFArray?
-        let status = unsafe SecPKCS12Import(data as CFData, options, &items)
-        guard status == errSecSuccess,
-              let array = items as? [[String: Any]],
-              let first = array.first,
-              let identity = first[kSecImportItemIdentity as String] else {
-            AKError("HSHTTPServer: PKCS12 import failed (status \(status))")
+        do throws(KeychainError) {
+            return try CertificateFiles.identity(pkcs12: data, passphrase: password)
+        } catch {
+            AKError("HSHTTPServer: PKCS12 import failed: \(error.message)")
             return nil
         }
-        guard CFGetTypeID(identity as CFTypeRef) == SecIdentityGetTypeID() else {
-            AKError("HSHTTPServer: PKCS12 identity value is not a SecIdentity")
-            return nil
-        }
-        // swiftlint:disable:next force_cast
-        return (identity as! SecIdentity)
     }
 
     // MARK: - Helpers
