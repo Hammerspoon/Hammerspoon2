@@ -153,6 +153,18 @@ import AppKit
     /// ```
     @objc func readURL() -> String?
 
+    /// Read all URLs from the pasteboard (for example, multiple files copied in Finder).
+    ///
+    /// File-reference URLs (`file:///.file/id=...`) are resolved to standard file-path URLs
+    /// (`file:///...`) when possible.
+    /// - Returns: An array of URL strings, or an empty array if no URLs are available
+    /// - Example:
+    /// ```js
+    /// const urls = hs.pasteboard.readURLs()
+    /// console.log("Copied " + urls.length + " URLs")
+    /// ```
+    @objc func readURLs() -> [String]
+
     /// Read an image from the pasteboard
     /// - Returns: An HSImage, or null if not available
     /// - Example:
@@ -243,6 +255,19 @@ import AppKit
     /// hs.pasteboard.writeURL("https://www.example.com")
     /// ```
     @objc func writeURL(_ url: String) -> Bool
+
+    /// Write one or more URLs to the pasteboard atomically, replacing all current contents.
+    ///
+    /// Writing file URLs via `writeURLs()` uses AppKit's `NSURL` pasteboard representation so
+    /// Finder and other apps receive proper file references and sandbox extensions when pasting
+    /// multiple copied files.
+    /// - Parameter urls: Array of URL strings (each must have a scheme, e.g. `"file:///..."` or `"https://..."`)
+    /// - Returns: true if the write succeeded
+    /// - Example:
+    /// ```js
+    /// hs.pasteboard.writeURLs(["file:///tmp/a.txt", "file:///tmp/b.txt"])
+    /// ```
+    @objc func writeURLs(_ urls: [String]) -> Bool
 
     /// Write an image to the pasteboard, replacing all current contents
     /// - Parameter image: An HSImage to write
@@ -457,6 +482,19 @@ nonisolated enum HSPasteboardEvent: String, HSEventName {
         return url.absoluteString
     }
 
+    @objc func readURLs() -> [String] {
+        guard let urls = NSPasteboard.general.readObjects(forClasses: [NSURL.self], options: nil) as? [URL] else {
+            return []
+        }
+        return urls.map { url in
+            let nsURL = url as NSURL
+            if nsURL.isFileReferenceURL(), let pathURL = nsURL.filePathURL {
+                return pathURL.absoluteString
+            }
+            return url.absoluteString
+        }
+    }
+
     @objc func readImage() -> HSImage? {
         guard let images = NSPasteboard.general.readObjects(forClasses: [NSImage.self], options: nil) as? [NSImage],
               let image = images.first else { return nil }
@@ -540,6 +578,23 @@ nonisolated enum HSPasteboardEvent: String, HSEventName {
         return NSPasteboard.general.writeObjects([url as NSURL])
     }
 
+    @objc func writeURLs(_ urlStrings: [String]) -> Bool {
+        guard !urlStrings.isEmpty else {
+            AKWarning("hs.pasteboard.writeURLs(): Empty URL array")
+            return false
+        }
+        var nsURLs: [NSURL] = []
+        for urlString in urlStrings {
+            guard let url = URL(string: urlString), url.scheme != nil else {
+                AKError("hs.pasteboard.writeURLs(): Invalid URL: \(urlString)")
+                return false
+            }
+            nsURLs.append(url as NSURL)
+        }
+        NSPasteboard.general.clearContents()
+        return NSPasteboard.general.writeObjects(nsURLs)
+    }
+
     @objc func writeImage(_ image: HSImage) -> Bool {
         NSPasteboard.general.clearContents()
         return NSPasteboard.general.writeObjects([image.image])
@@ -585,22 +640,22 @@ nonisolated enum HSPasteboardEvent: String, HSEventName {
             return false
         }
 
-        var pasteboardItems: [NSPasteboardItem] = []
+        var pasteboardObjects: [any NSPasteboardWriting] = []
         for index in 0..<Int(count) {
             guard let entry = items.atIndex(index),
-                  let item = Self.makePasteboardItem(from: entry) else {
+                  let object = Self.makePasteboardWriting(from: entry) else {
                 continue
             }
-            pasteboardItems.append(item)
+            pasteboardObjects.append(object)
         }
 
-        guard !pasteboardItems.isEmpty else {
+        guard !pasteboardObjects.isEmpty else {
             AKWarning("hs.pasteboard.writeItems(): No valid pasteboard items found in array")
             return false
         }
 
         NSPasteboard.general.clearContents()
-        return NSPasteboard.general.writeObjects(pasteboardItems)
+        return NSPasteboard.general.writeObjects(pasteboardObjects)
     }
 
     // MARK: - Helpers
@@ -617,6 +672,36 @@ nonisolated enum HSPasteboardEvent: String, HSEventName {
             guard let name = unsafe JSPropertyNameArrayGetNameAtIndex(names, index) else { return nil }
             return unsafe JSStringCopyCFString(kCFAllocatorDefault, name) as String
         }
+    }
+
+    /// Build an `NSPasteboardWriting` object from a plain JS object mapping UTI strings to
+    /// string or binary (`Uint8Array`, typed array, or `ArrayBuffer`) payloads.
+    ///
+    /// Single-entry `public.file-url` items are returned as `NSURL` so AppKit attaches proper
+    /// pasteboard sandbox extensions for file pasting.
+    private static func makePasteboardWriting(from value: JSValue) -> (any NSPasteboardWriting)? {
+        guard value.isObject, !value.isNull, !value.isUndefined, !value.isArray,
+              value.typedArrayBytes == nil else {
+            return nil
+        }
+
+        let keys = ownKeys(of: value)
+        if keys.count == 1, keys[0] == NSPasteboard.PasteboardType.fileURL.rawValue,
+           let entry = value.forProperty(keys[0]) {
+            let urlString: String?
+            if let bytes = entry.typedArrayBytes {
+                urlString = String(decoding: bytes, as: UTF8.self)
+            } else if entry.isString {
+                urlString = entry.toString()
+            } else {
+                urlString = nil
+            }
+            if let urlString, let url = URL(string: urlString), url.isFileURL {
+                return url as NSURL
+            }
+        }
+
+        return makePasteboardItem(from: value)
     }
 
     /// Build an `NSPasteboardItem` from a plain JS object mapping UTI strings to

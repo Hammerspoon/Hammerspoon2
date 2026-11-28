@@ -47,6 +47,11 @@ struct HSPasteboardTests {
             #expect(harness.evalTypeOf("hs.pasteboard.readURL") == "function")
         }
 
+        @Test("readURLs is a function") func testReadURLsIsFunction() {
+            let harness = makeHarness()
+            #expect(harness.evalTypeOf("hs.pasteboard.readURLs") == "function")
+        }
+
         @Test("readImage is a function") func testReadImageIsFunction() {
             let harness = makeHarness()
             #expect(harness.evalTypeOf("hs.pasteboard.readImage") == "function")
@@ -87,6 +92,11 @@ struct HSPasteboardTests {
         @Test("writeURL is a function") func testWriteURLIsFunction() {
             let harness = makeHarness()
             #expect(harness.evalTypeOf("hs.pasteboard.writeURL") == "function")
+        }
+
+        @Test("writeURLs is a function") func testWriteURLsIsFunction() {
+            let harness = makeHarness()
+            #expect(harness.evalTypeOf("hs.pasteboard.writeURLs") == "function")
         }
 
         @Test("writeImage is a function") func testWriteImageIsFunction() {
@@ -288,6 +298,84 @@ struct HSPasteboardTests {
             withSavedPasteboard {
                 let harness = makeHarness()
                 #expect(harness.evalBool("hs.pasteboard.writeURL('not a valid url !!')") != true)
+            }
+        }
+
+        @Test("writeURLs and readURLs round-trip multiple file URLs")
+        func testURLsRoundTrip() {
+            withSavedPasteboard {
+                let harness = makeHarness()
+                #expect(harness.evalBool(
+                    "hs.pasteboard.writeURLs(['file:///tmp/hs-test-a.txt', 'file:///tmp/hs-test-b.txt'])"
+                ) == true)
+                #expect(NSPasteboard.general.pasteboardItems?.count == 2)
+                harness.eval("var _urls = hs.pasteboard.readURLs()")
+                #expect(harness.evalInt("_urls.length") == 2)
+                harness.expectEqual("_urls[0]", "file:///tmp/hs-test-a.txt")
+                harness.expectEqual("_urls[1]", "file:///tmp/hs-test-b.txt")
+                #expect(!harness.hasException)
+            }
+        }
+
+        @Test("writeURLs and readURLs round-trip multiple existing files with spaces and resolve file-reference URLs")
+        func testURLsExistingFilesWithSpaces() throws {
+            let dir = FileManager.default.temporaryDirectory.appendingPathComponent("hs-pb-\(UUID().uuidString)")
+            try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+            defer { try? FileManager.default.removeItem(at: dir) }
+
+            let fileA = dir.appendingPathComponent("first file.txt")
+            let fileB = dir.appendingPathComponent("second file.txt")
+            try Data("a".utf8).write(to: fileA)
+            try Data("b".utf8).write(to: fileB)
+
+            withSavedPasteboard {
+                let harness = makeHarness()
+                #expect(harness.evalBool(
+                    "hs.pasteboard.writeURLs(['\(fileA.absoluteString)', '\(fileB.absoluteString)'])"
+                ) == true)
+                #expect(NSPasteboard.general.pasteboardItems?.count == 2)
+
+                harness.eval("var _urls = hs.pasteboard.readURLs()")
+                #expect(harness.evalInt("_urls.length") == 2)
+                #expect((harness.evalString("_urls[0]") ?? "").hasSuffix("/first%20file.txt"))
+                #expect((harness.evalString("_urls[1]") ?? "").hasSuffix("/second%20file.txt"))
+
+                // Also verify readURLs() resolves Finder-style file:///.file/id=... reference URLs
+                if let refA = (fileA as NSURL).fileReferenceURL()?.absoluteString,
+                   let refB = (fileB as NSURL).fileReferenceURL()?.absoluteString {
+                    let itemA = NSPasteboardItem()
+                    itemA.setString(refA, forType: .fileURL)
+                    let itemB = NSPasteboardItem()
+                    itemB.setString(refB, forType: .fileURL)
+                    NSPasteboard.general.clearContents()
+                    NSPasteboard.general.writeObjects([itemA, itemB])
+
+                    harness.eval("var _resolved = hs.pasteboard.readURLs()")
+                    #expect(harness.evalInt("_resolved.length") == 2)
+                    #expect((harness.evalString("_resolved[0]") ?? "").hasSuffix("/first%20file.txt"))
+                    #expect((harness.evalString("_resolved[1]") ?? "").hasSuffix("/second%20file.txt"))
+                }
+                #expect(!harness.hasException)
+            }
+        }
+
+        @Test("readURLs returns an empty array when pasteboard has no URLs")
+        func testReadURLsEmpty() {
+            withSavedPasteboard {
+                let harness = makeHarness()
+                harness.eval("hs.pasteboard.writeString('just plain text')")
+                harness.expectTrue("Array.isArray(hs.pasteboard.readURLs())")
+                #expect(harness.evalInt("hs.pasteboard.readURLs().length") == 0)
+            }
+        }
+
+        @Test("writeURLs returns false for empty or invalid URL arrays")
+        func testWriteURLsInvalid() {
+            withSavedPasteboard {
+                let harness = makeHarness()
+                #expect(harness.evalBool("hs.pasteboard.writeURLs([])") == false)
+                #expect(harness.evalBool("hs.pasteboard.writeURLs(['file:///tmp/ok.txt', 'not a url'])") == false)
+                #expect(!harness.hasException)
             }
         }
 
