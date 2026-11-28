@@ -199,6 +199,8 @@ struct HSMQTTTests {
             "'broker.local', { caCertificate: '/tmp/ca.pem' }",
             "'mqtts://broker.local', { caCertificate: '/nonexistent/ca.pem' }",
             "'mqtts://broker.local', { caCertificate: 'keychain:hs.mqtt test CA that does not exist' }",
+            "'mqtts://broker.local', { clientCertificate: 'keychain:hs.mqtt test identity that does not exist' }",
+            "'mqtts://broker.local', { clientCertificate: 'keychain:hs.mqtt test identity', clientCertificatePassword: 'secret' }",
             "'mqtts://broker.local', { clientCertificatePassword: 'secret' }",
         ])
         func testInvalidReturnsNull(_ arguments: String) {

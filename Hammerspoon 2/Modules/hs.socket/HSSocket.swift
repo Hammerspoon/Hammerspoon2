@@ -265,13 +265,14 @@ import Security
     @objc @discardableResult func enableServerTLS(_ path: String, _ passphrase: String?) -> HSSocket
 
     /// Makes the next `listen()` use TLS, presenting a certificate and private key (an identity)
-    /// from the keychain. The identity is found by its certificate's name, as Keychain Access
-    /// shows it (usually the certificate's common name). If no identity has that name, `listen()`
-    /// reports an error instead of listening without encryption.
+    /// from the keychain: one stored with `hs.keychain.importIdentity()` under `name`, or else one
+    /// in your login keychain whose certificate is called `name`, as Keychain Access shows it
+    /// (usually the certificate's common name). If there's no such identity, `listen()` reports an
+    /// error instead of listening without encryption.
     ///
-    /// - Note: macOS may ask for permission to use the private key the first time a client connects
+    /// - Note: For an identity in your login keychain, macOS may ask for permission to use the private key the first time a client connects
     /// - Note: TLS isn't supported on Unix domain sockets, so `listenUnix()` reports an error if this has been called
-    /// - Parameter name: The name of the certificate, e.g. `"myhost.local"`.
+    /// - Parameter name: The name of the identity, e.g. `"myhost.local"`.
     /// - Returns: The socket, for chaining.
     /// - Example:
     /// ```js
@@ -1073,51 +1074,20 @@ import Security
         } catch {
             return .unavailable("Could not read \(path): \(error.localizedDescription)")
         }
-        let options: [String: Any] = [
-            kSecImportExportPassphrase as String: passphrase,
-            kSecImportToMemoryOnly as String: true,
-        ]
-        var items: CFArray?
-        let status = unsafe SecPKCS12Import(data as CFData, options as CFDictionary, &items)
-        guard status == errSecSuccess else {
-            return .unavailable("Could not load \(path): \(describe(status))")
+        do throws(KeychainError) {
+            return .identity(try CertificateFiles.identity(pkcs12: data, passphrase: passphrase))
+        } catch {
+            return .unavailable("Could not load \(path): \(error.message)")
         }
-        let identity = (items as? [[String: Any]])?.lazy.compactMap { $0[kSecImportItemIdentity as String] }.first
-        guard let identity = identity.flatMap(Self.asIdentity) else {
-            return .unavailable("\(path) doesn't contain a certificate with its private key")
-        }
-        return .identity(identity)
     }
 
-    /// Finds the keychain identity whose certificate is called `name`.
+    /// Finds the identity called `name`: one stored with hs.keychain, or one in the login keychain.
     private static func findIdentity(named name: String) -> ServerTLS {
-        let query: [String: Any] = [
-            kSecClass as String: kSecClassIdentity,
-            kSecMatchLimit as String: kSecMatchLimitAll,
-            kSecReturnRef as String: true,
-        ]
-        var result: CFTypeRef?
-        let status = unsafe SecItemCopyMatching(query as CFDictionary, &result)
-        guard status == errSecSuccess || status == errSecItemNotFound else {
-            return .unavailable("Could not search the keychain: \(describe(status))")
+        do throws(KeychainError) {
+            return .identity(try KeychainCertificates.identity(named: name))
+        } catch {
+            return .unavailable("Could not use the keychain identity \"\(name)\": \(error.message)")
         }
-        let identities = (result as? [Any] ?? []).compactMap(Self.asIdentity)
-        let match = identities.first { identity in
-            var certificate: SecCertificate?
-            guard unsafe SecIdentityCopyCertificate(identity, &certificate) == errSecSuccess, let certificate else { return false }
-            return SecCertificateCopySubjectSummary(certificate) as String? == name
-        }
-        guard let match else {
-            return .unavailable("No certificate called \"\(name)\" with a private key was found in the keychain")
-        }
-        return .identity(match)
-    }
-
-    private static func asIdentity(_ value: Any) -> SecIdentity? {
-        let object = value as CFTypeRef
-        guard CFGetTypeID(object) == SecIdentityGetTypeID() else { return nil }
-        // swiftlint:disable:next force_cast
-        return (object as! SecIdentity)
     }
 
     private static func describe(_ status: OSStatus) -> String {

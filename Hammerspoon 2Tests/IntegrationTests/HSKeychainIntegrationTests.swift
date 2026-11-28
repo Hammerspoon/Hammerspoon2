@@ -37,7 +37,8 @@ struct HSKeychainTests {
             return harness
         }
 
-        @Test("functions are functions", arguments: ["set", "get", "remove", "items"])
+        @Test("functions are functions", arguments: ["set", "get", "remove", "items", "importIdentity", "importCertificate",
+                                                     "removeCertificate", "certificates"])
         func testFunctions(name: String) {
             #expect(makeHarness().evalTypeOf("hs.keychain.\(name)") == "function")
         }
@@ -267,16 +268,177 @@ struct HSKeychainTests {
         }
 
         @Test("without a keychain access group, everything fails with ENOENTITLEMENT")
-        func testUnavailable() async {
+        func testUnavailable() async throws {
             let harness = JSTestHarness()
             harness.loadModule(HSKeychainModule(engineID: UUID(), store: SecurityKeychainStore(accessGroup: nil)),
                                as: "keychain")
-            for script in ["hs.keychain.set('svc', 'a', 'x')", "hs.keychain.remove('svc', 'a')", "hs.keychain.items()"] {
+            let p12 = try writeServerPKCS12()
+            defer { try? FileManager.default.removeItem(at: p12) }
+            for script in ["hs.keychain.set('svc', 'a', 'x')", "hs.keychain.remove('svc', 'a')", "hs.keychain.items()",
+                           "hs.keychain.importIdentity('n', '\(p12.path)', 'hammerspoon')",
+                           "hs.keychain.removeCertificate('n')", "hs.keychain.certificates()"] {
                 harness.eval("var err = undefined; try { \(script) } catch (e) { err = e }")
                 #expect(harness.evalString("err && err.code") == "ENOENTITLEMENT", "\(script)")
             }
             #expect(await settle(harness, "hs.keychain.get('svc', 'a')"))
             #expect(harness.evalString("__error.code") == "ENOENTITLEMENT")
+        }
+    }
+
+    // MARK: - Certificates, against a fake store
+
+    @Suite("hs.keychain certificates")
+    struct HSKeychainCertificateTests {
+        let store = MockKeychainStore()
+
+        private func makeHarness() -> JSTestHarness {
+            let harness = JSTestHarness()
+            harness.loadModule(HSKeychainModule(engineID: UUID(), store: store), as: "keychain")
+            return harness
+        }
+
+        @Test("importIdentity stores the file's contents and passphrase under the name")
+        func testImportIdentity() throws {
+            let p12 = try writeServerPKCS12()
+            defer { try? FileManager.default.removeItem(at: p12) }
+            let harness = makeHarness()
+            harness.eval("hs.keychain.importIdentity('server', '\(p12.path)', 'hammerspoon')")
+            harness.eval("hs.keychain.importIdentity('no passphrase', '\(p12.path)')")
+            #expect(!harness.hasException)
+            let data = try Data(contentsOf: p12)
+            #expect(store.storedCertificates(named: "server") == .identity(pkcs12: data, passphrase: "hammerspoon"))
+            #expect(store.storedCertificates(named: "no passphrase") == .identity(pkcs12: data, passphrase: ""))
+        }
+
+        @Test("importCertificate stores every certificate in a PEM file")
+        func testImportCertificatePEM() throws {
+            let pem = try writeServerCertificatePEM()
+            defer { try? FileManager.default.removeItem(at: pem) }
+            let text = try String(contentsOf: pem, encoding: .utf8)
+            let twoCertificates = FileManager.default.temporaryDirectory.appendingPathComponent("hs2-\(UUID().uuidString).pem")
+            try Data((text + text).utf8).write(to: twoCertificates)
+            defer { try? FileManager.default.removeItem(at: twoCertificates) }
+
+            let harness = makeHarness()
+            harness.eval("hs.keychain.importCertificate('one', '\(pem.path)')")
+            harness.eval("hs.keychain.importCertificate('two', '\(twoCertificates.path)')")
+            #expect(!harness.hasException)
+            guard case .certificates(let one) = store.storedCertificates(named: "one"),
+                  case .certificates(let two) = store.storedCertificates(named: "two") else {
+                Issue.record("certificates weren't stored")
+                return
+            }
+            #expect(one.count == 1)
+            #expect(two == one + one)
+            #expect(SecCertificateCreateWithData(nil, one[0] as CFData) != nil)
+        }
+
+        @Test("importCertificate stores a DER file")
+        func testImportCertificateDER() throws {
+            let pem = try writeServerCertificatePEM()
+            defer { try? FileManager.default.removeItem(at: pem) }
+            let der = try #require(CertificateFiles.derCertificates(in: try Data(contentsOf: pem))?.first)
+            let derFile = FileManager.default.temporaryDirectory.appendingPathComponent("hs2-\(UUID().uuidString).der")
+            try der.write(to: derFile)
+            defer { try? FileManager.default.removeItem(at: derFile) }
+
+            let harness = makeHarness()
+            harness.eval("hs.keychain.importCertificate('der', '\(derFile.path)')")
+            #expect(!harness.hasException)
+            #expect(store.storedCertificates(named: "der") == .certificates([der]))
+        }
+
+        @Test("bad arguments throw", arguments: [
+            ("hs.keychain.importIdentity('', '/tmp/x.p12')", "EINVALIDARG"),
+            ("hs.keychain.importIdentity(42, '/tmp/x.p12')", "EINVALIDARG"),
+            ("hs.keychain.importIdentity('n')", "EINVALIDARG"),
+            ("hs.keychain.importIdentity('n', '/nonexistent/x.p12')", "ENOENT"),
+            ("hs.keychain.importIdentity('n', '/tmp', 7)", "EINVALIDARG"),
+            ("hs.keychain.importCertificate('n', '/nonexistent/ca.pem')", "ENOENT"),
+            ("hs.keychain.importCertificate('', '/tmp/ca.pem')", "EINVALIDARG"),
+            ("hs.keychain.removeCertificate('')", "EINVALIDARG"),
+            ("hs.keychain.removeCertificate()", "EINVALIDARG"),
+        ])
+        func testInvalidArguments(script: String, code: String) {
+            let harness = makeHarness()
+            harness.eval("var err; try { \(script) } catch (e) { err = e }")
+            #expect(harness.evalString("err && err.code") == code)
+            #expect(harness.evalString("err.message")?.hasPrefix("hs.keychain.") == true)
+            #expect(store.state.withLock { $0.certificates.isEmpty })
+        }
+
+        @Test("importCertificate rejects a file that isn't certificates")
+        func testNotCertificates() throws {
+            let file = FileManager.default.temporaryDirectory.appendingPathComponent("hs2-\(UUID().uuidString).pem")
+            try Data("not a certificate".utf8).write(to: file)
+            defer { try? FileManager.default.removeItem(at: file) }
+            let harness = makeHarness()
+            harness.eval("var err; try { hs.keychain.importCertificate('n', '\(file.path)') } catch (e) { err = e }")
+            #expect(harness.evalString("err.code") == "EINVALIDARG")
+        }
+
+        @Test("certificates lists, and removeCertificate removes, stored certificates")
+        func testListAndRemove() throws {
+            let p12 = try writeServerPKCS12()
+            let pem = try writeServerCertificatePEM()
+            defer {
+                try? FileManager.default.removeItem(at: p12)
+                try? FileManager.default.removeItem(at: pem)
+            }
+            let harness = makeHarness()
+            harness.eval("""
+                hs.keychain.importIdentity('server', '\(p12.path)', 'hammerspoon')
+                hs.keychain.importCertificate('ca', '\(pem.path)')
+                var certs = hs.keychain.certificates()
+                """)
+            #expect(!harness.hasException)
+            #expect(harness.evalString("certs.map(c => c.name + ':' + c.hasPrivateKey).join(',')") == "ca:false,server:true")
+            #expect(harness.evalString("certs[1].subject") == "identity")
+            #expect(harness.evalBool("certs[1].expires instanceof Date") == true)
+            #expect(harness.evalBool("certs[0].subject === undefined") == true)
+
+            #expect(harness.evalBool("hs.keychain.removeCertificate('server')") == true)
+            #expect(harness.evalBool("hs.keychain.removeCertificate('server')") == false)
+            #expect(harness.evalString("hs.keychain.certificates().map(c => c.name).join(',')") == "ca")
+        }
+
+        @Test("store errors are thrown with their code")
+        func testStoreError() throws {
+            store.state.withLock { $0.failure = KeychainError(code: "EEXIST", message: "already stored", status: errSecDuplicateItem) }
+            let pem = try writeServerCertificatePEM()
+            defer { try? FileManager.default.removeItem(at: pem) }
+            let harness = makeHarness()
+            harness.eval("var err; try { hs.keychain.importCertificate('ca', '\(pem.path)') } catch (e) { err = e }")
+            #expect(harness.evalString("err.code") == "EEXIST")
+            #expect(harness.evalInt("err.status") == Int(errSecDuplicateItem))
+        }
+    }
+
+    // MARK: - Reading certificate files
+
+    @Suite("Certificate files")
+    struct CertificateFileTests {
+        @Test("a PKCS#12 archive with the wrong passphrase, or that isn't one, is rejected")
+        func testBadPKCS12() throws {
+            let p12 = try writeServerPKCS12()
+            defer { try? FileManager.default.removeItem(at: p12) }
+            let data = try Data(contentsOf: p12)
+            #expect(throws: KeychainError.invalidArgument("the passphrase is wrong")) {
+                try CertificateFiles.identity(pkcs12: data, passphrase: "wrong")
+            }
+            #expect((try? CertificateFiles.identity(pkcs12: Data("nope".utf8), passphrase: "")) == nil)
+            #expect((try? CertificateFiles.identity(pkcs12: data, passphrase: "hammerspoon")) != nil)
+        }
+
+        @Test("PEM and DER certificates are recognised, and anything else isn't")
+        func testDERCertificates() throws {
+            let file = try writeServerCertificatePEM()
+            defer { try? FileManager.default.removeItem(at: file) }
+            let der = try #require(CertificateFiles.derCertificates(in: try Data(contentsOf: file)))
+            #expect(der.count == 1)
+            #expect(CertificateFiles.derCertificates(in: der[0]) == der)
+            #expect(CertificateFiles.derCertificates(in: Data("-----BEGIN CERTIFICATE-----\nAAAA\n-----END CERTIFICATE-----".utf8)) == nil)
+            #expect(CertificateFiles.derCertificates(in: Data()) == nil)
         }
     }
 
@@ -378,6 +540,122 @@ struct HSKeychainTests {
             #expect(harness.evalInt("hs.keychain.items(svc).length") == 1)
             #expect(await settle(harness, "hs.keychain.get(svc, 'carol')"))
             #expect(harness.evalString("__value") == "four")
+        }
+
+        // MARK: Certificates
+
+        /// Imports the test identity under a unique name, removing it when `body` is done
+        private func withImportedIdentity(_ body: (JSTestHarness, String) async throws -> Void) async throws {
+            let name = "\(service) identity"
+            let p12 = try writeServerPKCS12()
+            defer {
+                try? FileManager.default.removeItem(at: p12)
+                _ = try? SecurityKeychainStore().removeCertificates(name: name)
+            }
+            let harness = makeHarness()
+            harness.eval("hs.keychain.importIdentity('\(name)', '\(p12.path)', 'hammerspoon')")
+            #expect(!harness.hasException)
+            try await body(harness, name)
+        }
+
+        @Test("an identity is imported, listed, found by name, replaced, refused under a second name and removed")
+        func testIdentity() async throws {
+            try await withImportedIdentity { harness, name in
+                harness.eval("var certs = hs.keychain.certificates().filter(c => c.name === '\(name)')")
+                #expect(harness.evalInt("certs.length") == 1)
+                #expect(harness.evalString("certs[0].subject") == "hs-socket-test")
+                #expect(harness.evalBool("certs[0].hasPrivateKey") == true)
+                #expect(harness.evalBool("certs[0].expires.getFullYear() >= 2126") == true)
+                #expect((try? KeychainCertificates.identity(named: name)) != nil)
+
+                // Importing it again under the same name replaces it
+                let p12 = try writeServerPKCS12()
+                defer { try? FileManager.default.removeItem(at: p12) }
+                harness.eval("hs.keychain.importIdentity('\(name)', '\(p12.path)', 'hammerspoon')")
+                #expect(!harness.hasException)
+                #expect(harness.evalInt("hs.keychain.certificates().filter(c => c.name === '\(name)').length") == 1)
+
+                // But not under another name
+                harness.eval("var err; try { hs.keychain.importIdentity('\(name) 2', '\(p12.path)', 'hammerspoon') } catch (e) { err = e }")
+                #expect(harness.evalString("err && err.code") == "EEXIST")
+                #expect(harness.evalInt("hs.keychain.certificates().filter(c => c.name.startsWith('\(name)')).length") == 1)
+                #expect((try? KeychainCertificates.identity(named: name)) != nil)
+
+                #expect(harness.evalBool("hs.keychain.removeCertificate('\(name)')") == true)
+                #expect(harness.evalBool("hs.keychain.removeCertificate('\(name)')") == false)
+                #expect((try? SecurityKeychainStore().identity(named: name)) == .some(nil))
+            }
+        }
+
+        @Test("a certificate is imported without a private key, and found by name")
+        func testCertificate() throws {
+            let name = "\(service) CA"
+            let pem = try writeServerCertificatePEM()
+            defer {
+                try? FileManager.default.removeItem(at: pem)
+                _ = try? SecurityKeychainStore().removeCertificates(name: name)
+            }
+            let harness = makeHarness()
+            harness.eval("hs.keychain.importCertificate('\(name)', '\(pem.path)')")
+            #expect(!harness.hasException)
+            harness.eval("var certs = hs.keychain.certificates().filter(c => c.name === '\(name)')")
+            #expect(harness.evalInt("certs.length") == 1)
+            #expect(harness.evalBool("certs[0].hasPrivateKey") == false)
+            #expect((try? KeychainCertificates.certificates(named: name))?.count == 1)
+            #expect((try? SecurityKeychainStore().identity(named: name)) == .some(nil))
+        }
+
+        @Test("hs.socket and hs.httpserver serve TLS with an identity from hs.keychain")
+        func testServers() async throws {
+            try await withImportedIdentity { harness, name in
+                harness.loadModule(HSSocketModule.self, as: "socket")
+                harness.loadModule(HSHTTPServerModule.self, as: "httpserver")
+                harness.eval("""
+                    var socketServer = hs.socket.create().setCallback((event, sock, data) => {
+                        if (event === "connection") data.readUntil("\\n");
+                        if (event === "data") sock.write("echo:" + hs.socket.decodeText(data));
+                    }).enableServerTLSFromKeychain('\(name)').listen(0);
+                    var httpServer = hs.httpserver.create().setPort(0).setTLSFromKeychain('\(name)')
+                        .setCallback(() => ({ status: 200, body: "hello", headers: {} })).start();
+                    """)
+                #expect(await harness.waitForAsync(timeout: 2) {
+                    harness.evalInt("socketServer.localPort") ?? 0 > 0 && harness.evalInt("httpServer.getPort()") ?? 0 > 0
+                })
+                let socketPort = try #require(harness.evalInt("socketServer.localPort"))
+                let httpPort = try #require(harness.evalInt("httpServer.getPort()"))
+
+                harness.eval("""
+                    var replies = {};
+                    function connect(label, port, request) {
+                        return hs.socket.create().setCallback((event, sock, data) => {
+                            if (event === "connected") sock.write(request).readBytes(5);
+                            if (event === "data") replies[label] = hs.socket.decodeText(data);
+                            if (event === "error") replies[label] = "error:" + data;
+                        }).enableTLS("hs-socket-test", true).connect("127.0.0.1", port);
+                    }
+                    var socketClient = connect("socket", \(socketPort), "hi\\n");
+                    var httpClient = connect("http", \(httpPort), "GET / HTTP/1.0\\r\\n\\r\\n");
+                    """)
+                #expect(await harness.waitForAsync(timeout: 5) { harness.evalInt("Object.keys(replies).length") == 2 })
+                #expect(harness.evalString("replies.socket") == "echo:")
+                #expect(harness.evalString("replies.http") == "HTTP/")
+                harness.eval("socketServer.disconnect(); httpServer.stop()")
+                #expect(!harness.hasException)
+            }
+        }
+
+        @Test("hs.mqtt uses certificates and identities from hs.keychain")
+        func testMQTT() async throws {
+            try await withImportedIdentity { harness, name in
+                harness.loadModule(HSMQTTModule.self, as: "mqtt")
+                harness.eval("""
+                    var client = hs.mqtt.create('mqtts://broker.local', {
+                        caCertificate: 'keychain:\(name)', clientCertificate: 'keychain:\(name)'
+                    })
+                    """)
+                #expect(harness.evalBool("client !== null") == true)
+                #expect(!harness.hasException)
+            }
         }
     }
 }

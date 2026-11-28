@@ -69,9 +69,9 @@ import JavaScriptCoreExtras
     ///       - qos?: {0 | 1 | 2} Its quality of service. Defaults to `0`
     ///       - retain?: {boolean} `true` for the broker to retain it. Defaults to `false`
     ///     - reconnectInterval?: {number} Seconds to wait before trying to reconnect when the connection is lost, retrying until `disconnect()` is called. While the network is unavailable, the client waits for it to return instead. Defaults to `0`, which doesn't reconnect
-    ///     - caCertificate?: {string} The CA certificate to trust for the broker instead of the system's, e.g. for a self-signed certificate: the path of a DER or PEM file, or `"keychain:<name>"` for the certificates with that name in your keychain. Without it, the broker's certificate must be trusted by macOS, which includes CA certificates you've added to your keychain and marked as trusted
-    ///     - clientCertificate?: {string} The path of a PKCS#12 (.p12) file with a certificate and private key to identify the client
-    ///     - clientCertificatePassword?: {string} The password for `clientCertificate`
+    ///     - caCertificate?: {string} The CA certificate to trust for the broker instead of the system's, e.g. for a self-signed certificate: the path of a DER or PEM file, or `"keychain:<name>"` for the certificates stored with `hs.keychain.importCertificate()` under that name (or else those with that name in your login keychain). Without it, the broker's certificate must be trusted by macOS, which includes CA certificates you've added to your keychain and marked as trusted
+    ///     - clientCertificate?: {string} A certificate and private key to identify the client: the path of a PKCS#12 (.p12) file, or `"keychain:<name>"` for the identity stored with `hs.keychain.importIdentity()` under that name (or else the one in your login keychain whose certificate has that name)
+    ///     - clientCertificatePassword?: {string} The password for a `clientCertificate` file
     ///     - allowUntrustedCertificates?: {boolean} `true` to accept any certificate from the broker. This makes the connection insecure, so use `caCertificate` instead if you can
     /// - Returns: A new `HSMQTTClient`, or `null` if the server or options are invalid (the reason is logged to the Console)
     /// - Example:
