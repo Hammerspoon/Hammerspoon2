@@ -566,6 +566,73 @@ struct HSPasteboardTests {
             }
         }
 
+        @Test("writeItems and readItems save and restore existing file items with and without extra representations")
+        func testMultiItemFileRestore() throws {
+            let dir = FileManager.default.temporaryDirectory.appendingPathComponent("hs-pb-items-\(UUID().uuidString)")
+            try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+            defer { try? FileManager.default.removeItem(at: dir) }
+
+            let fileA = dir.appendingPathComponent("alpha file.txt")
+            let fileB = dir.appendingPathComponent("beta file.txt")
+            try Data("alpha".utf8).write(to: fileA)
+            try Data("beta".utf8).write(to: fileB)
+
+            withSavedPasteboard {
+                let harness = makeHarness()
+
+                // 1. Single-key public.file-url items (NSURL path in makePasteboardWriting)
+                #expect(harness.evalBool("""
+                    hs.pasteboard.writeItems([
+                        { "public.file-url": "\(fileA.absoluteString)" },
+                        { "public.file-url": "\(fileB.absoluteString)" }
+                    ])
+                """) == true)
+                harness.eval("var _savedFiles = hs.pasteboard.readItems({ types: ['public.file-url'] })")
+                #expect(harness.evalInt("_savedFiles.length") == 2)
+
+                harness.eval("hs.pasteboard.clear()")
+                #expect(harness.evalBool("hs.pasteboard.writeItems(_savedFiles)") == true)
+                #expect(NSPasteboard.general.pasteboardItems?.count == 2)
+                harness.eval("var _restoredURLs = hs.pasteboard.readURLs()")
+                #expect(harness.evalInt("_restoredURLs.length") == 2)
+                #expect((harness.evalString("_restoredURLs[0]") ?? "").hasSuffix("/alpha%20file.txt"))
+                #expect((harness.evalString("_restoredURLs[1]") ?? "").hasSuffix("/beta%20file.txt"))
+
+                // 2. File items carrying extra representations/markers (NSPasteboardItem path)
+                #expect(harness.evalBool("""
+                    hs.pasteboard.writeItems([
+                        {
+                            "public.file-url": "\(fileA.absoluteString)",
+                            "com.example.meta": new Uint8Array([0x01, 0x02]),
+                            "org.nspasteboard.source": "com.apple.finder"
+                        },
+                        {
+                            "public.file-url": "\(fileB.absoluteString)",
+                            "com.example.meta": new Uint8Array([0x03, 0x04])
+                        }
+                    ])
+                """) == true)
+                harness.eval("var _savedRich = hs.pasteboard.readItems()")
+                #expect(harness.evalInt("_savedRich.length") == 2)
+
+                harness.eval("hs.pasteboard.clear()")
+                #expect(harness.evalBool("hs.pasteboard.writeItems(_savedRich)") == true)
+                #expect(NSPasteboard.general.pasteboardItems?.count == 2)
+
+                harness.eval("var _richURLs = hs.pasteboard.readURLs()")
+                #expect(harness.evalInt("_richURLs.length") == 2)
+                #expect((harness.evalString("_richURLs[0]") ?? "").hasSuffix("/alpha%20file.txt"))
+                #expect((harness.evalString("_richURLs[1]") ?? "").hasSuffix("/beta%20file.txt"))
+
+                harness.eval("var _richReadBack = hs.pasteboard.readItems()")
+                #expect(harness.evalValue("_richReadBack[0]['com.example.meta']")?.typedArrayBytes == [0x01, 0x02])
+                #expect(harness.evalValue("_richReadBack[1]['com.example.meta']")?.typedArrayBytes == [0x03, 0x04])
+                let srcBytes = harness.evalValue("_richReadBack[0]['org.nspasteboard.source']")?.typedArrayBytes
+                #expect(srcBytes.map { String(decoding: $0, as: UTF8.self) } == "com.apple.finder")
+                #expect(!harness.hasException)
+            }
+        }
+
         @Test("writeItems and readItems round-trip mixed binary and marker UTIs")
         func testItemsBinaryAndMarkers() {
             withSavedPasteboard {
