@@ -160,7 +160,8 @@ import UniformTypeIdentifiers
     /// Configure TLS using a PKCS#12 (.p12) identity file.
     ///
     /// When TLS is configured, the server accepts HTTPS connections. The `.p12` file must
-    /// contain both the certificate and the private key.
+    /// contain both the certificate and the private key. If it can't be loaded, `start()` logs
+    /// an error and doesn't start, rather than serving without encryption.
     ///
     /// - Parameter path: Absolute path to the `.p12` file.
     /// - Parameter password: The password protecting the `.p12` file.
@@ -176,6 +177,8 @@ import UniformTypeIdentifiers
     /// When TLS is configured, the server accepts HTTPS connections. The identity is one stored
     /// with `hs.keychain.importIdentity()` under `name`, or else one in your login keychain whose
     /// certificate is called `name`, as Keychain Access shows it (usually the certificate's common name).
+    /// If there's no such identity, `start()` logs an error and doesn't start, rather than serving
+    /// without encryption.
     ///
     /// - Note: For an identity in your login keychain, macOS may ask for permission to use the private key the first time a client connects
     /// - Parameter name: The name of the identity
@@ -310,6 +313,9 @@ struct ParsedHTTPRequest {
     private var _directoryIndex: [String] = ["index.html", "index.htm"]
     private var _allowDirectoryListing = false
     private var _tlsIdentity: SecIdentity?
+    /// Why the TLS identity asked for couldn't be loaded. While set, start() refuses to serve
+    /// without the encryption that was asked for.
+    private var _tlsFailure: String?
 
     // Runtime state
     private var listener: NWListener?
@@ -349,6 +355,7 @@ struct ParsedHTTPRequest {
         _wsCallbacks.removeAll()
         _wsConnections.shutdown()
         _tlsIdentity = nil
+        _tlsFailure = nil
     }
 
     // MARK: - Configuration
@@ -416,8 +423,9 @@ struct ParsedHTTPRequest {
 
     @objc @discardableResult func setTLSFromPKCS12(_ path: String, _ password: String) -> HSHTTPServer {
         _tlsIdentity = loadIdentityFromP12(atPath: path, password: password)
-        if _tlsIdentity == nil {
-            AKError("HSHTTPServer(\(identifier)): Failed to load TLS identity from \(path)")
+        _tlsFailure = _tlsIdentity == nil ? "the TLS identity in \(path) couldn't be loaded" : nil
+        if let failure = _tlsFailure {
+            AKError("HSHTTPServer(\(identifier)): \(failure)")
         }
         return self
     }
@@ -425,9 +433,11 @@ struct ParsedHTTPRequest {
     @objc @discardableResult func setTLSFromKeychain(_ name: String) -> HSHTTPServer {
         do throws(KeychainError) {
             _tlsIdentity = try KeychainCertificates.identity(named: name)
+            _tlsFailure = nil
         } catch {
             _tlsIdentity = nil
-            AKError("HSHTTPServer(\(identifier)): Failed to load TLS identity \"\(name)\" from the keychain: \(error.message)")
+            _tlsFailure = "the TLS identity \"\(name)\" couldn't be loaded from the keychain: \(error.message)"
+            AKError("HSHTTPServer(\(identifier)): \(_tlsFailure ?? "")")
         }
         return self
     }
@@ -448,6 +458,10 @@ struct ParsedHTTPRequest {
     @objc @discardableResult func start() -> HSHTTPServer {
         guard !isRunning else {
             AKWarning("HSHTTPServer(\(identifier)): Already running")
+            return self
+        }
+        if let failure = _tlsFailure {
+            AKError("HSHTTPServer(\(identifier)): Not starting without the TLS that was asked for: \(failure)")
             return self
         }
 

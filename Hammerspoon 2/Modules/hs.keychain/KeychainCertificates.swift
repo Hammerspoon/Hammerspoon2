@@ -39,10 +39,12 @@ nonisolated enum CertificateFiles {
     static func derCertificates(in data: Data) -> [Data]? {
         let ders: [Data]
         if let text = String(data: data, encoding: .utf8), text.contains("-----BEGIN CERTIFICATE-----") {
-            ders = text.components(separatedBy: "-----BEGIN CERTIFICATE-----")
+            let blocks = text.components(separatedBy: "-----BEGIN CERTIFICATE-----")
                 .dropFirst()
                 .map { $0.components(separatedBy: "-----END CERTIFICATE-----")[0] }
-                .compactMap { Data(base64Encoded: $0, options: .ignoreUnknownCharacters) }
+            ders = blocks.compactMap { Data(base64Encoded: $0, options: .ignoreUnknownCharacters) }
+            // A block that isn't Base64 makes the whole file invalid, rather than being left out
+            guard ders.count == blocks.count else { return nil }
         } else {
             ders = [data]
         }
