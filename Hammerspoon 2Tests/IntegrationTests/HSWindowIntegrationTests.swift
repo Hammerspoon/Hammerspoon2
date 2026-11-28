@@ -952,12 +952,10 @@ extension HSWindowIntegrationTests {
             // the second 0.3s later. That runs on the main actor, so wait without blocking it.
             harness.eval("left.focus()")
             #expect(harness.eval("left.focusWindowEast({ windows: [left, right] })") as? Bool == true)
-            var rightFocused = false
-            for _ in 0..<20 where !rightFocused {
-                try? await Task.sleep(for: .milliseconds(100))
-                rightFocused = harness.eval("right.isFocused") as? Bool == true
-            }
-            #expect(rightFocused)
+            // Check once the re-assertion and any events still in flight have settled, rather than
+            // stopping at the first moment the right window happens to be focused.
+            try? await Task.sleep(for: .seconds(1))
+            #expect(harness.eval("right.isFocused") as? Bool == true)
             #expect(harness.eval("right.focusWindowEast({ windows: [left, right] })") as? Bool == false)
             #expect(!harness.hasException)
         }
