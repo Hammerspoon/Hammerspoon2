@@ -941,15 +941,23 @@ extension HSWindowIntegrationTests {
         }
 
         @Test("focusWindowEast focuses the window beside this one, and returns false when there is none")
-        func testFocusWindowEast() {
+        func testFocusWindowEast() async {
             let harness = makeHarness()
             harness.loadModule(HSScreenModule.self, as: "screen")
             defer { TestAppControl.closeWindows() }
             #expect(placeSideBySide(harness))
 
+            // Two focus() calls in quick succession: the key-window events of the first can reach
+            // the app after the second's, leaving the first window key until focus() re-asserts
+            // the second 0.3s later. That runs on the main actor, so wait without blocking it.
             harness.eval("left.focus()")
             #expect(harness.eval("left.focusWindowEast({ windows: [left, right] })") as? Bool == true)
-            #expect(harness.waitFor(timeout: 2) { harness.eval("right.isFocused") as? Bool == true })
+            var rightFocused = false
+            for _ in 0..<20 where !rightFocused {
+                try? await Task.sleep(for: .milliseconds(100))
+                rightFocused = harness.eval("right.isFocused") as? Bool == true
+            }
+            #expect(rightFocused)
             #expect(harness.eval("right.focusWindowEast({ windows: [left, right] })") as? Bool == false)
             #expect(!harness.hasException)
         }
