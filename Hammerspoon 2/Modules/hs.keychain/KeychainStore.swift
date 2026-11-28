@@ -51,6 +51,14 @@ nonisolated struct KeychainError: Error, Sendable, Equatable {
         message = "\(description) (OSStatus \(status))"
     }
 
+    /// A certificate or private key to import is already stored, under `name` if it's known
+    static func alreadyStored(as name: String?) -> KeychainError {
+        let under = name.map { "under the name \"\($0)\"" } ?? "under another name"
+        return KeychainError(code: "EEXIST",
+                             message: "that certificate or private key is already stored \(under), remove it first",
+                             status: errSecDuplicateItem)
+    }
+
     init(code: String, message: String, status: OSStatus?) {
         self.code = code
         self.message = message
@@ -400,35 +408,66 @@ nonisolated struct SecurityKeychainStore: KeychainStore {
         try store(name: name, refs: certificates)
     }
 
-    /// Adds certificates and keys under `name`, replacing what was stored under it. If any can't
-    /// be added, none of them are left stored (and neither is what was stored before).
+    /// Adds certificates and keys under `name`, replacing what was stored under it. Nothing stored
+    /// under any name is changed unless every one of them can be added.
     private func store(name: String, refs: [AnyObject]) throws(KeychainError) {
-        _ = try removeCertificates(name: name)
-        var added: [[CFString: Any]] = []
-        for ref in refs {
-            let itemClass = CFGetTypeID(ref) == SecKeyGetTypeID() ? kSecClassKey : kSecClassCertificate
-            var attributes = try certificateQuery(itemClass, name: name)
-            // Like secrets, usable while the screen is locked, e.g. by a server started by a timer.
-            // Never synced: a private key should stay on the Mac it was imported on.
-            attributes[kSecAttrAccessible] = kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly
-            attributes[kSecValueRef] = ref
-            let status = SecItemAdd(attributes as CFDictionary, nil)
-            guard status == errSecSuccess else {
-                for item in added {
-                    SecItemDelete(item as CFDictionary)
+        // Add the new items under a temporary name, so what's stored under `name` stays untouched
+        // until all of them are in
+        let pending = "\(name) (importing \(UUID().uuidString))"
+        var kept: [[CFString: Any]] = []
+        do throws(KeychainError) {
+            for ref in refs {
+                let itemClass = CFGetTypeID(ref) == SecKeyGetTypeID() ? kSecClassKey : kSecClassCertificate
+                var match = try certificateQuery(itemClass, name: nil)
+                match[kSecValueRef] = ref
+                if let label = try label(of: match) {
+                    // Already stored: fine if it's under this name, e.g. a renewed certificate for the same key
+                    guard label == name else { throw .alreadyStored(as: label) }
+                    kept.append(match)
+                    continue
                 }
-                if status == errSecDuplicateItem {
-                    throw KeychainError(code: "EEXIST",
-                                        message: "that certificate or private key is already stored under another name, "
-                                            + "remove it first (see certificates())",
-                                        status: status)
+                var attributes = try certificateQuery(itemClass, name: pending)
+                // Like secrets, usable while the screen is locked, e.g. by a server started by a timer.
+                // Never synced: a private key should stay on the Mac it was imported on.
+                attributes[kSecAttrAccessible] = kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly
+                attributes[kSecValueRef] = ref
+                let status = SecItemAdd(attributes as CFDictionary, nil)
+                guard status == errSecSuccess else {
+                    throw status == errSecDuplicateItem ? .alreadyStored(as: nil) : KeychainError(status: status)
                 }
-                throw KeychainError(status: status)
             }
-            var item = attributes
-            item[kSecAttrAccessible] = nil
-            added.append(item)
+        } catch {
+            _ = try? removeCertificates(name: pending)
+            throw error
         }
+
+        // Swap them in, keeping any items already stored under `name` that were imported again
+        for match in kept {
+            try relabel(match, to: pending)
+        }
+        _ = try removeCertificates(name: name)
+        for itemClass in [kSecClassCertificate, kSecClassKey] {
+            try relabel(try certificateQuery(itemClass, name: pending), to: name)
+        }
+    }
+
+    /// The label of the stored item `match` finds, or nil if there's no such item
+    private func label(of match: [CFString: Any]) throws(KeychainError) -> String? {
+        var query = match
+        query[kSecReturnAttributes] = true
+        query[kSecMatchLimit] = kSecMatchLimitOne
+        var result: CFTypeRef?
+        let status = unsafe SecItemCopyMatching(query as CFDictionary, &result)
+        switch status {
+        case errSecSuccess: return (result as? [String: Any])?[kSecAttrLabel as String] as? String ?? ""
+        case errSecItemNotFound: return nil
+        default: throw KeychainError(status: status)
+        }
+    }
+
+    private func relabel(_ query: [CFString: Any], to label: String) throws(KeychainError) {
+        let status = SecItemUpdate(query as CFDictionary, [kSecAttrLabel: label] as CFDictionary)
+        guard status == errSecSuccess || status == errSecItemNotFound else { throw KeychainError(status: status) }
     }
 
     func removeCertificates(name: String) throws(KeychainError) -> Bool {

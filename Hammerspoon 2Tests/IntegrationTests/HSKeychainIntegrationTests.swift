@@ -439,6 +439,22 @@ struct HSKeychainTests {
             #expect(CertificateFiles.derCertificates(in: der[0]) == der)
             #expect(CertificateFiles.derCertificates(in: Data("-----BEGIN CERTIFICATE-----\nAAAA\n-----END CERTIFICATE-----".utf8)) == nil)
             #expect(CertificateFiles.derCertificates(in: Data()) == nil)
+            // One block that isn't Base64 invalidates the whole file, rather than being left out
+            let pem = try String(contentsOf: file, encoding: .utf8)
+            #expect(CertificateFiles.derCertificates(in: Data((pem + "-----BEGIN CERTIFICATE-----\nAAAAA\n-----END CERTIFICATE-----\n").utf8)) == nil)
+        }
+
+        @Test("an HTTP server whose TLS identity can't be loaded doesn't start without encryption", arguments: [
+            "setTLSFromKeychain('hs.keychain test identity that does not exist')",
+            "setTLSFromPKCS12('/nonexistent/server.p12', 'x')",
+        ])
+        func testHTTPServerWithoutIdentity(setter: String) {
+            let harness = JSTestHarness()
+            harness.loadModule(HSHTTPServerModule.self, as: "httpserver")
+            harness.eval("var server = hs.httpserver.create().setPort(0).\(setter).start()")
+            #expect(!harness.hasException)
+            #expect(harness.evalInt("server.getPort()") == 0)
+            #expect(harness.evalString("String(server)")?.contains("stopped") == true)
         }
     }
 
@@ -580,6 +596,30 @@ struct HSKeychainTests {
                 #expect(harness.evalString("err && err.code") == "EEXIST")
                 #expect(harness.evalInt("hs.keychain.certificates().filter(c => c.name.startsWith('\(name)')).length") == 1)
                 #expect((try? KeychainCertificates.identity(named: name)) != nil)
+
+                // A failed import leaves what's already stored under its name alone
+                let other = try writeServerPKCS12(undefinedPassphrasePKCS12Base64)
+                let otherName = "\(name) other"
+                defer {
+                    try? FileManager.default.removeItem(at: other)
+                    _ = try? SecurityKeychainStore().removeCertificates(name: otherName)
+                }
+                harness.eval("hs.keychain.importIdentity('\(otherName)', '\(other.path)', 'undefined')")
+                #expect(!harness.hasException)
+                harness.eval("err = undefined; try { hs.keychain.importIdentity('\(otherName)', '\(p12.path)', 'hammerspoon') } catch (e) { err = e }")
+                #expect(harness.evalString("err && err.code") == "EEXIST")
+                #expect(harness.evalBool("err.message.includes('\(name)')") == true)
+                #expect(harness.evalString("hs.keychain.certificates().filter(c => c.name === '\(otherName)').map(c => c.hasPrivateKey).join()") == "true")
+                #expect((try? KeychainCertificates.identity(named: otherName)) != nil)
+
+                // A different identity replaces the one stored under a name, certificate and key alike
+                #expect(harness.evalBool("hs.keychain.removeCertificate('\(otherName)')") == true)
+                harness.eval("hs.keychain.importIdentity('\(name)', '\(other.path)', 'undefined')")
+                #expect(!harness.hasException)
+                #expect(harness.evalString("hs.keychain.certificates().filter(c => c.name.startsWith('\(name)')).map(c => c.name + ':' + c.hasPrivateKey).join()") == "\(name):true")
+                // The replaced identity is entirely gone, so it can be stored under another name
+                harness.eval("hs.keychain.importIdentity('\(otherName)', '\(p12.path)', 'hammerspoon')")
+                #expect(!harness.hasException)
 
                 #expect(harness.evalBool("hs.keychain.removeCertificate('\(name)')") == true)
                 #expect(harness.evalBool("hs.keychain.removeCertificate('\(name)')") == false)
