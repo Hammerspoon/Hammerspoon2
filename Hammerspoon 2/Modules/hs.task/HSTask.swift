@@ -64,10 +64,23 @@ import JavaScriptCoreExtras
     /// Wait for the task to complete (blocking)
     /// - Example:
     /// ```js
-    /// const t = hs.task.new("/bin/echo", ["hi"]).start()
+    /// const t = hs.task.create("/bin/echo", ["hi"]).start()
     /// t.waitUntilExit()
     /// ```
     @objc func waitUntilExit()
+
+    /// Wait for the task to complete (blocking), for at most the given time
+    /// - Parameter timeout: The most time to wait, in seconds. Anything that isn't a finite positive number (including `Infinity`) doesn't wait
+    /// - Returns: `true` if the task isn't running any more, `false` if it was still running when the time ran out
+    /// - Note: Prefer this to `waitUntilExit()` where a task that never finishes would be a problem, e.g. in `hs.onShutdown`
+    /// - Example:
+    /// ```js
+    /// const t = hs.task.create("/bin/sleep", ["60"]).start()
+    /// if (!t.waitForExit(2)) {
+    ///     t.terminate()
+    /// }
+    /// ```
+    @objc func waitForExit(_ timeout: Double) -> Bool
 
     /// Write data to the task's stdin
     /// - Parameter data: The string data to write
@@ -394,6 +407,19 @@ import JavaScriptCoreExtras
 
     @objc func waitUntilExit() {
         process?.waitUntilExit()
+    }
+
+    @objc func waitForExit(_ timeout: Double) -> Bool {
+        guard let process else { return true }
+        // Capped, because .seconds() traps on a value too large for a Duration
+        let seconds = timeout.isFinite ? min(max(0, timeout), 1e9) : 0
+        let clock = ContinuousClock()
+        let deadline = clock.now.advanced(by: .seconds(seconds))
+        while process.isRunning {
+            if clock.now >= deadline { return false }
+            Thread.sleep(forTimeInterval: 0.01)
+        }
+        return true
     }
 
     @objc func sendInput(_ data: String) {

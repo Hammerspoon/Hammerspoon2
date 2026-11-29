@@ -53,6 +53,7 @@ import JavaScriptCore
         #expect(harness.evalTypeOf("t.pause") == "function")
         #expect(harness.evalTypeOf("t.resume") == "function")
         #expect(harness.evalTypeOf("t.waitUntilExit") == "function")
+        #expect(harness.evalTypeOf("t.waitForExit") == "function")
 
         // stdin/stdout methods
         #expect(harness.evalTypeOf("t.sendInput") == "function")
@@ -202,6 +203,46 @@ import JavaScriptCore
             !(harness.evalValue("task.isRunning")?.toBool() ?? true)
         }
         #expect(stopped, "Task should stop within 5 seconds after terminate()")
+    }
+
+    @Test("waitForExit gives up on a task that keeps running, and reports one that finished")
+    func testWaitForExit() async {
+        let harness = JSTestHarness()
+        harness.loadModule(HSTaskModule.self, as: "task")
+
+        harness.eval("var slow = hs.task.create('/bin/sleep', ['30'], null).start()")
+        let start = Date()
+        #expect(harness.evalBool("slow.waitForExit(0.2)") == false)
+        #expect(Date().timeIntervalSince(start) < 5)
+        #expect(harness.evalBool("slow.isRunning") == true)
+        harness.eval("slow.terminate()")
+        #expect(harness.evalBool("slow.waitForExit(5)") == true)
+
+        harness.eval("var quick = hs.task.create('/usr/bin/true', [], null).start()")
+        #expect(harness.evalBool("quick.waitForExit(5)") == true)
+
+        // waitForExit blocks the main thread, so the terminations are still to be processed
+        #expect(await harness.waitForTasksToComplete())
+    }
+
+    @Test("waitForExit doesn't wait for a task that hasn't started, or for a time that isn't finite and positive")
+    func testWaitForExitEdgeCases() async {
+        let harness = JSTestHarness()
+        harness.loadModule(HSTaskModule.self, as: "task")
+
+        harness.eval("var idle = hs.task.create('/bin/echo', ['hi'], null)")
+        #expect(harness.evalBool("idle.waitForExit(5)") == true)
+
+        harness.eval("var slow = hs.task.create('/bin/sleep', ['30'], null).start()")
+        let start = Date()
+        #expect(harness.evalBool("slow.waitForExit(-1)") == false)
+        #expect(harness.evalBool("slow.waitForExit(NaN)") == false)
+        #expect(harness.evalBool("slow.waitForExit(Infinity)") == false)
+        #expect(Date().timeIntervalSince(start) < 2)
+        harness.eval("slow.terminate()")
+        // A huge timeout is still a valid one
+        #expect(harness.evalBool("slow.waitForExit(1e300)") == true)
+        #expect(await harness.waitForTasksToComplete())
     }
 
     @Test("pid returns valid process ID")
