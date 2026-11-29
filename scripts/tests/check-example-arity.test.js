@@ -71,3 +71,18 @@ test('checkModule reads JavaScript methods\' examples from their JSDoc', () => {
     assert.equal(problems.length, 1);
     assert.match(problems[0], /^hs\.foo\.run\(\) is called with 1 argument\(s\).*if options can/);
 });
+
+test('checkModule checks types.json, which has types but no module methods', () => {
+    const typesData = {
+        name: 'types',
+        types: [{
+            name: 'HSColorAPI',
+            methods: [{ name: 'rgb', isStatic: true, params: [{ name: 'r' }, { name: 'g' }, { name: 'b' }],
+                examples: [{ lang: 'js', code: 'const c = HSColor.rgb(1, 0)' }] }],
+        }],
+    };
+    const problems = checkModule(typesData);
+    assert.equal(problems.length, 1);
+    assert.match(problems[0], /^HSColorAPI\.rgb\(\) is called with 2 argument\(s\).*if b can/);
+    assert.deepEqual(checkModule({ modules: [] }), []);
+});

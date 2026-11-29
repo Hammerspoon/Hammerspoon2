@@ -105,11 +105,14 @@ function methodExamples(method) {
 }
 
 /**
- * Check one module's docs JSON, returning a message for each example call that passes fewer
- * arguments than its method requires.
+ * Check one docs JSON file, returning a message for each example call that passes fewer
+ * arguments than its method requires. A module's file has `methods` and usually `types`;
+ * types.json, for the shared types in Engine/Types, has only `types`. Any other file (such as
+ * index.json) has neither, and has nothing to check.
  */
 function checkModule(moduleData) {
     const problems = [];
+    if (!moduleData || !moduleData.name) return problems;
     const check = (owner, method, moduleName) => {
         const params = method.params || [];
         const required = params.filter(p => !p.optional && !p.rest);
@@ -144,7 +147,6 @@ function main() {
     const problems = [];
     for (const file of fs.readdirSync(JSON_DIR).filter(f => f.endsWith('.json')).sort()) {
         const moduleData = JSON.parse(fs.readFileSync(path.join(JSON_DIR, file), 'utf8'));
-        if (!moduleData.name || !moduleData.methods) continue;
         problems.push(...checkModule(moduleData));
     }
 

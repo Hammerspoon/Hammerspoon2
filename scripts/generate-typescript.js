@@ -243,7 +243,12 @@ function generateModuleDefinitions(moduleData) {
             ? returnDeclaration(method.returns, method.source === 'swift' ? swiftTypeToTS(method.returns.type, method.returns.promiseType) : method.returns.type, '    ')
             : 'void';
 
-        output += `    ${fitsNamespace ? 'function ' : ''}${method.name}(${params}): ${returnType};\n\n`;
+        // In an interface, a bare `new(...)` is a construct signature, not a method named `new`,
+        // so the names that don't fit a namespace are quoted there
+        const interfaceMethodName = NAMES_NOT_DECLARABLE_IN_NAMESPACE.has(method.name) ? `"${method.name}"` : method.name;
+        output += fitsNamespace
+            ? `    function ${method.name}(${params}): ${returnType};\n\n`
+            : `    ${interfaceMethodName}(${params}): ${returnType};\n\n`;
     }
 
     // Module properties

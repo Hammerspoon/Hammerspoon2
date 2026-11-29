@@ -38,7 +38,8 @@ test('a module with a member strict mode won\'t let a namespace declare is an in
     const output = generateModuleDefinitions(moduleData);
     assert.doesNotMatch(output, /declare namespace hs\.foo\b/);
     assert.match(output, /^interface HSFooModule \{$/m);
-    assert.match(output, /^ {4}new\(x: number\): boolean;$/m);
+    // Quoted, as a bare `new(...)` in an interface is a construct signature
+    assert.match(output, /^ {4}"new"\(x: number\): boolean;$/m);
     assert.match(output, /^ {4}readonly arguments: string\[\];$/m);
     assert.match(output, /^ {4}level: number;$/m);
     assert.match(output, /^declare namespace hs \{\n {4}\/\*\*\n {5}\* Foo things\n {5}\*\/\n {4}const foo: HSFooModule;\n\}$/m);
