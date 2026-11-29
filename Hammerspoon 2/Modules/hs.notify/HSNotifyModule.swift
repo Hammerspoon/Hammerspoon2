@@ -7,6 +7,7 @@
 
 import Foundation
 import JavaScriptCore
+import JavaScriptCoreExtras
 @unsafe @preconcurrency import UserNotifications
 
 // MARK: - Module API protocol
@@ -144,7 +145,7 @@ import JavaScriptCore
     /// const n = hs.notify.create({ title: "Hello", body: "World" })
     /// n.send()
     /// ```
-    @objc func create(_ options: [String: Any]) -> HSNotification?
+    @objc func create(_ options: JSValue) -> HSNotification?
 
     // MARK: Management
 
@@ -236,7 +237,20 @@ import JavaScriptCore
         }
     }
 
-    @objc func create(_ options: [String: Any]) -> HSNotification? {
+    @objc func create(_ options: JSValue) -> HSNotification? {
+        // Read the callback from the JSValue itself: converting the options object to a dictionary
+        // turns a function into an empty dictionary, so it can't be found there.
+        guard options.isObject, let dict = options.toDictionary() as? [String: Any] else {
+            // Throw, as JSC did when this took a dictionary and was passed something else
+            if let ctx = options.context {
+                ctx.exception = JSValue(newErrorFromMessage: "hs.notify.create(): options must be an object", in: ctx)
+            }
+            return nil
+        }
+        let callbackValue = options.forProperty("callback")
+        let callback = (callbackValue?.isFunction ?? false) ? callbackValue : nil
+        let options = dict
+
         guard let title = options["title"] as? String, !title.isEmpty else {
             AKError("hs.notify.create(): 'title' is required and must be a non-empty string")
             return nil
@@ -321,10 +335,6 @@ import JavaScriptCore
             }
         }
 
-        // Extract the callback via forProperty so the JSValue function is preserved
-        // (toDictionary() silently drops function values).
-        let callback = options["callback"] as? JSFunction
-
         let id = UUID().uuidString
         let notification = HSNotification(
             identifier: id,
@@ -397,41 +407,53 @@ extension HSNotifyModule: UNUserNotificationCenterDelegate {
     ) {
         // Apple guarantees this is called on the main thread.
         MainActor.assumeIsolated {
-            let notifId = response.notification.request.identifier
-            let actionId: String
-            switch response.actionIdentifier {
-            case UNNotificationDefaultActionIdentifier: actionId = "DEFAULT"
-            case UNNotificationDismissActionIdentifier: actionId = "DISMISS"
-            default: actionId = response.actionIdentifier
-            }
-            let rawUserInfo = response.notification.request.content.userInfo
-            let userText = (response as? UNTextInputNotificationResponse)?.userText
-
-            // Strip the internal category key before exposing userInfo to JS.
-            let categoryId = rawUserInfo[HSNotifyModule.categoryIdKey] as? String
-            var userInfo = rawUserInfo
-            userInfo.removeValue(forKey: HSNotifyModule.categoryIdKey)
-
-            if let cb = callbacks.removeValue(forKey: notifId) {
-                var responseObj: [AnyHashable: Any] = [
-                    // swiftlint:disable colon
-                    "actionIdentifier": actionId,
-                    "userInfo":         userInfo,
-                    "notificationId":   notifId,
-                    // swiftlint:enable colon
-                ]
-                if let text = userText { responseObj["userText"] = text }
-                _ = cb.call(withArguments: [responseObj])
-                cb.detach(from: self)
-            }
-
-            // Prune the per-notification category now that it has served its purpose.
-            if let categoryId {
-                Task {
-                    await NotificationCategories.shared.update { $0.filter { $0.identifier != categoryId } }
-                }
-            }
+            handleResponse(notificationId: response.notification.request.identifier,
+                           actionIdentifier: response.actionIdentifier,
+                           userText: (response as? UNTextInputNotificationResponse)?.userText,
+                           userInfo: response.notification.request.content.userInfo)
         }
         completionHandler()
+    }
+}
+
+extension HSNotifyModule {
+    /// Calls the JS callback registered for a notification with the user's response, then prunes
+    /// the notification's action category. Split out of didReceive so tests can drive it, since
+    /// a UNNotificationResponse can't be constructed.
+    func handleResponse(notificationId notifId: String,
+                        actionIdentifier: String,
+                        userText: String?,
+                        userInfo rawUserInfo: [AnyHashable: Any]) {
+        let actionId: String
+        switch actionIdentifier {
+        case UNNotificationDefaultActionIdentifier: actionId = "DEFAULT"
+        case UNNotificationDismissActionIdentifier: actionId = "DISMISS"
+        default: actionId = actionIdentifier
+        }
+
+        // Strip the internal category key before exposing userInfo to JS.
+        let categoryId = rawUserInfo[HSNotifyModule.categoryIdKey] as? String
+        var userInfo = rawUserInfo
+        userInfo.removeValue(forKey: HSNotifyModule.categoryIdKey)
+
+        if let cb = callbacks.removeValue(forKey: notifId) {
+            var responseObj: [AnyHashable: Any] = [
+                // swiftlint:disable colon
+                "actionIdentifier": actionId,
+                "userInfo":         userInfo,
+                "notificationId":   notifId,
+                // swiftlint:enable colon
+            ]
+            if let text = userText { responseObj["userText"] = text }
+            _ = cb.call(withArguments: [responseObj])
+            cb.detach(from: self)
+        }
+
+        // Prune the per-notification category now that it has served its purpose.
+        if let categoryId {
+            Task {
+                await NotificationCategories.shared.update { $0.filter { $0.identifier != categoryId } }
+            }
+        }
     }
 }
