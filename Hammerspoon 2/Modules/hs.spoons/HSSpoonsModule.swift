@@ -395,7 +395,7 @@ import JavaScriptCoreExtras
     /// Calls the `shutdown()` method of each loaded Spoon that has one, with `reason`, newest
     /// first, so a Spoon that uses another is shut down before it. An exception from one is
     /// logged, and doesn't stop the rest.
-    func callSpoonShutdowns(reason: ShutdownReason, in context: JSContext) {
+    func callSpoonShutdowns(reason: ShutdownReason, in context: JSContext, timeLimit: TimeInterval) {
         guard let namespace = JSValue(object: self, in: context) else { return }
         for name in loadedNames.reversed() {
             guard let spoon = namespace.objectForKeyedSubscript(name), spoon.isObject,
@@ -403,7 +403,7 @@ import JavaScriptCoreExtras
                 continue
             }
             AKDebug("hs.spoons: calling \(name).shutdown(\"\(reason.rawValue)\")")
-            ModuleRoot.callLoggingException("hs.spoons.\(name).shutdown()", in: context) {
+            ModuleRoot.callShutdownHandler("hs.spoons.\(name).shutdown()", in: context, timeLimit: timeLimit) {
                 spoon.invokeMethod("shutdown", withArguments: [reason.rawValue])
             }
         }

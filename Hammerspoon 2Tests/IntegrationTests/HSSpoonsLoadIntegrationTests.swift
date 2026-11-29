@@ -94,8 +94,8 @@ private final class LoadSpoonContext {
     var hadException: Bool { lastException != nil }
 
     /// Runs `hs.onShutdown` and the Spoons' `shutdown()`s, as JSEngine does before tearing down
-    func runShutdownHandlers(reason: ShutdownReason) {
-        moduleRoot.runShutdownHandlers(reason: reason)
+    func runShutdownHandlers(reason: ShutdownReason, timeLimit: TimeInterval = 5) {
+        moduleRoot.runShutdownHandlers(reason: reason, timeLimit: timeLimit)
     }
 
     func collectGarbage() {
@@ -519,6 +519,21 @@ struct HSSpoonsLoadTests {
 
             ctx.runShutdownHandlers(reason: .quit)
             #expect(!ctx.hadException)
+            #expect(ctx.eval("shutdowns.join(',')")?.toString() == "Second:quit,First:quit")
+        }
+
+        @Test("A shutdown() that runs too long is stopped, and the others still run")
+        func testRunawayShutdownIsStopped() throws {
+            let ctx = try LoadSpoonContext()
+            try writeRecordingSpoon("First", in: ctx)
+            // Ends by itself, so a limit that doesn't work fails the test rather than hanging it
+            try writeRecordingSpoon("Second", in: ctx, body: "var t = Date.now(); while (Date.now() - t < 3000) {}")
+            ctx.eval("globalThis.shutdowns = []; hs.spoons.load('First'); hs.spoons.load('Second')")
+            #expect(!ctx.hadException)
+
+            let start = Date()
+            ctx.runShutdownHandlers(reason: .quit, timeLimit: 0.2)
+            #expect(Date().timeIntervalSince(start) < 2)
             #expect(ctx.eval("shutdowns.join(',')")?.toString() == "Second:quit,First:quit")
         }
 

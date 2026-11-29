@@ -377,6 +377,9 @@ function shutdown(reason) {
 - **It must finish before it returns.** The config is torn down straight afterwards, so timers,
   Promises and callbacks it starts never complete.
 - **An exception thrown in it is logged**, and doesn't stop the other Spoons being shut down.
+- **JavaScript that uses more than 5 seconds of CPU time is stopped.** Time spent waiting
+  doesn't count, and a blocked call can't be interrupted, so wait for a cleanup command with
+  `task.blockUntilExit(seconds)`. `waitUntilExit()` returns a Promise, which never resolves here.
 
 ### Configuration
 

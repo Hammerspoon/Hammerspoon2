@@ -158,6 +158,56 @@ struct HSOnShutdownTests {
         #expect(reloads == 0)
     }
 
+    // The loops end by themselves, so a limit that doesn't work fails the test rather than hanging it
+    private static let spin = "var t = Date.now(); while (Date.now() - t < 3000) {}"
+
+    @Test("A callback that runs too long is stopped, and the context stays usable")
+    func testRunawayCallbackIsStopped() {
+        let harness = JSTestHarness()
+        let root = harness.loadModuleRoot()
+        harness.eval("hs.onShutdown = function() { \(Self.spin) }")
+
+        let start = Date()
+        root.runShutdownHandlers(reason: .quit, timeLimit: 0.2)
+        #expect(Date().timeIntervalSince(start) < 2)
+
+        // The limit applied to the callback only
+        let result = harness.evalValue("var u = Date.now(); while (Date.now() - u < 400) {} 'done'")
+        #expect(result?.toString() == "done")
+    }
+
+    @Test("Time a callback spends blocked in native code doesn't count towards the limit")
+    func testBlockedTimeIsNotLimited() {
+        let harness = JSTestHarness()
+        let root = harness.loadModuleRoot()
+        var finished = false
+        // Stands in for a blocking native call such as task.blockUntilExit()
+        harness.registerCallback("block") { Thread.sleep(forTimeInterval: 1) }
+        harness.registerCallback("finished") { finished = true }
+        harness.eval("hs.onShutdown = function() { __test_callback('block'); __test_callback('finished') }")
+
+        root.runShutdownHandlers(reason: .quit, timeLimit: 0.2)
+        #expect(!harness.hasException)
+        #expect(finished)
+    }
+
+    @Test("A runaway callback is stopped when JavaScript asked for the reload")
+    func testRunawayCallbackIsStoppedAfterReloadFromJS() async throws {
+        let harness = JSTestHarness()
+        let root = harness.loadModuleRoot()
+        var duration: TimeInterval?
+        root.performReload = {
+            let start = Date()
+            root.runShutdownHandlers(reason: .reload, timeLimit: 0.2)
+            duration = Date().timeIntervalSince(start)
+        }
+        harness.eval("hs.onShutdown = function() { \(Self.spin) }")
+
+        harness.eval("hs.reload()")
+        #expect(await harness.waitForAsync(timeout: 5) { duration != nil })
+        #expect(try #require(duration) < 2)
+    }
+
     @Test("Shutdown removes the callback")
     func testShutdownRemovesCallback() {
         let harness = JSTestHarness()

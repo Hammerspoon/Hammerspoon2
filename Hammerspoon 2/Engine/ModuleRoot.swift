@@ -163,6 +163,12 @@ import JavaScriptCoreExtras
     /// Spoons' `shutdown()` return. To run a command to completion, wait for it with
     /// `task.blockUntilExit(seconds)`, which gives up after the time you give it.
     ///
+    /// JavaScript in it that uses more than 5 seconds of CPU time is stopped, and a warning is
+    /// logged. Each Spoon's `shutdown()` has the same limit. Time spent waiting doesn't count, and
+    /// the limit can't interrupt a call that's blocked, e.g. `task.blockUntilExit()` with no
+    /// timeout on a command that never finishes, which would stop Hammerspoon 2 from quitting or
+    /// reloading. `task.waitUntilExit()` returns a Promise, which never resolves here.
+    ///
     /// This replaces Hammerspoon 1's `hs.shutdownCallback`.
     /// - Example:
     /// ```js
@@ -279,6 +285,9 @@ import JavaScriptCoreExtras
     private var _onOpenFile: JSCallback?
     private var _onShutdown: JSCallback?
 
+    /// How long the JavaScript of each shutdown handler may run, in seconds
+    static let shutdownHandlerTimeLimit: TimeInterval = 5
+
     // Set by runShutdownHandlers(reason:), so a handler can't start a reload, and the handlers
     // are only ever run once
     private(set) var isShuttingDown = false
@@ -379,20 +388,36 @@ import JavaScriptCoreExtras
     /// Calls `hs.onShutdown`, then each loaded Spoon's `shutdown()`, newest first, with `reason`.
     /// Call this before `shutdown()`, while every module still works. An exception from any of
     /// them is logged, and doesn't stop the rest. Does nothing after the first call.
-    func runShutdownHandlers(reason: ShutdownReason) {
+    /// - Parameters:
+    ///   - reason: Why the config is being torn down
+    ///   - timeLimit: How long each handler's JavaScript may run before it's stopped, in seconds
+    func runShutdownHandlers(reason: ShutdownReason,
+                             timeLimit: TimeInterval = ModuleRoot.shutdownHandlerTimeLimit) {
         guard !isShuttingDown else { return }
         isShuttingDown = true
 
         if let callback = _onShutdown?.value, let context = callback.context {
-            Self.callLoggingException("hs.onShutdown", in: context) {
+            Self.callShutdownHandler("hs.onShutdown", in: context, timeLimit: timeLimit) {
                 callback.call(withArguments: [reason.rawValue])
             }
         }
 
         if let spoons = modules["spoons"] as? HSSpoonsModule, let context {
             MainActor.assumeIsolated {
-                spoons.callSpoonShutdowns(reason: reason, in: context)
+                spoons.callSpoonShutdowns(reason: reason, in: context, timeLimit: timeLimit)
             }
+        }
+    }
+
+    /// Runs one shutdown handler, logging an exception it raises, and stopping it if its
+    /// JavaScript runs for more than `timeLimit` seconds
+    static func callShutdownHandler(_ label: String, in context: JSContext, timeLimit: TimeInterval,
+                                    _ body: () -> Void) {
+        let stopped = JSExecutionTimeLimit.run(limit: timeLimit, in: context) {
+            callLoggingException(label, in: context, body)
+        }
+        if stopped {
+            AKWarning("\(label) was stopped because it used more than \(timeLimit) seconds of CPU time")
         }
     }
 
