@@ -47,6 +47,11 @@ struct HSPasteboardTests {
             #expect(harness.evalTypeOf("hs.pasteboard.readURL") == "function")
         }
 
+        @Test("readURLs is a function") func testReadURLsIsFunction() {
+            let harness = makeHarness()
+            #expect(harness.evalTypeOf("hs.pasteboard.readURLs") == "function")
+        }
+
         @Test("readImage is a function") func testReadImageIsFunction() {
             let harness = makeHarness()
             #expect(harness.evalTypeOf("hs.pasteboard.readImage") == "function")
@@ -55,6 +60,16 @@ struct HSPasteboardTests {
         @Test("readData is a function") func testReadDataIsFunction() {
             let harness = makeHarness()
             #expect(harness.evalTypeOf("hs.pasteboard.readData") == "function")
+        }
+
+        @Test("readBytes is a function") func testReadBytesIsFunction() {
+            let harness = makeHarness()
+            #expect(harness.evalTypeOf("hs.pasteboard.readBytes") == "function")
+        }
+
+        @Test("readItems is a function") func testReadItemsIsFunction() {
+            let harness = makeHarness()
+            #expect(harness.evalTypeOf("hs.pasteboard.readItems") == "function")
         }
 
         // MARK: Write functions
@@ -79,6 +94,11 @@ struct HSPasteboardTests {
             #expect(harness.evalTypeOf("hs.pasteboard.writeURL") == "function")
         }
 
+        @Test("writeURLs is a function") func testWriteURLsIsFunction() {
+            let harness = makeHarness()
+            #expect(harness.evalTypeOf("hs.pasteboard.writeURLs") == "function")
+        }
+
         @Test("writeImage is a function") func testWriteImageIsFunction() {
             let harness = makeHarness()
             #expect(harness.evalTypeOf("hs.pasteboard.writeImage") == "function")
@@ -89,9 +109,19 @@ struct HSPasteboardTests {
             #expect(harness.evalTypeOf("hs.pasteboard.writeData") == "function")
         }
 
+        @Test("writeBytes is a function") func testWriteBytesIsFunction() {
+            let harness = makeHarness()
+            #expect(harness.evalTypeOf("hs.pasteboard.writeBytes") == "function")
+        }
+
         @Test("writeObjects is a function") func testWriteObjectsIsFunction() {
             let harness = makeHarness()
             #expect(harness.evalTypeOf("hs.pasteboard.writeObjects") == "function")
+        }
+
+        @Test("writeItems is a function") func testWriteItemsIsFunction() {
+            let harness = makeHarness()
+            #expect(harness.evalTypeOf("hs.pasteboard.writeItems") == "function")
         }
 
         // MARK: Introspection
@@ -271,6 +301,89 @@ struct HSPasteboardTests {
             }
         }
 
+        @Test("writeURLs and readURLs round-trip multiple file URLs")
+        func testURLsRoundTrip() {
+            withSavedPasteboard {
+                let harness = makeHarness()
+                #expect(harness.evalBool(
+                    "hs.pasteboard.writeURLs(['file:///tmp/hs-test-a.txt', 'file:///tmp/hs-test-b.txt'])"
+                ) == true)
+                #expect(NSPasteboard.general.pasteboardItems?.count == 2)
+                harness.eval("var _urls = hs.pasteboard.readURLs()")
+                #expect(harness.evalInt("_urls.length") == 2)
+                harness.expectEqual("_urls[0]", "file:///tmp/hs-test-a.txt")
+                harness.expectEqual("_urls[1]", "file:///tmp/hs-test-b.txt")
+                #expect(!harness.hasException)
+            }
+        }
+
+        @Test("writeURLs and readURLs round-trip multiple existing files with spaces and resolve file-reference URLs")
+        func testURLsExistingFilesWithSpaces() throws {
+            let dir = FileManager.default.temporaryDirectory.appendingPathComponent("hs-pb-\(UUID().uuidString)")
+            try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+            defer { try? FileManager.default.removeItem(at: dir) }
+
+            let fileA = dir.appendingPathComponent("first file.txt")
+            let fileB = dir.appendingPathComponent("second file.txt")
+            try Data("a".utf8).write(to: fileA)
+            try Data("b".utf8).write(to: fileB)
+
+            withSavedPasteboard {
+                let harness = makeHarness()
+                #expect(harness.evalBool(
+                    "hs.pasteboard.writeURLs(['\(fileA.absoluteString)', '\(fileB.absoluteString)'])"
+                ) == true)
+                #expect(NSPasteboard.general.pasteboardItems?.count == 2)
+
+                harness.eval("var _urls = hs.pasteboard.readURLs()")
+                #expect(harness.evalInt("_urls.length") == 2)
+                #expect((harness.evalString("_urls[0]") ?? "").hasSuffix("/first%20file.txt"))
+                #expect((harness.evalString("_urls[1]") ?? "").hasSuffix("/second%20file.txt"))
+
+                // Also verify readURLs() resolves Finder-style file:///.file/id=... reference URLs
+                if let refA = (fileA as NSURL).fileReferenceURL()?.absoluteString,
+                   let refB = (fileB as NSURL).fileReferenceURL()?.absoluteString {
+                    let itemA = NSPasteboardItem()
+                    itemA.setString(refA, forType: .fileURL)
+                    let itemB = NSPasteboardItem()
+                    itemB.setString(refB, forType: .fileURL)
+                    NSPasteboard.general.clearContents()
+                    NSPasteboard.general.writeObjects([itemA, itemB])
+
+                    harness.eval("var _resolved = hs.pasteboard.readURLs()")
+                    #expect(harness.evalInt("_resolved.length") == 2)
+                    #expect((harness.evalString("_resolved[0]") ?? "").hasSuffix("/first%20file.txt"))
+                    #expect((harness.evalString("_resolved[1]") ?? "").hasSuffix("/second%20file.txt"))
+
+                    // readURL() resolves them the same way, returning the first
+                    let first = harness.evalString("hs.pasteboard.readURL()") ?? ""
+                    #expect(!first.contains("/.file/id="))
+                    #expect(first.hasSuffix("/first%20file.txt"))
+                }
+                #expect(!harness.hasException)
+            }
+        }
+
+        @Test("readURLs returns an empty array when pasteboard has no URLs")
+        func testReadURLsEmpty() {
+            withSavedPasteboard {
+                let harness = makeHarness()
+                harness.eval("hs.pasteboard.writeString('just plain text')")
+                harness.expectTrue("Array.isArray(hs.pasteboard.readURLs())")
+                #expect(harness.evalInt("hs.pasteboard.readURLs().length") == 0)
+            }
+        }
+
+        @Test("writeURLs returns false for empty or invalid URL arrays")
+        func testWriteURLsInvalid() {
+            withSavedPasteboard {
+                let harness = makeHarness()
+                #expect(harness.evalBool("hs.pasteboard.writeURLs([])") == false)
+                #expect(harness.evalBool("hs.pasteboard.writeURLs(['file:///tmp/ok.txt', 'not a url'])") == false)
+                #expect(!harness.hasException)
+            }
+        }
+
         // MARK: Raw data
 
         @Test("writeData/readData round-trip via base64")
@@ -298,6 +411,79 @@ struct HSPasteboardTests {
             }
         }
 
+        // MARK: Raw bytes (readBytes / writeBytes)
+
+        @Test("writeBytes and readBytes round-trip arbitrary binary data")
+        func testBytesRoundTrip() {
+            withSavedPasteboard {
+                let harness = makeHarness()
+                #expect(harness.evalBool(
+                    "hs.pasteboard.writeBytes(new Uint8Array([0x00, 0x89, 0x50, 0x4E, 0x47, 0xFF]), 'com.example.binary')"
+                ) == true)
+                harness.expectTrue("hs.pasteboard.readBytes('com.example.binary') instanceof Uint8Array")
+                let bytes = harness.evalValue("hs.pasteboard.readBytes('com.example.binary')")?.typedArrayBytes
+                #expect(bytes == [0x00, 0x89, 0x50, 0x4E, 0x47, 0xFF])
+                #expect(!harness.hasException)
+            }
+        }
+
+        @Test("writeBytes respects typed-array views and ArrayBuffers")
+        func testWriteBytesSubarrayAndArrayBuffer() {
+            withSavedPasteboard {
+                let harness = makeHarness()
+                #expect(harness.evalBool("""
+                    (function() {
+                        const full = new Uint8Array([10, 20, 30, 40, 50]);
+                        return hs.pasteboard.writeBytes(full.subarray(1, 4), 'com.example.slice');
+                    })()
+                """) == true)
+                let sliceBytes = harness.evalValue("hs.pasteboard.readBytes('com.example.slice')")?.typedArrayBytes
+                #expect(sliceBytes == [20, 30, 40])
+
+                #expect(harness.evalBool("""
+                    (function() {
+                        const buf = new Uint8Array([1, 2, 3]).buffer;
+                        return hs.pasteboard.writeBytes(buf, 'com.example.buf');
+                    })()
+                """) == true)
+                let bufBytes = harness.evalValue("hs.pasteboard.readBytes('com.example.buf')")?.typedArrayBytes
+                #expect(bufBytes == [1, 2, 3])
+                #expect(!harness.hasException)
+            }
+        }
+
+        @Test("writeBytes and readBytes handle an empty Uint8Array")
+        func testBytesEmpty() {
+            withSavedPasteboard {
+                let harness = makeHarness()
+                #expect(harness.evalBool(
+                    "hs.pasteboard.writeBytes(new Uint8Array(0), 'org.nspasteboard.TransientType')"
+                ) == true)
+                harness.expectTrue("hs.pasteboard.readBytes('org.nspasteboard.TransientType') instanceof Uint8Array")
+                #expect(harness.evalInt("hs.pasteboard.readBytes('org.nspasteboard.TransientType').length") == 0)
+            }
+        }
+
+        @Test("writeBytes returns false for non-binary inputs without throwing")
+        func testWriteBytesInvalidInput() {
+            withSavedPasteboard {
+                let harness = makeHarness()
+                #expect(harness.evalBool("hs.pasteboard.writeBytes('hello', 'public.utf8-plain-text')") == false)
+                #expect(harness.evalBool("hs.pasteboard.writeBytes(42, 'public.utf8-plain-text')") == false)
+                #expect(harness.evalBool("hs.pasteboard.writeBytes(null, 'public.utf8-plain-text')") == false)
+                #expect(!harness.hasException)
+            }
+        }
+
+        @Test("readBytes returns null for a UTI not present on the pasteboard")
+        func testReadBytesNullForMissingType() {
+            withSavedPasteboard {
+                let harness = makeHarness()
+                harness.eval("hs.pasteboard.writeString('only text')")
+                harness.expectTrue("hs.pasteboard.readBytes('com.example.nonexistent.type') === null")
+            }
+        }
+
         // MARK: Multi-type (writeObjects)
 
         @Test("writeObjects writes multiple UTI types atomically")
@@ -315,6 +501,24 @@ struct HSPasteboardTests {
             }
         }
 
+        @Test("writeObjects accepts mixed string and binary payloads")
+        func testWriteObjectsBinary() {
+            withSavedPasteboard {
+                let harness = makeHarness()
+                #expect(harness.evalBool("""
+                    hs.pasteboard.writeObjects({
+                        "public.utf8-plain-text": "with binary",
+                        "com.example.bin": new Uint8Array([0xDE, 0xAD, 0xBE, 0xEF]),
+                        "com.example.buf": new Uint8Array([7, 8]).buffer
+                    })
+                """) == true)
+                harness.expectEqual("hs.pasteboard.readString()", "with binary")
+                #expect(harness.evalValue("hs.pasteboard.readBytes('com.example.bin')")?.typedArrayBytes == [0xDE, 0xAD, 0xBE, 0xEF])
+                #expect(harness.evalValue("hs.pasteboard.readBytes('com.example.buf')")?.typedArrayBytes == [7, 8])
+                #expect(!harness.hasException)
+            }
+        }
+
         @Test("writeObjects returns true on success")
         func testWriteObjectsReturnsTrue() {
             withSavedPasteboard {
@@ -328,14 +532,297 @@ struct HSPasteboardTests {
             withSavedPasteboard {
                 let harness = makeHarness()
                 #expect(harness.evalBool("hs.pasteboard.writeObjects('a string')") != true)
+                #expect(harness.evalBool("hs.pasteboard.writeObjects([])") != true)
+                #expect(harness.evalBool("hs.pasteboard.writeObjects(new Uint8Array([1, 2]))") != true)
             }
         }
 
-        @Test("writeObjects returns false when passed an object with no string values")
+        @Test("writeObjects returns false when passed an object with no valid payload values")
         func testWriteObjectsNoValidEntries() {
             withSavedPasteboard {
                 let harness = makeHarness()
                 #expect(harness.evalBool("hs.pasteboard.writeObjects({ 'public.utf8-plain-text': 42 })") != true)
+            }
+        }
+
+        // MARK: Multi-item (readItems / writeItems)
+
+        @Test("writeItems and readItems preserve multiple distinct pasteboard items")
+        func testMultiItemRoundTrip() {
+            withSavedPasteboard {
+                let harness = makeHarness()
+                #expect(harness.evalBool("""
+                    hs.pasteboard.writeItems([
+                        { "public.file-url": "file:///tmp/first.txt" },
+                        { "public.file-url": "file:///tmp/second.txt" }
+                    ])
+                """) == true)
+                #expect(NSPasteboard.general.pasteboardItems?.count == 2)
+                harness.eval("var _items = hs.pasteboard.readItems()")
+                #expect(harness.evalInt("_items.length") == 2)
+                harness.expectTrue("_items[0]['public.file-url'] instanceof Uint8Array")
+                harness.expectTrue("_items[1]['public.file-url'] instanceof Uint8Array")
+
+                let firstBytes = harness.evalValue("_items[0]['public.file-url']")?.typedArrayBytes
+                let secondBytes = harness.evalValue("_items[1]['public.file-url']")?.typedArrayBytes
+                #expect(firstBytes.map { String(decoding: $0, as: UTF8.self) } == "file:///tmp/first.txt")
+                #expect(secondBytes.map { String(decoding: $0, as: UTF8.self) } == "file:///tmp/second.txt")
+                #expect(!harness.hasException)
+            }
+        }
+
+        @Test("writeItems and readItems save and restore existing file items with and without extra representations")
+        func testMultiItemFileRestore() throws {
+            let dir = FileManager.default.temporaryDirectory.appendingPathComponent("hs-pb-items-\(UUID().uuidString)")
+            try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+            defer { try? FileManager.default.removeItem(at: dir) }
+
+            let fileA = dir.appendingPathComponent("alpha file.txt")
+            let fileB = dir.appendingPathComponent("beta file.txt")
+            try Data("alpha".utf8).write(to: fileA)
+            try Data("beta".utf8).write(to: fileB)
+
+            withSavedPasteboard {
+                let harness = makeHarness()
+
+                // 1. Single-key public.file-url items (NSURL path in makePasteboardWriting)
+                #expect(harness.evalBool("""
+                    hs.pasteboard.writeItems([
+                        { "public.file-url": "\(fileA.absoluteString)" },
+                        { "public.file-url": "\(fileB.absoluteString)" }
+                    ])
+                """) == true)
+                harness.eval("var _savedFiles = hs.pasteboard.readItems({ types: ['public.file-url'] })")
+                #expect(harness.evalInt("_savedFiles.length") == 2)
+
+                harness.eval("hs.pasteboard.clear()")
+                #expect(harness.evalBool("hs.pasteboard.writeItems(_savedFiles)") == true)
+                #expect(NSPasteboard.general.pasteboardItems?.count == 2)
+                harness.eval("var _restoredURLs = hs.pasteboard.readURLs()")
+                #expect(harness.evalInt("_restoredURLs.length") == 2)
+                #expect((harness.evalString("_restoredURLs[0]") ?? "").hasSuffix("/alpha%20file.txt"))
+                #expect((harness.evalString("_restoredURLs[1]") ?? "").hasSuffix("/beta%20file.txt"))
+
+                // 2. File items carrying extra representations/markers (NSPasteboardItem path)
+                #expect(harness.evalBool("""
+                    hs.pasteboard.writeItems([
+                        {
+                            "public.file-url": "\(fileA.absoluteString)",
+                            "com.example.meta": new Uint8Array([0x01, 0x02]),
+                            "org.nspasteboard.source": "com.apple.finder"
+                        },
+                        {
+                            "public.file-url": "\(fileB.absoluteString)",
+                            "com.example.meta": new Uint8Array([0x03, 0x04])
+                        }
+                    ])
+                """) == true)
+                harness.eval("var _savedRich = hs.pasteboard.readItems()")
+                #expect(harness.evalInt("_savedRich.length") == 2)
+
+                harness.eval("hs.pasteboard.clear()")
+                #expect(harness.evalBool("hs.pasteboard.writeItems(_savedRich)") == true)
+                #expect(NSPasteboard.general.pasteboardItems?.count == 2)
+
+                harness.eval("var _richURLs = hs.pasteboard.readURLs()")
+                #expect(harness.evalInt("_richURLs.length") == 2)
+                #expect((harness.evalString("_richURLs[0]") ?? "").hasSuffix("/alpha%20file.txt"))
+                #expect((harness.evalString("_richURLs[1]") ?? "").hasSuffix("/beta%20file.txt"))
+
+                harness.eval("var _richReadBack = hs.pasteboard.readItems()")
+                #expect(harness.evalValue("_richReadBack[0]['com.example.meta']")?.typedArrayBytes == [0x01, 0x02])
+                #expect(harness.evalValue("_richReadBack[1]['com.example.meta']")?.typedArrayBytes == [0x03, 0x04])
+                let srcBytes = harness.evalValue("_richReadBack[0]['org.nspasteboard.source']")?.typedArrayBytes
+                #expect(srcBytes.map { String(decoding: $0, as: UTF8.self) } == "com.apple.finder")
+                #expect(!harness.hasException)
+            }
+        }
+
+        @Test("writeItems and readItems round-trip mixed binary and marker UTIs")
+        func testItemsBinaryAndMarkers() {
+            withSavedPasteboard {
+                let harness = makeHarness()
+                #expect(harness.evalBool("""
+                    hs.pasteboard.writeItems([{
+                        "public.utf8-plain-text": "hello",
+                        "com.example.raw": new Uint8Array([0x00, 0x01, 0xFE, 0xFF]),
+                        "org.nspasteboard.TransientType": new Uint8Array(0)
+                    }])
+                """) == true)
+                harness.eval("var _saved = hs.pasteboard.readItems()")
+                #expect(harness.evalInt("_saved.length") == 1)
+                #expect(harness.evalValue("_saved[0]['com.example.raw']")?.typedArrayBytes == [0x00, 0x01, 0xFE, 0xFF])
+                #expect(harness.evalInt("_saved[0]['org.nspasteboard.TransientType'].length") == 0)
+
+                // Re-write the exact structure returned by readItems()
+                harness.eval("hs.pasteboard.clear()")
+                #expect(harness.evalBool("hs.pasteboard.writeItems(_saved)") == true)
+                harness.expectEqual("hs.pasteboard.readString()", "hello")
+                #expect(harness.evalValue("hs.pasteboard.readBytes('com.example.raw')")?.typedArrayBytes == [0x00, 0x01, 0xFE, 0xFF])
+                harness.expectTrue("hs.pasteboard.hasType('org.nspasteboard.TransientType')")
+                #expect(!harness.hasException)
+            }
+        }
+
+        @Test("readItems filters representations when options.types is provided")
+        func testReadItemsTypesFilter() {
+            withSavedPasteboard {
+                let harness = makeHarness()
+                harness.eval("""
+                    hs.pasteboard.writeItems([{
+                        "public.utf8-plain-text": "keep me",
+                        "public.html": "<b>skip me</b>",
+                        "com.example.extra": new Uint8Array([1, 2, 3])
+                    }])
+                """)
+                harness.eval("var _filtered = hs.pasteboard.readItems({ types: ['public.utf8-plain-text'] })")
+                #expect(harness.evalInt("_filtered.length") == 1)
+                harness.expectTrue("_filtered[0]['public.utf8-plain-text'] instanceof Uint8Array")
+                harness.expectTrue("_filtered[0]['public.html'] === undefined")
+                harness.expectTrue("_filtered[0]['com.example.extra'] === undefined")
+
+                harness.eval("var _none = hs.pasteboard.readItems({ types: [] })")
+                #expect(harness.evalInt("_none.length") == 0)
+                #expect(!harness.hasException)
+            }
+        }
+
+        @Test("readItems returns an empty array when the pasteboard is empty")
+        func testReadItemsEmpty() {
+            withSavedPasteboard {
+                let harness = makeHarness()
+                harness.eval("hs.pasteboard.clear()")
+                harness.expectTrue("Array.isArray(hs.pasteboard.readItems())")
+                #expect(harness.evalInt("hs.pasteboard.readItems().length") == 0)
+            }
+        }
+
+        @Test("writeItems returns false for invalid or empty inputs without throwing")
+        func testWriteItemsInvalidInputs() {
+            withSavedPasteboard {
+                let harness = makeHarness()
+                #expect(harness.evalBool("hs.pasteboard.writeItems('not an array')") == false)
+                #expect(harness.evalBool("hs.pasteboard.writeItems({})") == false)
+                #expect(harness.evalBool("hs.pasteboard.writeItems([])") == false)
+                #expect(harness.evalBool("hs.pasteboard.writeItems([{ 'public.utf8-plain-text': 123 }])") == false)
+                #expect(harness.evalBool("hs.pasteboard.writeItems([new Uint8Array([1, 2])])") == false)
+                #expect(!harness.hasException)
+            }
+        }
+
+        @Test("writeItems writes nothing when any item is invalid")
+        func testWriteItemsAllOrNothing() {
+            withSavedPasteboard {
+                let harness = makeHarness()
+                harness.eval("hs.pasteboard.writeString('untouched')")
+                #expect(harness.evalBool("""
+                    hs.pasteboard.writeItems([
+                        { "public.utf8-plain-text": "first" },
+                        "not an item",
+                        { "public.utf8-plain-text": "third" }
+                    ])
+                """) == false)
+                #expect(NSPasteboard.general.pasteboardItems?.count == 1)
+                harness.expectEqual("hs.pasteboard.readString()", "untouched")
+                #expect(!harness.hasException)
+            }
+        }
+
+        @Test("writeItems and writeObjects write the rest of an item and warn about values they skip")
+        func testSkippedValuesWarn() async {
+            let itemsUTI = "com.example.skipped-items-\(UUID().uuidString)"
+            let objectsUTI = "com.example.skipped-objects-\(UUID().uuidString)"
+
+            withSavedPasteboard {
+                let harness = makeHarness()
+                #expect(harness.evalBool("""
+                    hs.pasteboard.writeItems([{ "public.utf8-plain-text": "kept", "\(itemsUTI)": 42 }])
+                """) == true)
+                harness.expectEqual("hs.pasteboard.readString()", "kept")
+                harness.expectFalse("hs.pasteboard.hasType('\(itemsUTI)')")
+
+                #expect(harness.evalBool("""
+                    hs.pasteboard.writeObjects({ "public.utf8-plain-text": "also kept", "\(objectsUTI)": { nested: true } })
+                """) == true)
+                harness.expectEqual("hs.pasteboard.readString()", "also kept")
+                #expect(!harness.hasException)
+            }
+
+            // AKWarning reaches the log on a main-actor Task, so wait for it
+            func warnings() -> [String] {
+                HammerspoonLog.shared.entries(minimumLevel: .Warning).map(\.msg)
+            }
+            #expect(await waitUntil {
+                warnings().contains("hs.pasteboard.writeItems(): Item 0: Skipped \(itemsUTI), whose values aren't strings or binary data")
+            })
+            #expect(await waitUntil {
+                warnings().contains("hs.pasteboard.writeObjects(): Skipped \(objectsUTI), whose values aren't strings or binary data")
+            })
+        }
+
+        @Test("readItems warns about options that aren't an object, and about unknown options")
+        func testReadItemsBadOptionsWarn() async {
+            let notAnObject = "hs.pasteboard.readItems(): options must be an object, such as { types: [\"public.png\"] }"
+            let unknownKey = "typo-\(UUID().uuidString)"
+            func warnings() -> [String] {
+                HammerspoonLog.shared.entries(minimumLevel: .Warning).map(\.msg)
+            }
+            // Let any warnings still queued by earlier tests land before counting
+            try? await Task.sleep(for: .milliseconds(50))
+            let notAnObjectBefore = warnings().filter { $0 == notAnObject }.count
+
+            withSavedPasteboard {
+                let harness = makeHarness()
+                harness.eval("hs.pasteboard.writeString('some text')")
+
+                // An array (a bare list of UTIs, say) reads nothing, like a malformed types filter
+                #expect(harness.evalInt("hs.pasteboard.readItems(['public.utf8-plain-text']).length") == 0)
+                #expect(!harness.hasException)
+                #expect(harness.evalInt("hs.pasteboard.readItems([]).length") == 0)
+                #expect(!harness.hasException)
+
+                // JavaScriptCore itself rejects a string before it reaches Swift
+                harness.eval("hs.pasteboard.readItems('public.utf8-plain-text')")
+                #expect(harness.exceptionMessage == "TypeError: Cannot convert primitive to NSDictionary")
+
+                // No options, or null, reads everything without a warning
+                #expect(harness.evalInt("hs.pasteboard.readItems().length") == 1)
+                #expect(harness.evalInt("hs.pasteboard.readItems(null).length") == 1)
+                #expect(!harness.hasException)
+
+                // An unknown option is ignored
+                #expect(harness.evalInt("hs.pasteboard.readItems({ '\(unknownKey)': ['public.png'] }).length") == 1)
+                #expect(!harness.hasException)
+            }
+
+            #expect(await waitUntil {
+                warnings().filter { $0 == notAnObject }.count == notAnObjectBefore + 2
+            })
+            #expect(await waitUntil {
+                warnings().contains("hs.pasteboard.readItems(): Ignoring unknown options \(unknownKey) (supported: types)")
+            })
+        }
+
+        /// Spins the main run loop until `condition` is true, or a second has passed
+        private func waitUntil(_ condition: () -> Bool) async -> Bool {
+            let deadline = Date().addingTimeInterval(1)
+            while !condition() {
+                if Date() > deadline { return false }
+                try? await Task.sleep(for: .milliseconds(10))
+            }
+            return true
+        }
+
+        @Test("readItems reads nothing when options.types is not an array of strings")
+        func testReadItemsMalformedTypes() {
+            withSavedPasteboard {
+                let harness = makeHarness()
+                harness.eval("hs.pasteboard.writeString('some text')")
+                harness.expectTrue("Array.isArray(hs.pasteboard.readItems({ types: 'public.utf8-plain-text' }))")
+                #expect(harness.evalInt("hs.pasteboard.readItems({ types: 'public.utf8-plain-text' }).length") == 0)
+                #expect(harness.evalInt("hs.pasteboard.readItems({ types: ['public.utf8-plain-text', 42] }).length") == 0)
+                #expect(harness.evalInt("hs.pasteboard.readItems({ types: ['public.utf8-plain-text'] }).length") == 1)
+                #expect(!harness.hasException)
             }
         }
 

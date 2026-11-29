@@ -128,6 +128,20 @@ import Observation
     /// ```
     @objc static func fromURL(_ url: String) -> JSPromise?
 
+    /// Decode an image from encoded bytes in memory, without going through the disk.
+    ///
+    /// This is the counterpart to `toUint8Array()`, accepting a `Uint8Array`, any other typed
+    /// array, or an `ArrayBuffer` holding PNG, JPEG, TIFF, GIF, BMP, HEIC, or any other format
+    /// supported by `NSImage`.
+    /// - Parameter bytes: {Uint8Array | ArrayBuffer} The encoded image bytes
+    /// - Returns: An HSImage object, or null if the input isn't a typed array/ArrayBuffer or couldn't be decoded as an image
+    /// - Example:
+    /// ```js
+    /// const bytes = hs.pasteboard.readBytes("public.png")
+    /// const img = bytes ? HSImage.fromUint8Array(bytes) : null
+    /// ```
+    @objc static func fromUint8Array(_ bytes: JSValue) -> HSImage?
+
     /// The size of the image. Setting this resizes the image in place to the exact dimensions.
     /// - Example:
     /// ```js
@@ -342,6 +356,18 @@ import Observation
                 }
             }
         }
+    }
+
+    @objc static func fromUint8Array(_ bytes: JSValue) -> HSImage? {
+        guard let data = bytes.typedArrayData else {
+            AKError("HSImage: fromUint8Array() expected a Uint8Array, typed array, or ArrayBuffer")
+            return nil
+        }
+        guard !data.isEmpty, let image = NSImage(data: data) else {
+            AKError("HSImage: fromUint8Array() failed to decode image data")
+            return nil
+        }
+        return image.toBridge()
     }
 
     // MARK: - Properties

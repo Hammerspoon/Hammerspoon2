@@ -146,12 +146,28 @@ import AppKit
     @objc func readRTF() -> String?
 
     /// Read a URL from the pasteboard
+    ///
+    /// If several URLs are on the pasteboard, this returns the first; use `readURLs()` for all of them.
+    /// As with `readURLs()`, file-reference URLs (`file:///.file/id=...`) are resolved to file-path
+    /// URLs (`file:///...`) when possible.
     /// - Returns: The URL as a string, or null if not available
     /// - Example:
     /// ```js
     /// const url = hs.pasteboard.readURL()
     /// ```
     @objc func readURL() -> String?
+
+    /// Read all URLs from the pasteboard (for example, multiple files copied in Finder).
+    ///
+    /// File-reference URLs (`file:///.file/id=...`) are resolved to standard file-path URLs
+    /// (`file:///...`) when possible.
+    /// - Returns: An array of URL strings, or an empty array if no URLs are available
+    /// - Example:
+    /// ```js
+    /// const urls = hs.pasteboard.readURLs()
+    /// console.log("Copied " + urls.length + " URLs")
+    /// ```
+    @objc func readURLs() -> [String]
 
     /// Read an image from the pasteboard
     /// - Returns: An HSImage, or null if not available
@@ -170,6 +186,47 @@ import AppKit
     /// const b64 = hs.pasteboard.readData("com.adobe.pdf")
     /// ```
     @objc(readData:) func readData(_ uti: String) -> String?
+
+    /// Read raw bytes for a specific UTI type as a `Uint8Array`.
+    ///
+    /// This is the binary counterpart to `readData()`, avoiding base64 encoding overhead when
+    /// working with images, PDFs, or SQLite BLOBs.
+    /// - Parameter uti: A UTI type string (e.g. `"public.png"`, `"com.adobe.pdf"`)
+    /// - Returns: {Uint8Array | null} The raw bytes for the UTI, or null if the type is not available
+    /// - Example:
+    /// ```js
+    /// const pngBytes = hs.pasteboard.readBytes("public.png")
+    /// if (pngBytes) console.log("Read " + pngBytes.length + " bytes")
+    /// ```
+    @objc(readBytes:) func readBytes(_ uti: String) -> JSValue?
+
+    /// Read all items currently on the pasteboard with their UTI representations as `Uint8Array`s.
+    ///
+    /// Unlike the single-value readers, this preserves per-item boundaries (for example, multiple
+    /// files copied in Finder appear as separate objects in the returned array, each carrying its
+    /// own `"public.file-url"` payload).
+    ///
+    /// Reading every representation can be slow and use a lot of memory: apps often provide some
+    /// formats only on request, so reading them makes the app that copied the data produce each one.
+    /// Pass `options.types` to read only the UTIs you need, skipping large or unwanted
+    /// representations (such as `"com.apple.webarchive"` or dynamic `"dyn.*"` types).
+    ///
+    /// Items with none of the requested types are left out of the returned array. If `options` is an
+    /// array, or `options.types` isn't an array of strings, nothing is read and a warning is logged to
+    /// the Console; unknown options are ignored with a warning.
+    /// - Parameter options?: Which representations to read
+    ///   - types?: {string[]} The UTIs to read. When omitted, every UTI on every item is read.
+    /// - Returns: {Array<Record<string, Uint8Array>>} Array of item objects mapping UTI strings to raw bytes
+    /// - Example:
+    /// ```js
+    /// // Skip webarchives and dynamic types by filtering types() first
+    /// const wanted = hs.pasteboard.types().filter(t => t !== "com.apple.webarchive" && !t.startsWith("dyn."))
+    /// const items = hs.pasteboard.readItems({ types: wanted })
+    ///
+    /// // Read everything on the pasteboard
+    /// const allItems = hs.pasteboard.readItems()
+    /// ```
+    @objc func readItems(_ options: [String: Any]?) -> JSValue?
 
     // MARK: Writing
 
@@ -209,6 +266,19 @@ import AppKit
     /// ```
     @objc func writeURL(_ url: String) -> Bool
 
+    /// Write one or more URLs to the pasteboard atomically, replacing all current contents.
+    ///
+    /// Writing file URLs via `writeURLs()` uses AppKit's `NSURL` pasteboard representation so
+    /// Finder and other apps receive proper file references and sandbox extensions when pasting
+    /// multiple copied files.
+    /// - Parameter urls: Array of URL strings (each must have a scheme, e.g. `"file:///..."` or `"https://..."`)
+    /// - Returns: true if the write succeeded
+    /// - Example:
+    /// ```js
+    /// hs.pasteboard.writeURLs(["file:///tmp/a.txt", "file:///tmp/b.txt"])
+    /// ```
+    @objc func writeURLs(_ urls: [String]) -> Bool
+
     /// Write an image to the pasteboard, replacing all current contents
     /// - Parameter image: An HSImage to write
     /// - Returns: true if the write succeeded
@@ -231,11 +301,30 @@ import AppKit
     /// ```
     @objc(writeData::) func writeData(_ base64: String, _ uti: String) -> Bool
 
-    /// Write multiple type representations to the pasteboard atomically, replacing all current contents.
-    /// Keys must be UTI type strings; values must be strings. This is how you provide both a plain-text
-    /// fallback and a richer representation (such as HTML) in a single clipboard operation.
+    /// Write raw bytes for a specific UTI type, replacing all current contents.
     ///
-    /// - Parameter representations: {Record<string, string>} An object whose keys are UTI strings and values are strings
+    /// This is the binary counterpart to `writeData()`, accepting a `Uint8Array`, any other typed
+    /// array, or an `ArrayBuffer`.
+    /// - Parameters:
+    ///   - bytes: {Uint8Array | ArrayBuffer} The raw bytes to write
+    ///   - uti: A UTI type string (e.g. `"public.png"`, `"com.adobe.pdf"`)
+    /// - Returns: true if the write succeeded
+    /// - Example:
+    /// ```js
+    /// const bytes = hs.pasteboard.readBytes("public.png")
+    /// if (bytes) hs.pasteboard.writeBytes(bytes, "public.png")
+    /// ```
+    @objc(writeBytes::) func writeBytes(_ bytes: JSValue, _ uti: String) -> Bool
+
+    /// Write multiple type representations for a single item to the pasteboard atomically, replacing
+    /// all current contents.
+    ///
+    /// Keys must be UTI type strings; values may be strings or binary data (`Uint8Array`, typed
+    /// array, or `ArrayBuffer`). This is how you provide both a plain-text fallback and richer or
+    /// binary representations in a single clipboard operation. Values of any other type are skipped,
+    /// with a warning in the Console.
+    ///
+    /// - Parameter representations: {Record<string, string | Uint8Array | ArrayBuffer>} A JavaScript object mapping UTI strings to strings or raw bytes
     /// - Returns: true if the write succeeded
     /// - Example:
     /// ```js
@@ -244,7 +333,31 @@ import AppKit
     ///     "public.html":            "<b>Hello</b>"
     /// })
     /// ```
-    @objc func writeObjects(_ representations: [String: Any]) -> Bool
+    @objc func writeObjects(_ representations: JSValue) -> Bool
+
+    /// Write one or more pasteboard items atomically, replacing all current contents.
+    ///
+    /// Each element of `items` is an object mapping UTI type strings to either strings or binary
+    /// data (`Uint8Array`, typed array, or `ArrayBuffer`), matching the shape returned by
+    /// `readItems()`. Use this to restore multi-item clipboard contents (such as multiple copied
+    /// files) or arbitrary multi-UTI binary payloads without losing fidelity.
+    ///
+    /// An item whose only key is `"public.file-url"` is written as a file URL, the same way
+    /// `writeURLs()` writes it. Items with other representations as well are written as raw data.
+    /// Either way, sandboxed apps that paste a `"public.file-url"` can open the file, so a Finder
+    /// copy saved with `readItems()` can be restored with `writeItems()` and pasted as files.
+    ///
+    /// If any item isn't an object with at least one string or binary value, nothing is written.
+    /// Within an item, values that aren't strings or binary data are skipped, with a warning in the Console.
+    /// - Parameter items: {Array<Record<string, string | Uint8Array | ArrayBuffer>>} Array of item objects mapping UTI strings to strings or raw bytes
+    /// - Returns: true if the write succeeded
+    /// - Example:
+    /// ```js
+    /// const saved = hs.pasteboard.readItems()
+    /// // ... later ...
+    /// hs.pasteboard.writeItems(saved)
+    /// ```
+    @objc func writeItems(_ items: JSValue) -> Bool
 
     // MARK: Introspection
 
@@ -383,9 +496,21 @@ nonisolated enum HSPasteboardEvent: String, HSEventName {
     }
 
     @objc func readURL() -> String? {
-        guard let urls = NSPasteboard.general.readObjects(forClasses: [NSURL.self], options: nil) as? [URL],
-              let url = urls.first else { return nil }
-        return url.absoluteString
+        readURLs().first
+    }
+
+    @objc func readURLs() -> [String] {
+        guard let urls = NSPasteboard.general.readObjects(forClasses: [NSURL.self], options: nil) as? [URL] else {
+            return []
+        }
+        return urls.map { url in
+            // Resolve Finder-style file:///.file/id=... reference URLs to file paths
+            let nsURL = url as NSURL
+            if nsURL.isFileReferenceURL(), let pathURL = nsURL.filePathURL {
+                return pathURL.absoluteString
+            }
+            return url.absoluteString
+        }
     }
 
     @objc func readImage() -> HSImage? {
@@ -397,6 +522,74 @@ nonisolated enum HSPasteboardEvent: String, HSEventName {
     @objc(readData:) func readData(_ uti: String) -> String? {
         guard let data = NSPasteboard.general.data(forType: NSPasteboard.PasteboardType(uti)) else { return nil }
         return data.base64EncodedString()
+    }
+
+    @objc(readBytes:) func readBytes(_ uti: String) -> JSValue? {
+        guard let context = JSContext.current() else { return nil }
+        guard let data = NSPasteboard.general.data(forType: NSPasteboard.PasteboardType(uti)) else { return nil }
+        guard let array = context.makeUint8Array(data) else {
+            AKError("hs.pasteboard.readBytes(): Could not allocate a Uint8Array")
+            return nil
+        }
+        return array
+    }
+
+    @objc func readItems(_ options: [String: Any]?) -> JSValue? {
+        guard let context = JSContext.current() else { return nil }
+        guard let resultArray = JSValue(newArrayIn: context) else { return nil }
+
+        // JavaScriptCore throws a TypeError for a string or number before calling us ("Cannot convert
+        // primitive to NSDictionary"), but it converts an array (such as a bare list of UTIs) into
+        // `options`, so check the raw argument. As with a malformed filter below, read nothing
+        // rather than everything.
+        if let argument = (JSContext.currentArguments() as? [JSValue])?.first,
+           !argument.isUndefined, !argument.isNull,
+           !argument.isObject || argument.isArray {
+            AKWarning("hs.pasteboard.readItems(): options must be an object, such as { types: [\"public.png\"] }")
+            return resultArray
+        }
+
+        let unknownKeys = Set(options.map { Array($0.keys) } ?? []).subtracting(["types"])
+        if !unknownKeys.isEmpty {
+            AKWarning("hs.pasteboard.readItems(): Ignoring unknown options \(unknownKeys.sorted().joined(separator: ", ")) (supported: types)")
+        }
+
+        let allowedTypes: Set<String>?
+        if let rawTypes = options?["types"] {
+            // A malformed filter reads nothing rather than everything, since the filter is
+            // usually there to avoid materializing large representations
+            guard let types = rawTypes as? [String] else {
+                AKWarning("hs.pasteboard.readItems(): options.types must be an array of UTI strings")
+                return resultArray
+            }
+            allowedTypes = Set(types)
+        } else {
+            allowedTypes = nil
+        }
+
+        guard let pasteboardItems = NSPasteboard.general.pasteboardItems else {
+            return resultArray
+        }
+
+        var outputIndex = 0
+        for item in pasteboardItems {
+            guard let itemObj = JSValue(newObjectIn: context) else { continue }
+            var hasEntry = false
+            for type in item.types {
+                let uti = type.rawValue
+                if let allowedTypes, !allowedTypes.contains(uti) { continue }
+                guard let data = item.data(forType: type),
+                      let bytes = context.makeUint8Array(data) else { continue }
+                itemObj.setValue(bytes, forProperty: uti)
+                hasEntry = true
+            }
+            if hasEntry {
+                resultArray.setValue(itemObj, at: outputIndex)
+                outputIndex += 1
+            }
+        }
+
+        return resultArray
     }
 
     // MARK: - Writing
@@ -425,6 +618,23 @@ nonisolated enum HSPasteboardEvent: String, HSEventName {
         return NSPasteboard.general.writeObjects([url as NSURL])
     }
 
+    @objc func writeURLs(_ urlStrings: [String]) -> Bool {
+        guard !urlStrings.isEmpty else {
+            AKWarning("hs.pasteboard.writeURLs(): Empty URL array")
+            return false
+        }
+        var nsURLs: [NSURL] = []
+        for urlString in urlStrings {
+            guard let url = URL(string: urlString), url.scheme != nil else {
+                AKError("hs.pasteboard.writeURLs(): Invalid URL: \(urlString)")
+                return false
+            }
+            nsURLs.append(url as NSURL)
+        }
+        NSPasteboard.general.clearContents()
+        return NSPasteboard.general.writeObjects(nsURLs)
+    }
+
     @objc func writeImage(_ image: HSImage) -> Bool {
         NSPasteboard.general.clearContents()
         return NSPasteboard.general.writeObjects([image.image])
@@ -439,26 +649,127 @@ nonisolated enum HSPasteboardEvent: String, HSEventName {
         return NSPasteboard.general.setData(data, forType: NSPasteboard.PasteboardType(uti))
     }
 
-    @objc func writeObjects(_ representations: [String: Any]) -> Bool {
-        let rawDict = representations
-
-        let item = NSPasteboardItem()
-        var wroteAtLeastOne = false
-
-        for (key, value) in rawDict {
-            let uti = key
-            guard let str = value as? String else { continue }
-            item.setString(str, forType: NSPasteboard.PasteboardType(uti))
-            wroteAtLeastOne = true
+    @objc(writeBytes::) func writeBytes(_ bytes: JSValue, _ uti: String) -> Bool {
+        guard let data = bytes.typedArrayData else {
+            AKError("hs.pasteboard.writeBytes(): Expected a Uint8Array, typed array, or ArrayBuffer")
+            return false
         }
+        NSPasteboard.general.clearContents()
+        return NSPasteboard.general.setData(data, forType: NSPasteboard.PasteboardType(uti))
+    }
 
-        guard wroteAtLeastOne else {
-            AKWarning("hs.pasteboard.writeObjects(): No valid UTI/string pairs found in the provided object")
+    @objc func writeObjects(_ representations: JSValue) -> Bool {
+        guard let item = Self.makePasteboardItem(from: representations, caller: "hs.pasteboard.writeObjects()") else {
+            AKWarning("hs.pasteboard.writeObjects(): No valid UTI/payload pairs found in the provided object")
             return false
         }
 
         NSPasteboard.general.clearContents()
         return NSPasteboard.general.writeObjects([item])
+    }
+
+    @objc func writeItems(_ items: JSValue) -> Bool {
+        guard items.isArray else {
+            AKWarning("hs.pasteboard.writeItems(): Expected an array of UTI-to-payload objects")
+            return false
+        }
+
+        let count = items.forProperty("length")?.toInt32() ?? 0
+        guard count > 0 else {
+            AKWarning("hs.pasteboard.writeItems(): Empty items array")
+            return false
+        }
+
+        var pasteboardObjects: [any NSPasteboardWriting] = []
+        for index in 0..<Int(count) {
+            guard let entry = items.atIndex(index),
+                  let object = Self.makePasteboardWriting(from: entry, caller: "hs.pasteboard.writeItems(): Item \(index)") else {
+                AKWarning("hs.pasteboard.writeItems(): Item \(index) has no valid UTI/payload pairs, so nothing was written")
+                return false
+            }
+            pasteboardObjects.append(object)
+        }
+
+        NSPasteboard.general.clearContents()
+        guard NSPasteboard.general.writeObjects(pasteboardObjects) else {
+            let written = NSPasteboard.general.pasteboardItems?.count ?? 0
+            AKWarning("hs.pasteboard.writeItems(): The pasteboard refused the write; \(written) of \(pasteboardObjects.count) items are on it")
+            return false
+        }
+        return true
+    }
+
+    // MARK: - Helpers
+
+    /// Whether a JS value is a plain object that can describe a pasteboard item: not an array or
+    /// binary data, which `isObject` also accepts.
+    private static func isItemObject(_ value: JSValue) -> Bool {
+        value.isObject && !value.isArray && !value.isTypedArrayOrArrayBuffer
+    }
+
+    /// Build an `NSPasteboardWriting` object from a plain JS object mapping UTI strings to
+    /// string or binary (`Uint8Array`, typed array, or `ArrayBuffer`) payloads.
+    ///
+    /// Single-entry `public.file-url` items are returned as `NSURL`, matching `writeURLs()`.
+    /// Raw `public.file-url` data in a multi-type item also pastes into sandboxed apps (checked
+    /// on macOS 27 by restoring a Finder copy and pasting into a freshly launched TextEdit).
+    /// - Parameter caller: Where the item came from, to begin any warning with
+    private static func makePasteboardWriting(from value: JSValue, caller: String) -> (any NSPasteboardWriting)? {
+        guard isItemObject(value) else { return nil }
+
+        let keys = value.ownEnumerableKeys
+        if keys.count == 1, keys[0] == NSPasteboard.PasteboardType.fileURL.rawValue,
+           let entry = value.forProperty(keys[0]) {
+            let urlString: String?
+            if let data = entry.typedArrayData {
+                urlString = String(decoding: data, as: UTF8.self)
+            } else if entry.isString {
+                urlString = entry.toString()
+            } else {
+                urlString = nil
+            }
+            if let urlString, let url = URL(string: urlString), url.isFileURL {
+                return url as NSURL
+            }
+        }
+
+        return makePasteboardItem(from: value, caller: caller)
+    }
+
+    /// Build an `NSPasteboardItem` from a plain JS object mapping UTI strings to
+    /// string or binary (`Uint8Array`, typed array, or `ArrayBuffer`) payloads.
+    ///
+    /// Values of any other type are skipped, with a warning if the rest of the item is still written.
+    /// - Parameter caller: Where the item came from, to begin any warning with
+    private static func makePasteboardItem(from value: JSValue, caller: String) -> NSPasteboardItem? {
+        guard isItemObject(value) else { return nil }
+
+        let item = NSPasteboardItem()
+        var wroteAtLeastOne = false
+        var skipped: [String] = []
+
+        for uti in value.ownEnumerableKeys {
+            guard let entry = value.forProperty(uti) else {
+                skipped.append(uti)
+                continue
+            }
+            let pasteboardType = NSPasteboard.PasteboardType(uti)
+            if let data = entry.typedArrayData {
+                item.setData(data, forType: pasteboardType)
+                wroteAtLeastOne = true
+            } else if entry.isString, let str = entry.toString() {
+                item.setString(str, forType: pasteboardType)
+                wroteAtLeastOne = true
+            } else {
+                skipped.append(uti)
+            }
+        }
+
+        guard wroteAtLeastOne else { return nil }
+        if !skipped.isEmpty {
+            AKWarning("\(caller): Skipped \(skipped.joined(separator: ", ")), whose values aren't strings or binary data")
+        }
+        return item
     }
 
     // MARK: - Introspection

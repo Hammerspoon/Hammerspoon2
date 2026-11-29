@@ -148,6 +148,67 @@ struct HSImageIntegrationTests {
         #expect(rep.pixelsHigh == original.pixelsHigh)
     }
 
+    // MARK: - fromUint8Array()
+
+    @Test("fromUint8Array() round-trips bytes produced by toUint8Array()", arguments: ["png", "jpeg", "tiff", "bmp", "gif"])
+    func fromUint8ArrayRoundTrips(type: String) throws {
+        let harness = Self.harnessWithTwoTone()
+        let tiff = try #require(Self.twoToneImage().tiffRepresentation)
+        let original = try #require(NSBitmapImageRep(data: tiff))
+
+        harness.eval("var decoded = HSImage.fromUint8Array(twoTone.toUint8Array('\(type)'))")
+        #expect(!harness.hasException)
+        harness.expectTrue("decoded instanceof HSImage")
+
+        let decoded = try #require(harness.evalValue("decoded")?.toObject() as? HSImage)
+        let rep = try #require(decoded.image.representations.first)
+        #expect(rep.pixelsWide == original.pixelsWide)
+        #expect(rep.pixelsHigh == original.pixelsHigh)
+    }
+
+    @Test("fromUint8Array() accepts typed-array views and ArrayBuffers")
+    func fromUint8ArrayViewsAndBuffers() {
+        let harness = Self.harnessWithTwoTone()
+
+        harness.eval("""
+            var png = twoTone.toUint8Array('png');
+            var padded = new Uint8Array(png.length + 4);
+            padded.set(png, 2);
+            var fromView = HSImage.fromUint8Array(padded.subarray(2, 2 + png.length));
+            var fromBuffer = HSImage.fromUint8Array(png.buffer);
+        """)
+        #expect(!harness.hasException)
+        harness.expectTrue("fromView instanceof HSImage")
+        harness.expectTrue("fromBuffer instanceof HSImage")
+    }
+
+    @Test("fromUint8Array() returns null for invalid data or wrong argument types")
+    func fromUint8ArrayInvalidInputReturnsNull() {
+        let harness = JSTestHarness()
+
+        harness.expectTrue("HSImage.fromUint8Array(new Uint8Array(0)) === null")
+        harness.expectTrue("HSImage.fromUint8Array(new Uint8Array([1, 2, 3, 4])) === null")
+        harness.expectTrue("HSImage.fromUint8Array('not bytes') === null")
+        harness.expectTrue("HSImage.fromUint8Array(null) === null")
+        harness.expectTrue("HSImage.fromUint8Array(42) === null")
+        #expect(!harness.hasException)
+    }
+
+    @Test("Images returned by fromUint8Array() are freed once JS drops them")
+    func fromUint8ArrayDoesNotLeak() {
+        let harness = Self.harnessWithTwoTone()
+        weak var decoded: HSImage?
+
+        autoreleasepool {
+            harness.eval("var tmpImg = HSImage.fromUint8Array(twoTone.toUint8Array('png'))")
+            decoded = harness.evalValue("tmpImg")?.toObject() as? HSImage
+            #expect(decoded != nil)
+            harness.eval("tmpImg = null")
+        }
+        harness.collectGarbage()
+        #expect(decoded == nil)
+    }
+
     private static func harnessWithTwoTone() -> JSTestHarness {
         let harness = JSTestHarness()
         harness.context.setObject(HSImage(image: twoToneImage()), forKeyedSubscript: "twoTone" as NSString)
