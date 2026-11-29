@@ -64,6 +64,19 @@ extension JSValue {
     /// If this value is a typed array (e.g. `Uint8Array`) or an `ArrayBuffer`, return a copy of
     /// the bytes it covers. Returns `nil` for any other value (including `DataView`).
     var typedArrayBytes: [UInt8]? {
+        unsafe withTypedArrayBytes { (buffer: UnsafeRawBufferPointer) -> [UInt8] in unsafe Array(buffer) }
+    }
+
+    /// Like `typedArrayBytes`, but copies the bytes straight into a `Data`, for APIs that take
+    /// one, rather than copying them twice via `Data([UInt8])`.
+    var typedArrayData: Data? {
+        unsafe withTypedArrayBytes { (buffer: UnsafeRawBufferPointer) -> Data in unsafe Data(buffer) }
+    }
+
+    /// If this value is a typed array or an `ArrayBuffer`, call `body` with the bytes it covers.
+    /// The buffer is only valid during the call, and `body` must not run any JavaScript.
+    /// - Returns: `body`'s result, or `nil` for any other value (including `DataView`).
+    private func withTypedArrayBytes<T>(_ body: (UnsafeRawBufferPointer) -> T) -> T? {
         let ctx = unsafe context.jsGlobalContextRef
         let ref = unsafe jsValueRef
         var exception: JSValueRef?
@@ -92,10 +105,9 @@ extension JSValue {
             length = unsafe JSObjectGetTypedArrayByteLength(ctx, object, &exception)
         }
         guard unsafe exception == nil else { return nil }
-        guard length > 0 else { return [] }
+        guard length > 0 else { return unsafe body(UnsafeRawBufferPointer(start: nil, count: 0)) }
         guard let base = unsafe base else { return nil }
 
-        let start = unsafe base.advanced(by: offset).assumingMemoryBound(to: UInt8.self)
-        return unsafe Array(UnsafeBufferPointer(start: start, count: length))
+        return unsafe body(UnsafeRawBufferPointer(start: base.advanced(by: offset), count: length))
     }
 }

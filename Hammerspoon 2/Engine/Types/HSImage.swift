@@ -359,11 +359,11 @@ import Observation
     }
 
     @objc static func fromUint8Array(_ bytes: JSValue) -> HSImage? {
-        guard let raw = bytes.typedArrayBytes else {
+        guard let data = bytes.typedArrayData else {
             AKError("HSImage: fromUint8Array() expected a Uint8Array, typed array, or ArrayBuffer")
             return nil
         }
-        guard !raw.isEmpty, let image = NSImage(data: Data(raw)) else {
+        guard !data.isEmpty, let image = NSImage(data: data) else {
             AKError("HSImage: fromUint8Array() failed to decode image data")
             return nil
         }

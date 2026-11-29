@@ -629,12 +629,12 @@ nonisolated enum HSPasteboardEvent: String, HSEventName {
     }
 
     @objc(writeBytes::) func writeBytes(_ bytes: JSValue, _ uti: String) -> Bool {
-        guard let raw = bytes.typedArrayBytes else {
+        guard let data = bytes.typedArrayData else {
             AKError("hs.pasteboard.writeBytes(): Expected a Uint8Array, typed array, or ArrayBuffer")
             return false
         }
         NSPasteboard.general.clearContents()
-        return NSPasteboard.general.setData(Data(raw), forType: NSPasteboard.PasteboardType(uti))
+        return NSPasteboard.general.setData(data, forType: NSPasteboard.PasteboardType(uti))
     }
 
     @objc func writeObjects(_ representations: JSValue) -> Bool {
@@ -693,8 +693,8 @@ nonisolated enum HSPasteboardEvent: String, HSEventName {
         if keys.count == 1, keys[0] == NSPasteboard.PasteboardType.fileURL.rawValue,
            let entry = value.forProperty(keys[0]) {
             let urlString: String?
-            if let bytes = entry.typedArrayBytes {
-                urlString = String(decoding: bytes, as: UTF8.self)
+            if let data = entry.typedArrayData {
+                urlString = String(decoding: data, as: UTF8.self)
             } else if entry.isString {
                 urlString = entry.toString()
             } else {
@@ -719,8 +719,8 @@ nonisolated enum HSPasteboardEvent: String, HSEventName {
         for uti in value.ownEnumerableKeys {
             guard let entry = value.forProperty(uti) else { continue }
             let pasteboardType = NSPasteboard.PasteboardType(uti)
-            if let bytes = entry.typedArrayBytes {
-                item.setData(Data(bytes), forType: pasteboardType)
+            if let data = entry.typedArrayData {
+                item.setData(data, forType: pasteboardType)
                 wroteAtLeastOne = true
             } else if entry.isString, let str = entry.toString() {
                 item.setString(str, forType: pasteboardType)
