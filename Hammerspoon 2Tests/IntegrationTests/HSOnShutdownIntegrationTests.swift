@@ -114,6 +114,50 @@ struct HSOnShutdownTests {
         #expect(calls == 1)
     }
 
+    @Test("reload() waits for the JavaScript that called it to finish")
+    func testReloadIsDeferred() async {
+        let harness = JSTestHarness()
+        let root = harness.loadModuleRoot()
+        var reloads = 0
+        var reloadsSeenByCaller = -1
+        root.performReload = { reloads += 1 }
+        harness.registerCallback("check") { reloadsSeenByCaller = reloads }
+
+        harness.eval("hs.reload(); __test_callback('check')")
+        #expect(!harness.hasException)
+        #expect(reloadsSeenByCaller == 0)
+        #expect(await harness.waitForAsync { reloads == 1 })
+    }
+
+    @Test("Several reload() calls before the reload happens reload once")
+    func testRepeatedReloadsAreCoalesced() async throws {
+        let harness = JSTestHarness()
+        let root = harness.loadModuleRoot()
+        var reloads = 0
+        root.performReload = { reloads += 1 }
+
+        harness.eval("hs.reload(); hs.reload()")
+        #expect(await harness.waitForAsync { reloads > 0 })
+        try await Task.sleep(for: .milliseconds(50))
+        #expect(reloads == 1)
+
+        harness.eval("hs.reload()")
+        #expect(await harness.waitForAsync { reloads == 2 })
+    }
+
+    @Test("Shutting the root down drops a reload that hasn't happened yet")
+    func testShutdownDropsPendingReload() async throws {
+        let harness = JSTestHarness()
+        let root = harness.loadModuleRoot()
+        var reloads = 0
+        root.performReload = { reloads += 1 }
+
+        harness.eval("hs.reload()")
+        root.shutdown()
+        try await Task.sleep(for: .milliseconds(50))
+        #expect(reloads == 0)
+    }
+
     @Test("Shutdown removes the callback")
     func testShutdownRemovesCallback() {
         let harness = JSTestHarness()

@@ -14,9 +14,15 @@ import JavaScriptCoreExtras
 @objc protocol ModuleRootAPI: JSExport {
     // Core
     /// Destroy the current JavaScript runtime and start a new one, loading all configuration from disk again
+    ///
+    /// The reload doesn't happen straight away: `hs.reload()` returns at once, and the reload
+    /// starts when the JavaScript that called it has finished. Code after it still runs, with
+    /// everything in `hs` working, before `hs.onShutdown` is called. Use `return` if the rest of a
+    /// function shouldn't run. Calling it again before the reload starts has no effect.
     /// - Example:
     /// ```js
     /// hs.reload()
+    /// console.log("This is logged before the reload")
     /// ```
     @objc func reload()
 
@@ -277,9 +283,14 @@ import JavaScriptCoreExtras
     // are only ever run once
     private(set) var isShuttingDown = false
 
+    private var isReloadPending = false
+
     /// The updater `hs.checkForUpdates()` uses. Fetched only when it's called, so creating a
     /// ModuleRoot (e.g. in tests) doesn't start Sparkle's updater.
     var updateChecker: () -> UpdateChecking = { AppUpdater.updater }
+
+    /// What `hs.reload()` does once it's due. Replaceable so tests don't reload the app's engine.
+    var performReload: () throws -> Void = { try ManagerManager.shared.reload() }
 
     // The context the modules were first used from, recorded with their wrappers, so shutdown()
     // can drop any pins its modules left behind.
@@ -354,6 +365,7 @@ import JavaScriptCoreExtras
         _onOpenFile = nil
         _onShutdown?.detach(from: self)
         _onShutdown = nil
+        isReloadPending = false
 
         // The timeout is process-wide, so a reloaded config that no longer sets it gets the default
         MainActor.assumeIsolated { AXMessagingTimeout.reset() }
@@ -385,7 +397,7 @@ import JavaScriptCoreExtras
     }
 
     /// Runs `body`, logging any JS exception it raises as coming from `label`, and not leaving
-    /// it set on `context`, even if JS code is running further up the stack (e.g. `hs.reload()`)
+    /// it set on `context`
     static func callLoggingException(_ label: String, in context: JSContext, _ body: () -> Void) {
         let previousHandler = context.exceptionHandler
         var caught: JSValue?
@@ -401,15 +413,24 @@ import JavaScriptCoreExtras
     // MARK: - ModuleRootAPI conformance
 
     // Core
+    // The reload is deferred rather than done here, because the caller is usually JavaScript, and
+    // the context would be torn down while it's still executing
     @objc func reload() {
         guard !isShuttingDown else {
             AKWarning("hs.reload() was called while the config is being torn down, ignoring it")
             return
         }
-        do {
-            try ManagerManager.shared.reload()
-        } catch {
-            AKError("Unable to reload config: \(error.localizedDescription)")
+        guard !isReloadPending else { return }
+        isReloadPending = true
+        Task { @MainActor [weak self] in
+            // shutdown() clears the flag: something else has torn this context down already
+            guard let self, self.isReloadPending else { return }
+            self.isReloadPending = false
+            do {
+                try self.performReload()
+            } catch {
+                AKError("Unable to reload config: \(error.localizedDescription)")
+            }
         }
     }
 
