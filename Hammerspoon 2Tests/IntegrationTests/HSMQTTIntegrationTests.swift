@@ -752,6 +752,62 @@ struct HSMQTTTests {
         }
     }
 
+    // MARK: - TLS errors
+
+    /// The messages TLS failures are reported with. The errors are the ones Network.framework
+    /// gave in a manual test against mosquitto requiring client certificates; there's no TLS
+    /// broker in the test suite to produce them.
+    @Suite("hs.mqtt TLS error messages")
+    struct HSMQTTTLSErrorTests {
+        @Test("A broker certificate that isn't trusted is described as that, not as a bad format")
+        func testUntrustedBroker() {
+            let message = HSMQTTClient.describe(NWError.tls(errSSLBadCert), hasClientCertificate: false)
+            #expect(message.hasPrefix("the broker's certificate isn't trusted"))
+            #expect(message.contains("caCertificate"))
+            #expect(!message.contains("format"))
+
+            let expired = HSMQTTClient.describe(NWError.tls(errSSLCertExpired), hasClientCertificate: false)
+            #expect(expired.hasPrefix("the broker's certificate isn't trusted ("))
+        }
+
+        @Test("A broker rejecting the client certificate says why",
+              arguments: [errSSLPeerUnknownCA, errSSLPeerCertUnknown, errSSLPeerCertExpired, errSSLPeerAccessDenied])
+        func testRejectedClientCertificate(status: OSStatus) {
+            let message = HSMQTTClient.describe(NWError.tls(status), hasClientCertificate: true)
+            let reason = SecCopyErrorMessageString(status, nil) as String? ?? ""
+            #expect(message == "the broker rejected the client certificate (\(reason))")
+        }
+
+        @Test("A broker requiring a client certificate, when none is given, says so")
+        func testMissingClientCertificate() {
+            let message = HSMQTTClient.describe(NWError.tls(errSSLPeerCertUnknown), hasClientCertificate: false)
+            #expect(message == "the broker requires a client certificate, which is given as clientCertificate")
+        }
+
+        @Test("Other TLS failures include the system's reason")
+        func testOtherTLSFailure() {
+            let message = HSMQTTClient.describe(NWError.tls(errSSLPeerProtocolVersion), hasClientCertificate: nil)
+            #expect(message.hasPrefix("the TLS connection to the broker failed ("))
+        }
+
+        @Test("A connection reset during a TLS connect() suggests the client certificate was rejected",
+              arguments: [POSIXErrorCode.EPIPE, .ECONNRESET])
+        func testResetDuringHandshake(code: POSIXErrorCode) {
+            let withCertificate = HSMQTTClient.connectFailure(NWError.posix(code), hasClientCertificate: true)
+            #expect(HSMQTTClient.describe(withCertificate)
+                    == "the broker closed the connection during the TLS handshake, which usually means it rejected the client certificate")
+
+            let without = HSMQTTClient.connectFailure(NWError.posix(code), hasClientCertificate: false)
+            #expect(HSMQTTClient.describe(without) == "the broker closed the connection during the TLS handshake")
+        }
+
+        @Test("A connection reset without TLS is left alone")
+        func testResetWithoutTLS() {
+            let error = HSMQTTClient.connectFailure(NWError.posix(.EPIPE), hasClientCertificate: nil)
+            #expect(error as? NWError == NWError.posix(.EPIPE))
+        }
+    }
+
     // MARK: - Suite 4: object lifetime
 
     @Suite("hs.mqtt object lifetime", .serialized)
