@@ -343,8 +343,9 @@ import AppKit
     /// files) or arbitrary multi-UTI binary payloads without losing fidelity.
     ///
     /// An item whose only key is `"public.file-url"` is written as a file URL, the same way
-    /// `writeURLs()` writes it, so apps that paste it receive the file and permission to open it.
-    /// Items with other representations as well are written as raw data.
+    /// `writeURLs()` writes it. Items with other representations as well are written as raw data.
+    /// Either way, sandboxed apps that paste a `"public.file-url"` can open the file, so a Finder
+    /// copy saved with `readItems()` can be restored with `writeItems()` and pasted as files.
     ///
     /// If any item isn't an object with at least one string or binary value, nothing is written.
     /// Within an item, values that aren't strings or binary data are skipped, with a warning in the Console.
@@ -709,8 +710,9 @@ nonisolated enum HSPasteboardEvent: String, HSEventName {
     /// Build an `NSPasteboardWriting` object from a plain JS object mapping UTI strings to
     /// string or binary (`Uint8Array`, typed array, or `ArrayBuffer`) payloads.
     ///
-    /// Single-entry `public.file-url` items are returned as `NSURL` so AppKit attaches proper
-    /// pasteboard sandbox extensions for file pasting.
+    /// Single-entry `public.file-url` items are returned as `NSURL`, matching `writeURLs()`.
+    /// Raw `public.file-url` data in a multi-type item also pastes into sandboxed apps (checked
+    /// on macOS 27 by restoring a Finder copy and pasting into a freshly launched TextEdit).
     /// - Parameter caller: Where the item came from, to begin any warning with
     private static func makePasteboardWriting(from value: JSValue, caller: String) -> (any NSPasteboardWriting)? {
         guard isItemObject(value) else { return nil }
