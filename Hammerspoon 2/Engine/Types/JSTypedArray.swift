@@ -53,6 +53,14 @@ extension JSContext {
 }
 
 extension JSValue {
+    /// Whether this value is a typed array (e.g. `Uint8Array`) or an `ArrayBuffer`, checked
+    /// without copying its bytes.
+    var isTypedArrayOrArrayBuffer: Bool {
+        var exception: JSValueRef?
+        let type = unsafe JSValueGetTypedArrayType(context.jsGlobalContextRef, jsValueRef, &exception)
+        return unsafe exception == nil && type != kJSTypedArrayTypeNone
+    }
+
     /// If this value is a typed array (e.g. `Uint8Array`) or an `ArrayBuffer`, return a copy of
     /// the bytes it covers. Returns `nil` for any other value (including `DataView`).
     var typedArrayBytes: [UInt8]? {

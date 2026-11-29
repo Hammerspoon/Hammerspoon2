@@ -199,7 +199,7 @@ extension WindowFilterRules {
         guard value.isObject, !value.isArray else {
             throw WindowFilterRuleError(message: "rules must be an object")
         }
-        let keys = ownKeys(of: value)
+        let keys = value.ownEnumerableKeys
         if let unknown = keys.first(where: { !ruleSetKeys.contains($0) }) {
             throw WindowFilterRuleError(message: "unknown key '\(unknown)' (expected override, default, apps or sortOrder)")
         }
@@ -215,7 +215,7 @@ extension WindowFilterRules {
             guard apps.isObject, !apps.isArray else {
                 throw WindowFilterRuleError(message: "apps must be an object, mapping application names or bundle IDs to rules")
             }
-            for app in ownKeys(of: apps) {
+            for app in apps.ownEnumerableKeys {
                 if let rule = try parseAppRule(apps.forProperty(app), name: "apps['\(app)']") {
                     rules.apps[app] = rule
                 }
@@ -253,7 +253,7 @@ extension WindowFilterRules {
             throw WindowFilterRuleError(message: "\(name) must be true, false, or an object of conditions")
         }
 
-        let keys = ownKeys(of: value)
+        let keys = value.ownEnumerableKeys
         if let unknown = keys.first(where: { !ruleKeys.contains($0) }) {
             throw WindowFilterRuleError(message: "\(name) has an unknown condition '\(unknown)'")
         }
@@ -367,20 +367,6 @@ extension WindowFilterRules {
                 return .nameOrUUID(string)
             }
             throw WindowFilterRuleError(message: "\(name) must be an HSScreen, a screen's name or UUID, or an array of them")
-        }
-    }
-
-    /// The names of an object's own enumerable properties. Read with the C API rather than by
-    /// calling `Object.keys`, which a user script could have replaced.
-    private static func ownKeys(of value: JSValue) -> [String] {
-        guard let ctx = unsafe value.context?.jsGlobalContextRef,
-              let object = unsafe JSValueToObject(ctx, value.jsValueRef, nil) else { return [] }
-        let names = unsafe JSObjectCopyPropertyNames(ctx, object)
-        defer { unsafe JSPropertyNameArrayRelease(names) }
-        let count = unsafe JSPropertyNameArrayGetCount(names)
-        return (0..<count).compactMap { index in
-            guard let name = unsafe JSPropertyNameArrayGetNameAtIndex(names, index) else { return nil }
-            return unsafe JSStringCopyCFString(kCFAllocatorDefault, name) as String
         }
     }
 }

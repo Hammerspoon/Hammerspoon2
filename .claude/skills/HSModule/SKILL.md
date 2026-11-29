@@ -367,6 +367,8 @@ The HSFooModuleAPI protocol should observe the following rules:
 @objc var callbackPressed: JSValue? { get set }      // property holding a JS function
 ```
 
+Binary data is the other exception: JSExport has no bridging for typed arrays, so a `Uint8Array`/`ArrayBuffer` parameter is a `JSValue` read with `typedArrayBytes`, and a `Uint8Array` return is a `JSValue?` built with `JSContext.makeUint8Array` (both in `Engine/Types/JSTypedArray.swift`), with a `{Uint8Array | ArrayBuffer}` / `{Uint8Array | null}` hint in the docstring. The same goes for an object or array whose values can be binary (e.g. `hs.pasteboard.writeItems()`): `[String: Any]` would mangle the typed arrays, so take a `JSValue` and read its keys with `ownEnumerableKeys` (`Engine/JSValueOwnKeys.swift`), not by calling `Object.keys`.
+
 If a parameter needs to accept two different concrete types (e.g. a string OR an array), do not reach for `JSValue` — instead split into two separate methods with descriptive names:
 
 ```swift

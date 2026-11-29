@@ -354,6 +354,11 @@ struct HSPasteboardTests {
                     #expect(harness.evalInt("_resolved.length") == 2)
                     #expect((harness.evalString("_resolved[0]") ?? "").hasSuffix("/first%20file.txt"))
                     #expect((harness.evalString("_resolved[1]") ?? "").hasSuffix("/second%20file.txt"))
+
+                    // readURL() resolves them the same way, returning the first
+                    let first = harness.evalString("hs.pasteboard.readURL()") ?? ""
+                    #expect(!first.contains("/.file/id="))
+                    #expect(first.hasSuffix("/first%20file.txt"))
                 }
                 #expect(!harness.hasException)
             }
@@ -700,6 +705,38 @@ struct HSPasteboardTests {
                 #expect(harness.evalBool("hs.pasteboard.writeItems({})") == false)
                 #expect(harness.evalBool("hs.pasteboard.writeItems([])") == false)
                 #expect(harness.evalBool("hs.pasteboard.writeItems([{ 'public.utf8-plain-text': 123 }])") == false)
+                #expect(harness.evalBool("hs.pasteboard.writeItems([new Uint8Array([1, 2])])") == false)
+                #expect(!harness.hasException)
+            }
+        }
+
+        @Test("writeItems writes nothing when any item is invalid")
+        func testWriteItemsAllOrNothing() {
+            withSavedPasteboard {
+                let harness = makeHarness()
+                harness.eval("hs.pasteboard.writeString('untouched')")
+                #expect(harness.evalBool("""
+                    hs.pasteboard.writeItems([
+                        { "public.utf8-plain-text": "first" },
+                        "not an item",
+                        { "public.utf8-plain-text": "third" }
+                    ])
+                """) == false)
+                #expect(NSPasteboard.general.pasteboardItems?.count == 1)
+                harness.expectEqual("hs.pasteboard.readString()", "untouched")
+                #expect(!harness.hasException)
+            }
+        }
+
+        @Test("readItems reads nothing when options.types is not an array of strings")
+        func testReadItemsMalformedTypes() {
+            withSavedPasteboard {
+                let harness = makeHarness()
+                harness.eval("hs.pasteboard.writeString('some text')")
+                harness.expectTrue("Array.isArray(hs.pasteboard.readItems({ types: 'public.utf8-plain-text' }))")
+                #expect(harness.evalInt("hs.pasteboard.readItems({ types: 'public.utf8-plain-text' }).length") == 0)
+                #expect(harness.evalInt("hs.pasteboard.readItems({ types: ['public.utf8-plain-text', 42] }).length") == 0)
+                #expect(harness.evalInt("hs.pasteboard.readItems({ types: ['public.utf8-plain-text'] }).length") == 1)
                 #expect(!harness.hasException)
             }
         }
