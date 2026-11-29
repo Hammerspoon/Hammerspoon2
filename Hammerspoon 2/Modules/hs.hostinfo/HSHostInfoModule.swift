@@ -51,8 +51,8 @@ import JavaScriptCore
     /// macOS only reports how much CPU time has been spent since the Mac started, so this takes
     /// one reading now and another after `seconds`, and reports how the time in between was
     /// spent. Nothing blocks while it waits. Shorter intervals react faster but are noisier.
-    /// - Parameter seconds?: How long to measure for, in seconds. Defaults to 1.
-    /// - Returns: {Promise<HSCPUUsage>} A Promise that resolves with the CPU usage over the interval, or rejects with an `EINVALIDARG` error if `seconds` isn't a positive number
+    /// - Parameter seconds?: How long to measure for, in seconds, up to an hour (3600). Defaults to 1.
+    /// - Returns: {Promise<HSCPUUsage>} A Promise that resolves with the CPU usage over the interval, or rejects with an `EINVALIDARG` error if `seconds` isn't a positive number no larger than 3600
     /// - Example:
     /// ```js
     /// const cpu = await hs.hostinfo.cpuUsage(0.5)
@@ -62,8 +62,8 @@ import JavaScriptCore
 
     /// Measures how busy each CPU core is over an interval. See `cpuUsage()` for how the
     /// measurement works.
-    /// - Parameter seconds?: How long to measure for, in seconds. Defaults to 1.
-    /// - Returns: {Promise<HSCPUUsage[]>} A Promise that resolves with one entry per core, in the order macOS numbers them, or rejects with an `EINVALIDARG` error if `seconds` isn't a positive number
+    /// - Parameter seconds?: How long to measure for, in seconds, up to an hour (3600). Defaults to 1.
+    /// - Returns: {Promise<HSCPUUsage[]>} A Promise that resolves with one entry per core, in the order macOS numbers them, or rejects with an `EINVALIDARG` error if `seconds` isn't a positive number no larger than 3600
     /// - Example:
     /// ```js
     /// const cores = await hs.hostinfo.cpuCoreUsage()
@@ -200,6 +200,9 @@ nonisolated enum HSMemoryPressureLevel: String {
     private var watcherCallback: JSCallback?
     private var pressureSource: (any DispatchSourceMemoryPressure)?
 
+    /// The longest CPU measurement interval allowed, in seconds
+    private static let maximumInterval: Double = 3600
+
     /// CPU measurements waiting for their second reading, cancelled by `shutdown()`
     private var measurements: [UUID: Task<Void, Never>] = [:]
 
@@ -267,9 +270,10 @@ nonisolated enum HSMemoryPressureLevel: String {
         let arguments = JSContext.currentArguments() as? [JSValue] ?? []
         let interval: Double
         if let argument = arguments.first, !argument.isUndefined {
-            guard argument.isNumber, argument.toDouble().isFinite, argument.toDouble() > 0 else {
+            // Capped, because Duration traps on a number of seconds too large to represent
+            guard argument.isNumber, argument.toDouble() > 0, argument.toDouble() <= Self.maximumInterval else {
                 return rejectedPromise(in: context, code: "EINVALIDARG",
-                                       message: "hs.hostinfo.\(caller)(): the interval must be a positive number of seconds")
+                                       message: "hs.hostinfo.\(caller)(): the interval must be a positive number of seconds, no more than \(Int(Self.maximumInterval))")
             }
             interval = argument.toDouble()
         } else {

@@ -47,13 +47,17 @@ nonisolated struct CPUTicks: Equatable, Sendable {
 @_documentation(visibility: private)
 @MainActor
 enum HostStatistics {
+    /// The host port. Each `mach_host_self()` call adds a reference to the send right that is
+    /// never released, so it's fetched once and kept for the life of the app.
+    private static let host = mach_host_self()
+
     /// The whole machine's CPU ticks, summed over every core.
     static func cpuTicks() -> CPUTicks? {
         var info = host_cpu_load_info()
         var count = mach_msg_type_number_t(MemoryLayout<host_cpu_load_info>.stride / MemoryLayout<integer_t>.stride)
         let result = unsafe withUnsafeMutablePointer(to: &info) { pointer in
             unsafe pointer.withMemoryRebound(to: integer_t.self, capacity: Int(count)) { reboundPointer in
-                unsafe host_statistics(mach_host_self(), HOST_CPU_LOAD_INFO, reboundPointer, &count)
+                unsafe host_statistics(host, HOST_CPU_LOAD_INFO, reboundPointer, &count)
             }
         }
         guard result == KERN_SUCCESS else {
@@ -68,7 +72,7 @@ enum HostStatistics {
         var coreCount: natural_t = 0
         var info: processor_info_array_t?
         var infoCount: mach_msg_type_number_t = 0
-        let result = unsafe host_processor_info(mach_host_self(), PROCESSOR_CPU_LOAD_INFO, &coreCount, &info, &infoCount)
+        let result = unsafe host_processor_info(host, PROCESSOR_CPU_LOAD_INFO, &coreCount, &info, &infoCount)
         guard result == KERN_SUCCESS, let info = unsafe info else {
             AKError("hs.hostinfo: host_processor_info(PROCESSOR_CPU_LOAD_INFO) failed: \(result)")
             return nil
@@ -96,7 +100,7 @@ enum HostStatistics {
         var count = mach_msg_type_number_t(MemoryLayout<vm_statistics64>.stride / MemoryLayout<integer_t>.stride)
         let result = unsafe withUnsafeMutablePointer(to: &stats) { pointer in
             unsafe pointer.withMemoryRebound(to: integer_t.self, capacity: Int(count)) { reboundPointer in
-                unsafe host_statistics64(mach_host_self(), HOST_VM_INFO64, reboundPointer, &count)
+                unsafe host_statistics64(host, HOST_VM_INFO64, reboundPointer, &count)
             }
         }
         guard result == KERN_SUCCESS else {
