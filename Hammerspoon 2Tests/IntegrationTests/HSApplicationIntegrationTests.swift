@@ -936,4 +936,65 @@ extension HSApplicationTests {
             #expect(!harness.hasException)
         }
     }
+
+    @Suite("hs.application embedded helpers")
+    struct HSApplicationEmbeddedHelperTests {
+        static let mainBundle = URL(filePath: "/Applications/Hammerspoon 2.app", directoryHint: .isDirectory)
+
+        @Test("Bundles inside Hammerspoon 2's bundle are embedded helpers", arguments: [
+            "/Applications/Hammerspoon 2.app/Contents/XPCServices/HammerspoonOSAScriptHelper.xpc",
+            "/Applications/Hammerspoon 2.app/Contents/XPCServices/HammerspoonOSAScriptHelper.xpc/",
+        ])
+        func testHelperInsideBundle(path: String) {
+            #expect(HSApplicationModule.isEmbeddedHelper(bundleURL: URL(filePath: path), mainBundleURL: Self.mainBundle))
+        }
+
+        @Test("Hammerspoon 2 itself and other applications are not embedded helpers", arguments: [
+            "/Applications/Hammerspoon 2.app",
+            "/Applications/Hammerspoon 2.app/",
+            "/Applications/Hammerspoon 2.app.backup/Contents/XPCServices/Other.xpc",
+            "/Applications/Safari.app",
+            "/System/Library/CoreServices/Finder.app",
+        ])
+        func testNotHelper(path: String) {
+            #expect(!HSApplicationModule.isEmbeddedHelper(bundleURL: URL(filePath: path), mainBundleURL: Self.mainBundle))
+        }
+
+        @Test("A process with no bundle is not an embedded helper")
+        func testNoBundle() {
+            #expect(!HSApplicationModule.isEmbeddedHelper(bundleURL: nil, mainBundleURL: Self.mainBundle))
+        }
+
+        // LaunchServices only lists the helper as an application once a script has sent an Apple
+        // Event to another application, which needs AppleEvents access. hs2vm's golden image
+        // grants that for System Events; elsewhere it would prompt or be denied.
+        @Test("runningApplications() and matchingName() leave out the hs.osascript helper",
+              .enabled(if: ProcessInfo.processInfo.environment["HS2_VM"] != nil,
+                       "Needs AppleEvents access to System Events, which hs2vm grants"))
+        func testOSAScriptHelperExcluded() async throws {
+            let harness = JSTestHarness()
+            harness.loadModule(HSApplicationModule.self, as: "application")
+            harness.loadModule(HSOSAScriptModule.self, as: "osascript")
+
+            // Sending an Apple Event from the helper gets LaunchServices to list it as an application
+            #expect(harness.evalBool("""
+                hs.osascript.applescriptSync('tell application "System Events" to get name of first process').success
+                """) == true)
+            let helperBundleID = "net.tenshu.Hammerspoon-2.HammerspoonOSAScriptHelper"
+            let listed = await harness.waitForAsync(timeout: 5.0) {
+                NSWorkspace.shared.runningApplications.contains { $0.bundleIdentifier == helperBundleID }
+            }
+            try #require(listed, "The hs.osascript helper never appeared in NSWorkspace's running applications")
+            let helperName = try #require(
+                NSWorkspace.shared.runningApplications.first { $0.bundleIdentifier == helperBundleID }?.localizedName)
+
+            harness.eval("var helperBundleID = '\(helperBundleID)'; var helperName = '\(helperName)';")
+            harness.expectTrue("hs.application.runningApplications().length > 0")
+            harness.expectTrue("!hs.application.runningApplications().some(a => a.bundleID === helperBundleID)")
+            harness.expectTrue("hs.application.matchingName(helperName) === null")
+            // Asking for it by bundle ID still finds it
+            harness.expectTrue("hs.application.matchingBundleID(helperBundleID) !== null")
+            #expect(!harness.hasException)
+        }
+    }
 }
