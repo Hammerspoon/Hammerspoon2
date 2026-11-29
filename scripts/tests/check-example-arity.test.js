@@ -1,0 +1,73 @@
+/**
+ * Tests for scripts/check-example-arity.js.
+ *
+ * Run with: npm run test:scripts
+ */
+
+const test = require('node:test');
+const assert = require('node:assert/strict');
+
+const { countCallArgs, exampleCallArgCounts, checkModule } = require('../check-example-arity');
+
+test('countCallArgs ignores commas inside strings, arrays, objects and nested calls', () => {
+    const code = 'f("a, b", [1, 2], {x: 1, y: 2}, g(3, 4), (a, b) => a + b)';
+    assert.equal(countCallArgs(code, code.indexOf('(')), 5);
+    assert.equal(countCallArgs('f()', 1), 0);
+    assert.equal(countCallArgs('f(  )', 1), 0);
+    assert.equal(countCallArgs('f(\'it\\\'s, here\')', 1), 1);
+    assert.equal(countCallArgs('f(1, 2', 1), null);
+});
+
+test('exampleCallArgCounts finds module calls by their full name', () => {
+    const code = 'const v = hs.fs.volumes()\nhs.fs.volumes(true)\nnoths.fs.volumes(1, 2)';
+    assert.deepEqual(exampleCallArgCounts(code, 'volumes', 'hs.fs'), [0, 1]);
+});
+
+test('exampleCallArgCounts does not take a module call for a method of the same name', () => {
+    const code = 'const wv = hs.ui.webview()\nhs.ui.window({}).webview(wv).show()';
+    assert.deepEqual(exampleCallArgCounts(code, 'webview'), [1]);
+});
+
+test('checkModule reports a call that leaves out a required parameter', () => {
+    const moduleData = {
+        name: 'hs.foo',
+        methods: [
+            {
+                name: 'bar',
+                params: [{ name: 'a' }, { name: 'b' }],
+                examples: [{ lang: 'js', code: 'hs.foo.bar(1)' }],
+            },
+            {
+                name: 'baz',
+                params: [{ name: 'a' }, { name: 'b', optional: true }, { name: 'rest', rest: true }],
+                examples: [{ lang: 'js', code: 'hs.foo.baz(1)' }],
+            },
+        ],
+        types: [
+            {
+                name: 'HSFooThing',
+                methods: [{ name: 'qux', params: [{ name: 'x' }], examples: [{ lang: 'js', code: 'thing.qux()' }] }],
+            },
+        ],
+    };
+    const problems = checkModule(moduleData);
+    assert.equal(problems.length, 2);
+    assert.match(problems[0], /^hs\.foo\.bar\(\) is called with 1 argument\(s\).*requires 2: if b can/);
+    assert.match(problems[1], /^HSFooThing\.qux\(\) is called with 0 argument\(s\).*if x can/);
+});
+
+test('checkModule reads JavaScript methods\' examples from their JSDoc', () => {
+    const moduleData = {
+        name: 'hs.foo',
+        methods: [{
+            name: 'run',
+            source: 'javascript',
+            params: [{ name: 'path' }, { name: 'options' }],
+            rawDocumentation: '* Run it\n     * @param {string} path - Path\n     * @param {Object} options - Options\n'
+                + '     * @example\n     * hs.foo.run("/bin/ls")\n     * @returns {Promise<void>} Done',
+        }],
+    };
+    const problems = checkModule(moduleData);
+    assert.equal(problems.length, 1);
+    assert.match(problems[0], /^hs\.foo\.run\(\) is called with 1 argument\(s\).*if options can/);
+});

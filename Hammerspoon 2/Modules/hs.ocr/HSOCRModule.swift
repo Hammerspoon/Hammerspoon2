@@ -50,7 +50,7 @@ import Vision
     /// not blocked during the operation.
     ///
     /// - Parameter path: Absolute path to the image file.
-    /// - Parameter options: How to recognize the text, or `null` for the defaults
+    /// - Parameter options?: How to recognize the text, or `null` for the defaults
     ///   - recognitionLevel?: {"accurate" | "fast"} `"accurate"` (the default) uses a larger neural network for better results; `"fast"` trades accuracy for speed
     ///   - minimumConfidence?: {number} From 0 to 1, defaulting to `0`. Observations whose `confidence` is below this are excluded from `result.observations` (and therefore from `result.text`)
     ///   - languages?: {string[]} BCP-47 language codes, e.g. `["en-US", "fr-FR"]`, to hint Vision toward specific languages. Use `supportedLanguages()` to enumerate the available codes for the current device

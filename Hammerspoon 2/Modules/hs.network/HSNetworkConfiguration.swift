@@ -42,7 +42,7 @@ private nonisolated func scConfigWatcherCallback(
     /// when `pattern` is `false` (the default), or as a regular expression when `pattern` is `true`.
     /// Calling `setKeys` again replaces the previous set of watched keys.
     /// - Parameter keys: An array of exact key strings (when `pattern` is `false`) or regular expressions (when `pattern` is `true`).
-    /// - Parameter pattern: Pass `true` to treat each element of `keys` as a regular expression; omit or pass `false` for literal key matching.
+    /// - Parameter pattern?: Pass `true` to treat each element of `keys` as a regular expression; omit or pass `false` for literal key matching.
     /// - Returns: This watcher for chaining.
     /// - Example:
     /// ```js

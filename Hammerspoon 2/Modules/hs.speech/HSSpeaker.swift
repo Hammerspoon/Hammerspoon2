@@ -92,7 +92,7 @@ import JavaScriptCore
     @objc @discardableResult func stop() -> HSSpeaker
 
     /// Pauses speech, which can be continued with `resume()`. Queued speech stays queued.
-    /// - Parameter atWordBoundary: If `true`, finishes the current word before pausing. Defaults to `false`, which pauses immediately.
+    /// - Parameter atWordBoundary?: If `true`, finishes the current word before pausing. Defaults to `false`, which pauses immediately.
     /// - Returns: This speaker, for chaining.
     /// - Example:
     /// ```js

@@ -10,12 +10,12 @@
      * Create and run a task asynchronously
      * @param {string} launchPath - Full path to the executable
      * @param {string[]} args - Array of arguments
-     * @param {Object|Function} options - Options object or legacy callback
-     * @param {Object} options.environment - Environment variables (optional)
-     * @param {string} options.workingDirectory - Working directory (optional)
-     * @param {Function} options.onOutput - Callback for streaming output: (stream, data) => {} (optional)
-     * @param {string} options.input - Text to write to the task's standard input (optional). Standard input is closed after it is written, or straight away if there is no input, so a command that reads standard input finishes instead of waiting for more
-     * @param {Function} legacyStreamCallback - Legacy streaming callback (optional)
+     * @param {Object|Function} [options] - Options object or legacy callback
+     * @param {Object} [options.environment] - Environment variables
+     * @param {string} [options.workingDirectory] - Working directory
+     * @param {Function} [options.onOutput] - Callback for streaming output: (stream, data) => {}
+     * @param {string} [options.input] - Text to write to the task's standard input. Standard input is closed after it is written, or straight away if there is no input, so a command that reads standard input finishes instead of waiting for more
+     * @param {Function} [legacyStreamCallback] - Legacy streaming callback
      * @example
      * hs.task.runAsync("/bin/echo", ["hi"]).then(r => console.log(r.stdout))
      * hs.task.runAsync("/usr/bin/sort", [], { input: "b\na\n" }).then(r => console.log(r.stdout))
@@ -121,7 +121,7 @@
     /**
      * Run a shell command asynchronously
      * @param {string} command - Shell command to execute
-     * @param {Object} options - Options (same as run)
+     * @param {Object} [options] - Options (same as `hs.task.runAsync()`)
      * @example
      * hs.task.shell("ls -la /tmp").then(r => console.log(r.stdout))
      * @returns {Promise<{exitCode: number, stdout: string, stderr: string}>} The command's result
@@ -165,7 +165,7 @@
      * Create a task builder for fluent API
      * @param {string} launchPath - Full path to the executable
      * @example
-     *  const b = hs.task.builder().launchPath("/bin/echo").arguments(["hi"])
+     *  const b = hs.task.builder("/bin/echo").withArgs("hi")
      *  b.build().start()
      * @returns {TaskBuilder} A new task builder
      */

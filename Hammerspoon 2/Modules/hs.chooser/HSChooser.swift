@@ -435,7 +435,7 @@ import SwiftUI
     /// Omit `row` to confirm the currently highlighted row. Fires `onSelect` (or `onInvalid`
     /// for rows with `valid: false`) and hides the chooser.
     ///
-    /// - Parameter row: {number | null} Zero-based row index, or omit to use the current selection.
+    /// - Parameter row?: {number | null} Zero-based row index, or omit to use the current selection.
     /// - Returns: Self for chaining
     /// - Example:
     /// ```js
@@ -447,7 +447,7 @@ import SwiftUI
     /// Returns the dict for the highlighted row, or for a specific row by index.
     /// Returns `null` if the index is out of range or no choices are set.
     ///
-    /// - Parameter row: {number | null} Zero-based row index, or omit to query the highlighted row.
+    /// - Parameter row?: {number | null} Zero-based row index, or omit to query the highlighted row.
     /// - Returns: {HSChooserChoice | null} The row's choice, or `null`.
     /// - Example:
     /// ```js

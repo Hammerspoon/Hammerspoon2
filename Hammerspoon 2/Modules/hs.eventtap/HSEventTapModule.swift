@@ -123,7 +123,7 @@ import Carbon
     /// - Parameters:
     ///   - types: An array of event type integers from `hs.eventtap.eventTypes`
     ///   - callback: {(event: HSEventTapEvent) => boolean | undefined} Function called for each matching event. The return value is only meaningful for modify taps.
-    ///   - listenOnly: If true, the tap receives events but cannot modify or suppress them. Omit or pass false for a modify tap (the default).
+    ///   - listenOnly?: If true, the tap receives events but cannot modify or suppress them. Omit or pass false for a modify tap (the default).
     /// - Returns: An HSEventTap watcher, or null if the tap could not be created
     /// - Note: event tap watchers will not be automatically destroyed by JavaScript garbage collection. You *MUST* call `removeWatcher()` if you want to dispose of a watcher.
     /// - Example:

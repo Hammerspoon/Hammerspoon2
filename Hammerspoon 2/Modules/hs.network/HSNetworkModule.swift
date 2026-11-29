@@ -263,7 +263,7 @@ private func queryPrimaryInterface() -> String? {
     /// routing, DNS servers, proxy settings, VPN state, and more. Keys follow a hierarchical
     /// path convention (e.g. `"State:/Network/Global/IPv4"`).
     ///
-    /// - Parameter pattern: An optional regular expression that filters which keys are included.
+    /// - Parameter pattern?: An optional regular expression that filters which keys are included.
     ///   Omit or pass `null` to return all keys (equivalent to `".*"`).
     /// - Returns: A dictionary mapping key strings to their current values. Values may be
     ///   dictionaries, arrays, strings, or numbers depending on the key.

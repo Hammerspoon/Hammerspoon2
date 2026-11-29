@@ -82,7 +82,7 @@ import CoreLocation
     /// - Parameters:
     ///   - latitude: degrees north (positive) or south (negative)
     ///   - longitude: degrees east (positive) or west (negative)
-    ///   - date: the date to calculate for; pass null or omit to use today
+    ///   - date?: the date to calculate for; pass null or omit to use today
     /// - Returns: A Date object representing the time of sunrise, or null
     /// - Example:
     /// ```js
@@ -95,7 +95,7 @@ import CoreLocation
     /// - Parameters:
     ///   - latitude: degrees north (positive) or south (negative)
     ///   - longitude: degrees east (positive) or west (negative)
-    ///   - date: the date to calculate for; pass null or omit to use today
+    ///   - date?: the date to calculate for; pass null or omit to use today
     /// - Returns: A Date object representing the time of sunset, or null
     /// - Example:
     /// ```js
