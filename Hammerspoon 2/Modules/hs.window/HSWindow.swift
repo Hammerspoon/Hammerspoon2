@@ -790,6 +790,13 @@ func captureWindowSnapshot(windowID: CGWindowID, keepTransparency: Bool) -> JSPr
                 return
             }
             _ = self.becomeMain()
+            // Google Chrome ignores AXMain here and keeps its previous window key (#510), and
+            // the key-window events bringToFront() posted can lose to the app's own activation
+            // or to an earlier focus()'s events, so post them again. Not to a background app,
+            // which the user has since left.
+            if self.id > 0, self.app.isActive {
+                _ = HSWindowMakeKey(self.app.processIdentifier, CGWindowID(self.id))
+            }
         }
         _ = becomeMain()
 
@@ -802,6 +809,12 @@ func captureWindowSnapshot(windowID: CGWindowID, keepTransparency: Bool) -> JSPr
         // be told which window to bring forward and picks the application's last used one, which
         // can be on another display (#488).
         if id > 0, HSWindowBringToFront(app.processIdentifier, CGWindowID(id)) {
+            // Activating the app through the window doesn't make it key: Google Chrome keeps its
+            // last used window key (#510), and making the window main through AX doesn't change
+            // that. AltTab and yabai post these events too.
+            if !HSWindowMakeKey(app.processIdentifier, CGWindowID(id)) {
+                AKDebug("HSWindow.focus(): couldn't post the key-window events")
+            }
             _ = raise()
             return true
         }
