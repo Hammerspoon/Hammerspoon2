@@ -36,6 +36,9 @@ class ManagerManager {
     let fileSystem: FileSystemProtocol
     let configProblemNotifier: ConfigProblemNotifierProtocol
 
+    // Set when quitting only to relaunch, so the config's shutdown handlers are told it's a reload
+    private(set) var isRelaunching = false
+
     /// Initializer with dependency injection
     /// - Parameters:
     ///   - engine: The JavaScript engine to use (defaults to JSEngine.shared)
@@ -68,6 +71,7 @@ class ManagerManager {
         task.executableURL = URL(fileURLWithPath: "/bin/sh")
         task.arguments = ["-c", "while kill -0 \(pid) 2>/dev/null; do sleep 0.05; done; open '\(escaped)'"]
         try? task.run()
+        isRelaunching = true
         NSApplication.shared.terminate(nil)
     }
 
@@ -123,7 +127,7 @@ class ManagerManager {
     /// Tear down the JS engine and make sure any processes started by hs.task have exited.
     /// This blocks until those processes exit or are sent SIGKILL, for at most a few seconds.
     func prepareForTermination() {
-        engine.shutdown()
+        engine.shutdown(reason: isRelaunching ? .reload : .quit)
         HSTaskReaper.shared.drain()
     }
 

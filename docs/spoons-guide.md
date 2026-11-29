@@ -6,11 +6,12 @@ its section on [object lifecycle](getting-started.html#object-lifecycle-running-
 and [splitting a config across multiple files](getting-started.html#splitting-a-growing-config-into-multiple-files),
 start there — everything below builds on it.
 
-This part of Hammerspoon 2 is newer and smaller in scope than the rest of the app. One piece of
-Hammerspoon 1 lifecycle *is* built in - `init()` is called automatically, same as v1's `:init()`
-- and so is a generic `bindHotkeys()` for Spoons that export their actions as `bindings`, but
-`start()`/`stop()` below are recommended patterns for Spoon authors to follow, not things the
-runtime calls for you (unless you ask `hs.spoons.use()` to).
+This part of Hammerspoon 2 is newer and smaller in scope than the rest of the app. Some of the
+lifecycle *is* built in - `init()` is called automatically, same as v1's `:init()`, `shutdown()`
+is called when your config is reloaded or Hammerspoon 2 quits, and there's a generic
+`bindHotkeys()` for Spoons that export their actions as `bindings` - but `start()`/`stop()`
+below are recommended patterns for Spoon authors to follow, not things the runtime calls for you
+(unless you ask `hs.spoons.use()` to).
 
 ## Finding Spoons
 
@@ -146,6 +147,10 @@ only things that do, and only when you call them. They fetch each Spoon from exa
 installed from, so a Spoon pinned to a tag or commit stays as it is — to move to a newer version, install it
 with the new `ref` and `force: true`.
 
+Updating a Spoon only changes its files on disk. If it's already loaded, it keeps running the
+old version until you reload your config, which shuts the old version down (calling its
+`shutdown()`, if it has one) and loads the new one.
+
 ## Installing a Spoon by hand
 
 A Spoon is distributed as a `.spoon2` bundle — a folder that macOS treats as a single
@@ -276,6 +281,7 @@ where they fit, and your Spoon will work the way people expect a Spoon to:
 |--------|---------------|--------------|
 | `init()` | Setup once the Spoon's object exists | `hs.spoons.load()` calls it, every time |
 | `start()` / `stop()` | Starting and stopping anything that keeps running | Users, and `use()`'s `start` option (`start()` only) |
+| `shutdown(reason)` | Undoing anything that would outlast your config | Hammerspoon 2, when the config is reloaded or it quits |
 | Settings | Properties that change how the Spoon behaves | Users, and `use()`'s `config` option |
 | `bindings` | Actions users can bind hotkeys to | `hs.spoons.load()`, which makes a `bindHotkeys()` and `unbindHotkeys()` for them |
 | `defaultHotkeys` | Suggested hotkeys for those actions | `use()`'s `hotkeys: "default"` option |
@@ -296,6 +302,9 @@ Don't export `name`, `author`, `description` or `version`: `hs.spoons.load()` se
    [Hotkeys](#hotkeys)).
 5. Calls the object's `init()`, if it has one.
 6. Stores the object in `hs.spoons` (as `hs.spoons.Greeter`) and returns it.
+
+Later, when the config is reloaded or Hammerspoon 2 quits, it calls the object's `shutdown()`,
+if it has one.
 
 `hs.spoons.use()` then applies its options to the loaded Spoon: `config`, then `hotkeys`, then
 `fn`, then `start` (see [`use()`'s options](#uses-options)).
@@ -338,6 +347,36 @@ function stop() {
 
 A Spoon with nothing to start, such as one whose only job is to provide actions for hotkeys,
 doesn't need `start()` or `stop()` at all.
+
+**`shutdown(reason)`** is called just before your users' config is torn down, with `"reload"`
+when it's being reloaded, or `"quit"` when Hammerspoon 2 is quitting. You don't need it to stop
+timers, watchers or hotkeys: Hammerspoon 2 stops all of those itself when the config goes away.
+It's for things that would outlast the config: a system setting your Spoon changed and should
+put back, a helper process it launched outside `hs.task`, or state it wants to save to disk.
+
+```js
+let previousVolume = null
+
+function start() {
+    previousVolume = hs.audiodevice.defaultOutputDevice()?.volume ?? null
+    // ...change the volume while the Spoon is running...
+}
+
+function shutdown(reason) {
+    const output = hs.audiodevice.defaultOutputDevice()
+    if (output && previousVolume !== null) {
+        output.volume = previousVolume
+    }
+}
+```
+
+- **It's called on every loaded Spoon that has one**, whether or not it was started, so check
+  there's something to undo before undoing it.
+- **Spoons are shut down newest first**, after the user's own `hs.onShutdown`, and while
+  every module still works.
+- **It must finish before it returns.** The config is torn down straight afterwards, so timers,
+  Promises and callbacks it starts never complete.
+- **An exception thrown in it is logged**, and doesn't stop the other Spoons being shut down.
 
 ### Configuration
 

@@ -141,6 +141,32 @@ import JavaScriptCoreExtras
     /// ```
     @objc var onOpenFile: JSFunction? { get set }
 
+    /// {((reason: "reload" | "quit") => void) | null} Called just before your config is torn down,
+    /// or null to remove it. `reason` is `"reload"` when your config is being reloaded (including
+    /// by relaunching Hammerspoon 2, if Settings → Advanced → "Relaunch on reload" is on), or
+    /// `"quit"` when Hammerspoon 2 is quitting. Use it to undo anything that would outlast your
+    /// config, such as a system setting you changed, or to save state.
+    ///
+    /// It's called before anything is shut down, so every module still works, and before the
+    /// `shutdown()` of any Spoons you've loaded (see the Spoons guide). It must finish its work
+    /// before it returns: your config is torn down straight afterwards, so timers, Promises and
+    /// callbacks it starts never complete. An exception it throws is logged, and doesn't stop
+    /// the teardown. Calling `hs.reload()` from it does nothing.
+    ///
+    /// This replaces Hammerspoon 1's `hs.shutdownCallback`.
+    /// - Example:
+    /// ```js
+    /// // Remember what was going on, for the config to pick up when it next loads
+    /// hs.onShutdown = (reason) => {
+    ///     hs.userdefaults.set("lastShutdown", reason)
+    ///     hs.userdefaults.set("openProjects", openProjects)
+    /// }
+    ///
+    /// // Remove it again
+    /// hs.onShutdown = null
+    /// ```
+    @objc var onShutdown: JSFunction? { get set }
+
     /// {number} How long, in seconds, an Accessibility request waits for an application to
     /// answer before giving up, or 0 for the macOS default (about 6 seconds). This affects
     /// everything that uses Accessibility, e.g. `hs.window`, `hs.application`, `hs.ax` and
@@ -241,6 +267,11 @@ import JavaScriptCoreExtras
 
     private var _onRelaunch: JSCallback?
     private var _onOpenFile: JSCallback?
+    private var _onShutdown: JSCallback?
+
+    // Set by runShutdownHandlers(reason:), so a handler can't start a reload, and the handlers
+    // are only ever run once
+    private(set) var isShuttingDown = false
 
     /// The updater `hs.checkForUpdates()` uses. Fetched only when it's called, so creating a
     /// ModuleRoot (e.g. in tests) doesn't start Sparkle's updater.
@@ -317,6 +348,8 @@ import JavaScriptCoreExtras
         _onRelaunch = nil
         _onOpenFile?.detach(from: self)
         _onOpenFile = nil
+        _onShutdown?.detach(from: self)
+        _onShutdown = nil
 
         // The timeout is process-wide, so a reloaded config that no longer sets it gets the default
         MainActor.assumeIsolated { AXMessagingTimeout.reset() }
@@ -327,10 +360,48 @@ import JavaScriptCoreExtras
         return leftovers
     }
 
+    /// Calls `hs.onShutdown`, then each loaded Spoon's `shutdown()`, newest first, with `reason`.
+    /// Call this before `shutdown()`, while every module still works. An exception from any of
+    /// them is logged, and doesn't stop the rest. Does nothing after the first call.
+    func runShutdownHandlers(reason: ShutdownReason) {
+        guard !isShuttingDown else { return }
+        isShuttingDown = true
+
+        if let callback = _onShutdown?.value, let context = callback.context {
+            Self.callLoggingException("hs.onShutdown", in: context) {
+                callback.call(withArguments: [reason.rawValue])
+            }
+        }
+
+        if let spoons = modules["spoons"] as? HSSpoonsModule, let context {
+            MainActor.assumeIsolated {
+                spoons.callSpoonShutdowns(reason: reason, in: context)
+            }
+        }
+    }
+
+    /// Runs `body`, logging any JS exception it raises as coming from `label`, and not leaving
+    /// it set on `context`, even if JS code is running further up the stack (e.g. `hs.reload()`)
+    static func callLoggingException(_ label: String, in context: JSContext, _ body: () -> Void) {
+        let previousHandler = context.exceptionHandler
+        var caught: JSValue?
+        context.exceptionHandler = { _, exception in caught = exception }
+        body()
+        context.exceptionHandler = previousHandler
+        context.exception = nil
+        if let caught {
+            AKError("\(label) threw an exception: \(JSEngine.describe(caught))")
+        }
+    }
+
     // MARK: - ModuleRootAPI conformance
 
     // Core
     @objc func reload() {
+        guard !isShuttingDown else {
+            AKWarning("hs.reload() was called while the config is being torn down, ignoring it")
+            return
+        }
         do {
             try ManagerManager.shared.reload()
         } catch {
@@ -421,6 +492,17 @@ import JavaScriptCoreExtras
         guard let callback = _onOpenFile?.value else { return false }
         callback.call(withArguments: [path])
         return true
+    }
+
+    // MARK: - Shutdown
+    @objc var onShutdown: JSValue? {
+        get { _onShutdown?.value }
+        set {
+            _onShutdown?.detach(from: self)
+            _onShutdown = nil
+            guard let newValue, !newValue.isNull, !newValue.isUndefined else { return }
+            _onShutdown = JSCallback(value: newValue, owner: self)
+        }
     }
 
     // MARK: - Accessibility timeout

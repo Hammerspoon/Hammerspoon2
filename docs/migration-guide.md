@@ -913,10 +913,11 @@ you're porting v1 Spoons or config that used them:
 - **Bundles are `.spoon2`, not `.spoon`** — a deliberate rename, since the two formats aren't
   interchangeable and both might be installed side by side during a transition. A v1 `.spoon`
   (Lua) won't load in v2; it needs rewriting in JavaScript.
-- **`init()` is still called automatically, but that's as far as the built-in lifecycle goes.**
+- **`init()` is still called automatically, and `shutdown()` is new.**
   v1 called a Spoon's `:init()` automatically and had framework-level hotkey-binding helpers.
-  v2 does the same for `init()` (called on the returned object, after metadata injection) - but
-  `start()`/`stop()`/`bindHotkeys()` are just conventions a Spoon's own code can choose to
+  v2 does the same for `init()` (called on the returned object, after metadata injection), and
+  also calls a Spoon's `shutdown(reason)`, if it has one, when the config is reloaded or
+  Hammerspoon 2 quits - but `start()`/`stop()`/`bindHotkeys()` are just conventions a Spoon's own code can choose to
   implement, not something the runtime provides or invokes (other than `hs.spoons.use()`
   calling them when you ask it to). One behavioral difference: v2's `require()` caches
   `init.js` itself, but re-runs `init()` on every `hs.spoons.load()` call for an already-loaded
@@ -988,7 +989,8 @@ hs.ui](#rebuilding-ui-with-hsui) for details.
 In v1, the bare `hs` table carried a grab-bag of globals — `hs.configdir`, `hs.reload()`,
 version info, `hs.autoLaunch()`, `hs.docstrings`, and more. v2 splits this cleanly: `hs` keeps
 only runtime-control basics (`hs.reload()`, `hs.collectGarbage()`, `hs.openConsole()`,
-`hs.closeConsole()`, `hs.clearConsole()`). App/version/path metadata (`configDir`,
+`hs.closeConsole()`, `hs.clearConsole()`). `hs.shutdownCallback` is now `hs.onShutdown`, which
+is passed `"reload"` or `"quit"`. App/version/path metadata (`configDir`,
 `bundlePath`, `version`, `pid`, `osVersion`, `machineName`, etc.) moved to **`hs.appinfo`** as
 properties. Command-line/REPL access moved to explicit **`hs.ipc`**, which must be started
 manually (`hs.ipc.start()`) — it no longer auto-starts. Autolaunch-at-login moved to the app's
