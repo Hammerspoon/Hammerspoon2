@@ -84,7 +84,7 @@ import JavaScriptCore
     /// Returns a plain object describing this observation, for JSON serialisation
     ///
     /// `JSON.stringify()` calls this automatically, so you rarely need to call it yourself.
-    /// - Returns: An object with the observation's `text`, `confidence` and `bounds`
+    /// - Returns: {{text: string, confidence: number, bounds: HSRect}} An object with the observation's `text`, `confidence` and `bounds`
     /// - Example:
     /// ```js
     /// hs.ocr.recognizeText('/tmp/image.png')

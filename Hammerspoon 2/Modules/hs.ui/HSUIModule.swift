@@ -271,7 +271,7 @@ import SwiftUI
     /// `y = 0` is the top of the primary screen, and `y` increases downward. Like `hs.window`'s
     /// `frame`, the rect is the whole window, including its title bar if it has one.
     ///
-    /// - Parameter rect: {HSRect | object} The window's frame: an HSRect (e.g. a screen's `frame`) or a dictionary with keys `x`, `y`, `w`, `h` (all numbers)
+    /// - Parameter rect: {HSRect | {x: number, y: number, w: number, h: number}} The window's frame: an HSRect (e.g. a screen's `frame`) or a dictionary with keys `x`, `y`, `w`, `h` (all numbers)
     /// - Returns: An `HSUIWindow` object for chaining
     /// - Example:
     /// ```js

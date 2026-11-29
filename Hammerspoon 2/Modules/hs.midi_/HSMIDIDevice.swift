@@ -163,7 +163,7 @@ nonisolated private func hsMIDIMakeReceiveHandler(deviceRef: Unmanaged<HSMIDIDev
     /// Returns a plain object describing this device, for JSON serialisation
     ///
     /// `JSON.stringify()` calls this automatically, so you rarely need to call it yourself.
-    /// - Returns: An object with the device's `name`, `displayName`, `manufacturer`, `model`, `isOnline` and `isVirtual`
+    /// - Returns: {{name: string, displayName: string, manufacturer: string, model: string, isOnline: boolean, isVirtual: boolean}} An object with the values of the device's properties of the same names
     /// - Example:
     /// ```js
     /// console.log(JSON.stringify(kb))

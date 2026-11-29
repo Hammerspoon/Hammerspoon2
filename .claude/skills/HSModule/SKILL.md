@@ -769,6 +769,22 @@ If the natural default behaviour maps to `true`, invert the parameter name so `f
   - Private/internal protocol members (the _addWatcher, _watcherEmitter underbelly) use /// SKIP_DOCS to be omitted from generated HTML
   - Async methods annotate their return: /// - Returns: {Promise<boolean>} A Promise resolving to...
   - Optional parameters (Swift type `Foo?`) must have `?` appended to the parameter name in the docstring to signal optionality to the docs pipeline: `/// - Parameter headers?: Optional dictionary of request headers.`
+  - Never leave a dictionary (`[String: Any]`, or a `JSValue` holding an object) as `Record<string, any>` in the TypeScript definitions: document its fields, so TypeScript users get them. `npm run docs:test` fails on any undocumented one, except the few in `scripts/check-untyped-objects.js` that really can hold anything. Either:
+    - nest a bullet per field under the `- Parameter`/`- Returns` line, each with a `{type}` hint (`?` after the name marks it optional, `[key]` stands for any other fields, and bullets nest further for nested objects):
+      ```swift
+      /// - Returns: The battery's information, or `null` if no battery is present
+      ///   - percentage: {number} Charge level 0–100
+      ///   - timeRemaining: {number | null} Estimated minutes remaining
+      ```
+    - or, for an object several members share, declare it once with `- Typedef` in the protocol's doc comment and refer to it by name in `{type}` hints. It becomes a global TypeScript interface and is listed under "Object Types" on the module's docs page:
+      ```swift
+      /// - Typedef HSMenuItem: An item in a menu
+      ///   - title: {string} The item's label
+      ///   - menu?: {HSMenuItem[]} The items of a submenu
+      @objc protocol HSMenuBarItemAPI: HSTypeAPI, JSExport {
+          /// - Parameter entries: {HSMenuItem[]} The menu's items
+      ```
+    - a property takes a `{type}` hint at the start of its first doc line instead
 
 ## Logging
 

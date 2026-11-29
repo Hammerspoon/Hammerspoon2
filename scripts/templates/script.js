@@ -132,10 +132,11 @@ function generateTOC() {
     const tocSidebar = document.querySelector('.toc-sidebar');
     if (!tocNav || !tocSidebar) return;
 
-    const properties = Array.from(document.querySelectorAll('.content .property[id]'));
+    const objectTypes = Array.from(document.querySelectorAll('.content .object-type[id]'));
+    const properties = Array.from(document.querySelectorAll('.content .property[id]:not(.object-type)'));
     const methods = Array.from(document.querySelectorAll('.content .method[id]'));
 
-    if (properties.length === 0 && methods.length === 0) {
+    if (objectTypes.length === 0 && properties.length === 0 && methods.length === 0) {
         tocSidebar.style.display = 'none';
         return;
     }
@@ -159,6 +160,12 @@ function generateTOC() {
     }
 
     let html = '';
+    if (objectTypes.length > 0) {
+        html += '<div class="toc-section-label">Object Types</div>';
+        html += objectTypes.map(el =>
+            `<a href="#${el.id}" data-toc-target="${el.id}">${el.id}</a>`
+        ).join('');
+    }
     if (properties.length > 0) {
         html += '<div class="toc-section-label">Properties</div>';
         html += properties.map(el =>

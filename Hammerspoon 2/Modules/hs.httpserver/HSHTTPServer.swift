@@ -109,7 +109,7 @@ import UniformTypeIdentifiers
     /// If the callback returns `null` or `undefined`, the server falls through to static file serving
     /// (if a document root is set), or responds with 404.
     ///
-    /// - Parameter callback: {((method: string, path: string, headers: object, body: string, query: Record<string, string | string[]>) => ({body: string, status: number, headers: object} | Promise<{body: string, status: number, headers: object}>)) | null} The request handler, or `null` to clear.
+    /// - Parameter callback: {((method: string, path: string, headers: Record<string, string>, body: string, query: Record<string, string | string[]>) => ({body: string, status: number, headers: Record<string, string>} | Promise<{body: string, status: number, headers: Record<string, string>}>)) | null} The request handler, or `null` to clear.
     /// - Returns: This server, for chaining.
     /// - Example:
     /// ```js

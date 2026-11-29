@@ -366,7 +366,9 @@ private func caDataSourceName(_ objectID: AudioObjectID,
     // MARK: Data sources
 
     /// The current output data source as `{ id, name }`, or `null` if unavailable.
-    /// - Returns: A dictionary containing the id and name of the current output data source
+    /// - Returns: The current output data source, or null if unavailable
+    ///   - id: {number} The data source's ID, for `setCurrentOutputDataSource()`
+    ///   - name: {string} The data source's name
     /// - Example:
     /// ```js
     /// const dev = hs.audiodevice.defaultOutputDevice()
@@ -375,7 +377,9 @@ private func caDataSourceName(_ objectID: AudioObjectID,
     @objc func currentOutputDataSource() -> [String: Any]?
 
     /// The current input data source as `{ id, name }`, or `null` if unavailable.
-    /// - Returns: A dictionary containing the id and name of the current input data source
+    /// - Returns: The current input data source, or null if unavailable
+    ///   - id: {number} The data source's ID, for `setCurrentInputDataSource()`
+    ///   - name: {string} The data source's name
     /// - Example:
     /// ```js
     /// const mic = hs.audiodevice.defaultInputDevice()
@@ -384,7 +388,9 @@ private func caDataSourceName(_ objectID: AudioObjectID,
     @objc func currentInputDataSource() -> [String: Any]?
 
     /// All available output data sources as an array of `{ id, name }` objects.
-    /// - Returns: A dictionary containing the ids and names of all available output data sources
+    /// - Returns: The available output data sources
+    ///   - id: {number} The data source's ID, for `setCurrentOutputDataSource()`
+    ///   - name: {string} The data source's name
     /// - Example:
     /// ```js
     /// const dev = hs.audiodevice.defaultOutputDevice()
@@ -393,7 +399,9 @@ private func caDataSourceName(_ objectID: AudioObjectID,
     @objc func outputDataSources() -> [[String: Any]]
 
     /// All available input data sources as an array of `{ id, name }` objects.
-    /// - Returns: A dictionary containing the ids and names of all available input data sources
+    /// - Returns: The available input data sources
+    ///   - id: {number} The data source's ID, for `setCurrentInputDataSource()`
+    ///   - name: {string} The data source's name
     /// - Example:
     /// ```js
     /// const mic = hs.audiodevice.defaultInputDevice()
@@ -539,7 +547,23 @@ private func caDataSourceName(_ objectID: AudioObjectID,
     /// Returns a plain object describing this device, for JSON serialisation
     ///
     /// `JSON.stringify()` calls this automatically, so you rarely need to call it yourself.
-    /// - Returns: An object with the device's `id`, `name`, `uid`, `isInput`, `isOutput`, `transportType`, `isInUse`, `jackConnected`, `inputChannels`, `outputChannels`, `volume`, `muted`, `balance`, `inputVolume`, `inputMuted` and `sampleRate`. Values the device doesn't support are `null`
+    /// - Returns: An object describing the device, with the values of its properties of the same names. Values the device doesn't support are `null`
+    ///   - id: {number}
+    ///   - name: {string}
+    ///   - uid: {string}
+    ///   - isInput: {boolean}
+    ///   - isOutput: {boolean}
+    ///   - transportType: {string}
+    ///   - isInUse: {boolean}
+    ///   - jackConnected: {boolean}
+    ///   - inputChannels: {number}
+    ///   - outputChannels: {number}
+    ///   - volume: {number | null}
+    ///   - muted: {boolean}
+    ///   - balance: {number | null}
+    ///   - inputVolume: {number | null}
+    ///   - inputMuted: {boolean}
+    ///   - sampleRate: {number | null}
     /// - Example:
     /// ```js
     /// console.log(JSON.stringify(hs.audiodevice.defaultOutputDevice(), null, 2))

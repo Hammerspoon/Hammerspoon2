@@ -140,17 +140,49 @@ private func localeDetails(_ locale: Locale) -> [String: Any] {
     ///
     /// - Parameter identifier?: A locale identifier from `availableLocales()`. If omitted, the
     ///   user's currently selected locale is used.
-    /// - Returns: A dictionary describing the locale, including (where available):
-    ///   `identifier`, `languageCode`, `countryCode`, `scriptCode`, `variantCode`,
-    ///   `currencyCode`, `currencySymbol`, `decimalSeparator`, `groupingSeparator`,
-    ///   `collationIdentifier`, `measurementSystem` (`"metric"`, `"us"`, or `"uk"`),
-    ///   `usesMetricSystem`, `temperatureUnit`, `timeFormatIs24Hour`,
-    ///   `quotationBeginDelimiter`, `quotationEndDelimiter`,
-    ///   `alternateQuotationBeginDelimiter`, `alternateQuotationEndDelimiter`,
-    ///    and `calendar` — a nested object describing the locale's
-    ///   calendar (`identifier`, `firstWeekday`, `minimumDaysInFirstWeek`, `amSymbol`,
-    ///   `pmSymbol`, and arrays of era/month/quarter/weekday symbols in their standard,
-    ///   short, standalone, and very-short forms).
+    /// - Returns: An object describing the locale. The optional fields are present only where the locale has them
+    ///   - identifier: {string} The locale's identifier, e.g. `"de_CH"`
+    ///   - languageCode?: {string} e.g. `"de"`
+    ///   - countryCode?: {string} e.g. `"CH"`
+    ///   - scriptCode?: {string} e.g. `"Latn"`
+    ///   - variantCode?: {string}
+    ///   - currencyCode?: {string} e.g. `"CHF"`
+    ///   - currencySymbol?: {string}
+    ///   - decimalSeparator?: {string}
+    ///   - groupingSeparator?: {string}
+    ///   - collationIdentifier: {string}
+    ///   - measurementSystem: {"metric" | "us" | "uk"}
+    ///   - usesMetricSystem: {boolean}
+    ///   - temperatureUnit?: {string} e.g. `"Celsius"`
+    ///   - timeFormatIs24Hour: {boolean}
+    ///   - quotationBeginDelimiter?: {string}
+    ///   - quotationEndDelimiter?: {string}
+    ///   - alternateQuotationBeginDelimiter?: {string}
+    ///   - alternateQuotationEndDelimiter?: {string}
+    ///   - calendar: The locale's calendar
+    ///     - identifier: {string} e.g. `"gregorian"`
+    ///     - firstWeekday: {number} The first day of the week, where `1` is Sunday
+    ///     - minimumDaysInFirstWeek: {number}
+    ///     - amSymbol: {string}
+    ///     - pmSymbol: {string}
+    ///     - eraSymbols: {string[]}
+    ///     - longEraSymbols: {string[]}
+    ///     - monthSymbols: {string[]}
+    ///     - shortMonthSymbols: {string[]}
+    ///     - standaloneMonthSymbols: {string[]}
+    ///     - shortStandaloneMonthSymbols: {string[]}
+    ///     - veryShortMonthSymbols: {string[]}
+    ///     - veryShortStandaloneMonthSymbols: {string[]}
+    ///     - quarterSymbols: {string[]}
+    ///     - shortQuarterSymbols: {string[]}
+    ///     - standaloneQuarterSymbols: {string[]}
+    ///     - shortStandaloneQuarterSymbols: {string[]}
+    ///     - weekdaySymbols: {string[]}
+    ///     - shortWeekdaySymbols: {string[]}
+    ///     - standaloneWeekdaySymbols: {string[]}
+    ///     - shortStandaloneWeekdaySymbols: {string[]}
+    ///     - veryShortWeekdaySymbols: {string[]}
+    ///     - veryShortStandaloneWeekdaySymbols: {string[]}
     /// - Example:
     /// ```js
     /// const info = hs.locale.details("de_CH")

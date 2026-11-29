@@ -131,8 +131,7 @@ import JavaScriptCore
     @objc func remove() -> JSPromise?
 
     /// A summary of the space, for `JSON.stringify()` and the Console
-    /// - Returns: An object with the space's `id`, `uuid`, `type`, `screen` (its UUID),
-    ///   `desktopNumber`, `isCurrent` and `isFocused`
+    /// - Returns: {{id: number, uuid: string | null, type: "desktop" | "fullscreen" | "unknown" | null, screen: string | null, desktopNumber: number | null, isCurrent: boolean, isFocused: boolean}} An object with the values of the space's properties of the same names, except `screen`, which is the UUID of its screen
     /// - Example:
     /// ```js
     /// console.log(JSON.stringify(hs.screen.focusedSpace()))

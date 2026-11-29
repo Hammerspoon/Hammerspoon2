@@ -20,20 +20,17 @@ import CoreLocation
 /// The module exposes a `geocoder` sub-object for forward/reverse geocoding without
 /// requiring Location Services.
 ///
-/// ## locationTable
+/// Locations are `HSLocation` objects.
 ///
-/// A `locationTable` is a plain JS object with the following keys:
-///
-/// | Key | Type | Description |
-/// |-----|------|-------------|
-/// | `latitude` | number | Degrees north (positive) or south (negative) |
-/// | `longitude` | number | Degrees east (positive) or west (negative) |
-/// | `altitude` | number | Metres above sea level (`0` if unknown) |
-/// | `horizontalAccuracy` | number | Uncertainty radius in metres (`-1` if invalid) |
-/// | `verticalAccuracy` | number | Altitude accuracy in metres (`-1` if invalid) |
-/// | `course` | number | Direction of travel in degrees (`-1` if invalid) |
-/// | `speed` | number | Metres per second (`-1` if invalid) |
-/// | `timestamp` | number | Seconds since the Unix epoch |
+/// - Typedef HSLocation: A location, as Location Services reported it (a "locationTable" in Hammerspoon 1)
+///   - latitude: {number} Degrees north (positive) or south (negative)
+///   - longitude: {number} Degrees east (positive) or west (negative)
+///   - altitude: {number} Metres above sea level (`0` if unknown)
+///   - horizontalAccuracy: {number} Uncertainty radius in metres (`-1` if invalid)
+///   - verticalAccuracy: {number} Altitude accuracy in metres (`-1` if invalid)
+///   - course: {number} Direction of travel in degrees (`-1` if invalid)
+///   - speed: {number} Metres per second (`-1` if invalid)
+///   - timestamp: {number} When the location was determined, in seconds since the Unix epoch
 @objc protocol HSLocationModuleAPI: JSExport {
 
     /// Returns true if Location Services are enabled system-wide.
@@ -53,11 +50,11 @@ import CoreLocation
     /// ```
     @objc func authorizationStatus() -> String
 
-    /// Returns the most recently cached location as a locationTable, or null.
+    /// Returns the most recently cached location, or null.
     ///
     /// Activates Location Services if not already running. The cache is updated
     /// periodically while any watcher is running.
-    /// - Returns: a locationTable, or null if no cached location is available
+    /// - Returns: {HSLocation | null} The location, or null if no cached location is available
     /// - Example:
     /// ```js
     /// const loc = hs.location.get()
@@ -65,12 +62,12 @@ import CoreLocation
     /// ```
     @objc func get() -> [String: Any]?
 
-    /// Calculates the straight-line distance in metres between two locationTables.
+    /// Calculates the straight-line distance in metres between two locations.
     ///
     /// Does not require Location Services.
     /// - Parameters:
-    ///   - from: locationTable with at least `latitude` and `longitude`
-    ///   - to: locationTable with at least `latitude` and `longitude`
+    ///   - from: {{latitude: number, longitude: number}} The first location, such as an `HSLocation`
+    ///   - to: {{latitude: number, longitude: number}} The second location, such as an `HSLocation`
     /// - Returns: distance in metres, or `-1` if either table is invalid
     /// - Example:
     /// ```js

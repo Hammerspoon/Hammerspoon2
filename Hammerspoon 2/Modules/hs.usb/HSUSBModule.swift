@@ -57,11 +57,19 @@ private func drainUSBIterator(_ iterator: io_iterator_t) -> [[String: Any]] {
 // MARK: - Protocol
 
 /// Module for monitoring USB device connections and disconnections
+///
+/// - Typedef HSUSBDevice: An attached USB device
+///   - productName: {string} The device's product name, or `""` if it doesn't have one
+///   - vendorName: {string} The device's manufacturer, or `""` if it doesn't have one
+///   - productID: {number} The USB product ID
+///   - vendorID: {number} The USB vendor ID
+///   - serialNumber?: {string} The device's serial number, if it has one
+///   - locationID?: {number} Where the device is attached, if known
 @objc protocol HSUSBModuleAPI: JSExport {
 
     /// Returns all currently attached USB devices.
     ///
-    /// - Returns: An array of objects describing each attached USB device. Each object has `productName` (string), `vendorName` (string), `productID` (number), and `vendorID` (number). `serialNumber` (string) and `locationID` (number) are included when available.
+    /// - Returns: {HSUSBDevice[]} The attached USB devices
     /// - Example:
     /// ```js
     /// const devices = hs.usb.attachedDevices()

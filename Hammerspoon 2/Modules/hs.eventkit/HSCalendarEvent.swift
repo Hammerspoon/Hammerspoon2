@@ -164,7 +164,25 @@ import EventKit
     /// Returns a plain object holding all of the event's properties, for JSON serialisation.
     ///
     /// `JSON.stringify()` calls this automatically, so you rarely need to call it yourself.
-    /// - Returns: An object with every property of the event
+    /// - Returns: An object with every property of the event, with the values of its properties of the same names
+    ///   - id: {string}
+    ///   - externalID: {string | null}
+    ///   - title: {string}
+    ///   - location: {string | null}
+    ///   - notes: {string | null}
+    ///   - url: {string | null}
+    ///   - startDate: {Date}
+    ///   - endDate: {Date}
+    ///   - occurrenceDate: {Date | null}
+    ///   - isAllDay: {boolean}
+    ///   - timeZone: {string | null}
+    ///   - isActive: {boolean}
+    ///   - isRecurring: {boolean}
+    ///   - isDetached: {boolean}
+    ///   - status: {"none" | "confirmed" | "tentative" | "canceled"}
+    ///   - availability: {"busy" | "free" | "tentative" | "unavailable" | "notSupported"}
+    ///   - calendarID: {string | null}
+    ///   - calendarTitle: {string | null}
     /// - Example:
     /// ```js
     /// console.log(JSON.stringify(hs.eventkit.eventsToday(), null, 2))

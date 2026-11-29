@@ -79,6 +79,15 @@ if [ ! -f "docs/js/html/script.js" ]; then
 fi
 echo "✓ Assets generated"
 
+# Generate the TypeScript definitions, and check every object in them has its fields documented
+# (or is one of the few that can hold anything)
+echo
+echo "Running TypeScript definition generation..."
+npm run docs:typescript
+echo
+echo "Checking for undocumented objects..."
+node scripts/check-untyped-objects.js
+
 # Summary
 echo
 echo "==========================================="

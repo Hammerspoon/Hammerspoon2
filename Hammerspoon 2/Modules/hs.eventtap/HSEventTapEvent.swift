@@ -114,7 +114,7 @@ import Carbon
     /// ```
     @objc var characters: String? { get }
 
-    /// For a system key event (media, volume, brightness and other special keys), an object
+    /// {{key: string, keyCode: number, isDown: boolean, isRepeat: boolean} | null} For a system key event (media, volume, brightness and other special keys), an object
     /// describing the key; for any other event, null.
     ///
     /// The object has `key` (a name from `hs.eventtap.systemKeys`, or "unknown"), `keyCode`

@@ -31,22 +31,14 @@ import JavaScriptCoreExtras
     /// populated each time it opens. The function receives one argument: the modifier keys held when the menu
     /// opened, in the same form as `hs.eventtap.currentModifiers()`.
     ///
-    /// Menu item object keys are the same as for `HSMenuBarItem.setMenu()`:
-    /// - `title` (string, required): The item label. Use `"-"` for a separator line.
-    /// - `fn` (function): Callback invoked when the item is chosen.
-    /// - `checked` (boolean): If true, a checkmark is shown next to the item.
-    /// - `disabled` (boolean): If true, the item is greyed out and cannot be chosen.
-    /// - `tooltip` (string): Tooltip shown when hovering over the item.
-    /// - `color` (HSColor or hex string): The colour of the item's title text.
-    /// - `icon` (HSImage): Icon shown to the left of the title.
-    /// - `menu` (array): Nested array of menu item objects to create a submenu.
-    /// - `shortcut` (string or object): Accepted so that the same items can be shared with `HSMenuBarItem.setMenu()`,
-    ///   but **the Dock ignores it**: it draws the menu itself, shows no shortcuts, and pressing one does nothing.
-    ///   Menu shortcuts are never system-wide hotkeys anyway; use `hs.hotkey.bind()` for those.
+    /// The menu items are `HSMenuItem` objects, the same as for `HSMenuBarItem.setMenu()`. Their `shortcut` is
+    /// accepted so that the same items can be shared with `HSMenuBarItem.setMenu()`, but **the Dock ignores it**:
+    /// it draws the menu itself, shows no shortcuts, and pressing one does nothing. Menu shortcuts are never
+    /// system-wide hotkeys anyway; use `hs.hotkey.bind()` for those.
     ///
     /// The menu is removed when the config is reloaded.
     ///
-    /// - Parameter menuOrFn: {Array<Record<string, any>> | ((modifiers: string[]) => Array<Record<string, any>>) | null} Array of menu item objects, a function returning such an array, or null to remove the extra items
+    /// - Parameter menuOrFn: {HSMenuItem[] | ((modifiers: string[]) => HSMenuItem[]) | null} Array of menu items, a function returning such an array, or null to remove the extra items
     /// - Example:
     /// ```js
     /// hs.dockicon.setMenu([

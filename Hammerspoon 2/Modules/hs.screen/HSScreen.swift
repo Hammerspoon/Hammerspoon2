@@ -30,6 +30,12 @@ import ScreenCaptureKit
 ///
 /// s.desktopImage = "/Users/me/wallpaper.jpg";
 /// ```
+///
+/// - Typedef HSScreenMode: A display mode of a screen
+///   - width: {number} The width in points
+///   - height: {number} The height in points
+///   - scale: {number} Pixels per point, e.g. `2` for a Retina mode
+///   - frequency: {number} The refresh rate in Hz, or `0` if the display doesn't report one
 @objc protocol HSScreenAPI: HSTypeAPI, JSExport {
 
     // MARK: - Identity
@@ -86,9 +92,7 @@ import ScreenCaptureKit
 
     // MARK: - Display Modes
 
-    /// The currently active display mode.
-    ///
-    /// An object with keys: `width`, `height`, `scale`, `frequency`.
+    /// {HSScreenMode} The currently active display mode.
     /// - Example:
     /// ```js
     /// const s = hs.screen.primary()
@@ -96,9 +100,7 @@ import ScreenCaptureKit
     /// ```
     @objc var mode: [String: Any] { get }
 
-    /// All display modes supported by this screen.
-    ///
-    /// Each element has keys: `width`, `height`, `scale`, `frequency`.
+    /// {HSScreenMode[]} All display modes supported by this screen.
     /// - Example:
     /// ```js
     /// const s = hs.screen.primary()
@@ -358,7 +360,7 @@ import ScreenCaptureKit
     /// Returns a plain object describing this screen, for JSON serialisation
     ///
     /// `JSON.stringify()` calls this automatically, so you rarely need to call it yourself.
-    /// - Returns: An object with the screen's `id`, `name`, `uuid`, `frame`, `fullFrame`, `position`, `mode` and `rotation`
+    /// - Returns: {{id: number, name: string, uuid: string, frame: HSRect, fullFrame: HSRect, position: HSPoint, mode: HSScreenMode, rotation: number}} An object with the values of the screen's properties of the same names
     /// - Example:
     /// ```js
     /// console.log(JSON.stringify(hs.screen.all(), null, 2))

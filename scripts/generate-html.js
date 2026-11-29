@@ -95,9 +95,24 @@ env.addFilter('formatType', function(swiftType, promiseType) {
 
 env.addGlobal('THROWS_DESCRIPTION', THROWS_DESCRIPTION);
 
+// The object of a return value whose fields are listed beneath it is just "object", as in
+// returnTree, rather than every field again
 env.addFilter('formatReturnType', function(returns) {
     if (!returns) return 'void';
-    return formatType(returns.type, returns.promiseType);
+    const type = formatType(returns.type, returns.promiseType);
+    return returns.fields && returns.fields.length > 0 ? displayType(type) : type;
+});
+
+// Where each named type is documented: a class's own page, or the "Object Types" section of the
+// module that declares an object type with `- Typedef`. Filled in by main() before any page is
+// generated, so pages can link to types from any module.
+const TYPE_URLS = new Map();
+
+// A type, as HTML, with the names of documented types in it linked to their documentation
+env.addFilter('linkTypes', function(type) {
+    const linked = escapeHTML(String(type ?? '')).replace(/\b[A-Z]\w*\b/g,
+        name => TYPE_URLS.has(name) ? `<a href="${TYPE_URLS.get(name)}">${name}</a>` : name);
+    return new nunjucks.runtime.SafeString(linked);
 });
 
 // A parameter's (or field's) type: its TypeScript type hint if it has one, else its Swift type.
@@ -462,6 +477,17 @@ function buildSearchIndex(allModuleData, allTypeEntries) {
         }
     }
 
+    for (const moduleData of allModuleData) {
+        for (const typedef of moduleData.typedefs || []) {
+            entries.push({
+                fullName: typedef.name,
+                description: firstParagraph(typedef.description),
+                url: `${moduleData.name}.html#${typedef.name}`,
+                kind: 'type'
+            });
+        }
+    }
+
     for (const { typeName, protocol } of allTypeEntries) {
         entries.push({
             fullName: typeName,
@@ -607,11 +633,30 @@ function main() {
     const allModuleData = [];
     const allTypeEntries = [];
 
+    const moduleDataList = index.modules.map(module =>
+        JSON.parse(fs.readFileSync(path.join(JSON_DIR, `${module.name}.json`), 'utf8')));
+    const typesData = index.types
+        ? JSON.parse(fs.readFileSync(path.join(JSON_DIR, 'types.json'), 'utf8'))
+        : { types: [] };
+
+    // Know where every named type is documented before generating pages that link to them
+    for (const moduleData of moduleDataList) {
+        for (const typeDef of moduleData.types || []) {
+            const typeName = typeDef.name.replace(/API$/, '');
+            TYPE_URLS.set(typeName, `${typeName}.html`);
+        }
+        for (const typedef of moduleData.typedefs || []) {
+            TYPE_URLS.set(typedef.name, `${moduleData.name}.html#${typedef.name}`);
+        }
+    }
+    for (const typeDef of typesData.types || []) {
+        const typeName = typeDef.name.replace(/(API|JSExports?)$/, '');
+        TYPE_URLS.set(typeName, `${typeName}.html`);
+    }
+
     // Generate module pages
     console.log('Generating module pages:');
-    for (const module of index.modules) {
-        const modulePath = path.join(JSON_DIR, `${module.name}.json`);
-        const moduleData = JSON.parse(fs.readFileSync(modulePath, 'utf8'));
+    for (const moduleData of moduleDataList) {
         allModuleData.push(moduleData);
         generateModulePage(moduleData);
 
@@ -627,9 +672,6 @@ function main() {
     console.log('\nGenerating type pages:');
     const allTypes = [];
     if (index.types) {
-        const typesPath = path.join(JSON_DIR, 'types.json');
-        const typesData = JSON.parse(fs.readFileSync(typesPath, 'utf8'));
-
         for (const typeDef of typesData.types || []) {
             const typeName = typeDef.name.replace(/(API|JSExports?)$/, '');
             allTypes.push(typeName);

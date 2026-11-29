@@ -50,7 +50,7 @@ import Observation
     /// Returns a plain object containing this color's sRGB components, for JSON serialisation
     ///
     /// `JSON.stringify()` calls this automatically, so you rarely need to call it yourself.
-    /// - Returns: An object with `red`, `green`, `blue` and `alpha` properties, each between 0.0 and 1.0, matching the arguments of `HSColor.rgb()`
+    /// - Returns: {{red: number, green: number, blue: number, alpha: number}} An object with `red`, `green`, `blue` and `alpha` properties, each between 0.0 and 1.0, matching the arguments of `HSColor.rgb()`
     /// - Example:
     /// ```js
     /// JSON.stringify(HSColor.rgb(1, 0, 0, 0.5)) // '{"red":1,"green":0,"blue":0,"alpha":0.5}'

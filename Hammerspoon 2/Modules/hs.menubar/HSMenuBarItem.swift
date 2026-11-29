@@ -11,6 +11,20 @@ import JavaScriptCore
 
 /// Object representing a macOS system menu bar item.
 /// Create instances with `hs.menubar.create()`.
+///
+/// - Typedef HSMenuShortcut: A keyboard shortcut spelled out, for the `shortcut` of a menu item. Modifier and key names are the same as for `hs.hotkey.bind()`
+///   - mods?: {string[]} The modifier keys, e.g. `["cmd", "shift"]`. Leave out for no modifiers
+///   - key: {string | number} The key: a numeric virtual key code, a character, a key name such as `"return"`, `"delete"`, `"left"` or `"f5"`, or the symbol a menu draws for it such as `"↩"`
+/// - Typedef HSMenuItem: An item in a menu built from JavaScript, for `HSMenuBarItem.setMenu()`, `HSMenuBarItem.popUpMenu()` and `hs.dockicon.setMenu()`
+///   - title: {string} The item's label. Use `"-"` for a separator line
+///   - fn?: {() => void} Called when the item is chosen
+///   - checked?: {boolean} If true, a checkmark is shown next to the item
+///   - disabled?: {boolean} If true, the item is greyed out and cannot be chosen
+///   - tooltip?: {string} Shown when hovering over the item
+///   - color?: {HSColor | string} The colour of the item's title, as an `HSColor` or a hex string
+///   - icon?: {HSImage} An icon shown to the left of the title
+///   - menu?: {HSMenuItem[]} The items of a submenu
+///   - shortcut?: {string | HSMenuShortcut} A keyboard shortcut shown at the right-hand side of the item: a string of modifier symbols (`⌘` `⇧` `⌥` `⌃`) followed by one key, as the menu shows it (`"⇧⌘N"`, or just `"F"` for no modifiers), or the modifiers and key spelled out. It only works while the menu is open
 @objc protocol HSMenuBarItemAPI: HSTypeAPI, JSExport {
     /// Set the icon displayed in the menu bar
     /// - Parameter image: An HSImage object, or null to remove the icon
@@ -63,27 +77,18 @@ import JavaScriptCore
     ///
     /// While a menu is set, clicking the item opens the menu and the click callback is not called.
     ///
-    /// Menu item object keys:
-    /// - `title` (string, required): The item label. Use `"-"` for a separator line.
-    /// - `fn` (function): Callback invoked when the item is chosen.
-    /// - `checked` (boolean): If true, a checkmark is shown next to the item.
-    /// - `disabled` (boolean): If true, the item is greyed out and cannot be chosen.
-    /// - `tooltip` (string): Tooltip shown when hovering over the item.
-    /// - `color` (HSColor or hex string): The colour of the item's title text.
-    /// - `icon` (HSImage): Icon shown to the left of the title.
-    /// - `menu` (array): Nested array of menu item objects to create a submenu.
-    /// - `shortcut` (string or object): A keyboard shortcut to show at the right-hand side of the item. Either a
-    ///   string of modifier symbols (`⌘` `⇧` `⌥` `⌃`) followed by one key, as the menu shows it (`"⌘T"`, `"⇧⌘N"`,
-    ///   or just `"F"` for no modifiers), or an object with the modifiers and key spelled out
-    ///   (`{ mods: ["cmd", "shift"], key: "n" }`; leave out `mods` for no modifiers). The key can be a character,
-    ///   a key name such as `"return"`, `"delete"`, `"left"` or `"f5"`, or the symbol a menu draws for it such as
-    ///   `↩`, `⌫`, `⎋` or `←` (`"⌘⌫"`). Modifier and key names are the same as for `hs.hotkey.bind()`.
+    /// The menu items are `HSMenuItem` objects. An item's `shortcut` is shown at the right-hand side of the
+    /// item, either as a string of modifier symbols (`⌘` `⇧` `⌥` `⌃`) followed by one key, as the menu shows it
+    /// (`"⌘T"`, `"⇧⌘N"`, or just `"F"` for no modifiers), or as an object with the modifiers and key spelled out
+    /// (`{ mods: ["cmd", "shift"], key: "n" }`; leave out `mods` for no modifiers). The key can be a character,
+    /// a key name such as `"return"`, `"delete"`, `"left"` or `"f5"`, or the symbol a menu draws for it such as
+    /// `↩`, `⌫`, `⎋` or `←` (`"⌘⌫"`). Modifier and key names are the same as for `hs.hotkey.bind()`.
     ///
-    ///   **A menu shortcut is not a system-wide hotkey.** Pressing it chooses the item only while the menu is
-    ///   open; while the menu is closed it does nothing. To run something from anywhere with a key combination,
-    ///   also bind it with `hs.hotkey.bind()`.
+    /// **A menu shortcut is not a system-wide hotkey.** Pressing it chooses the item only while the menu is
+    /// open; while the menu is closed it does nothing. To run something from anywhere with a key combination,
+    /// also bind it with `hs.hotkey.bind()`.
     ///
-    /// - Parameter menuOrFn: {Array<Record<string, any>> | ((modifiers: string[]) => Array<Record<string, any>>) | null} Array of menu item objects, a function returning such an array, or null to remove the menu
+    /// - Parameter menuOrFn: {HSMenuItem[] | ((modifiers: string[]) => HSMenuItem[]) | null} Array of menu items, a function returning such an array, or null to remove the menu
     /// - Example:
     /// ```js
     /// const item = hs.menubar.create()
@@ -119,7 +124,7 @@ import JavaScriptCore
     /// kind of click and offer a menu on another. The menu item objects are the same as for `setMenu()`.
     /// If the item is hidden, the menu opens at the mouse pointer instead.
     ///
-    /// - Parameter entries: {Array<Record<string, any>>} Array of menu item objects
+    /// - Parameter entries: {HSMenuItem[]} The menu's items
     /// - Example:
     /// ```js
     /// const item = hs.menubar.create()

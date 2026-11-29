@@ -17,26 +17,23 @@ import MapKit
 /// Does not require Location Services but does require network access. Results may
 /// be rate-limited by the system.
 ///
-/// ## placemarkTable
+/// Places are `HSPlacemark` objects.
 ///
-/// A `placemarkTable` has these keys (any of which may be absent if not relevant):
-///
-/// | Key | Type | Description |
-/// |-----|------|-------------|
-/// | `name` | string | Place name |
-/// | `fullAddress` | string | Full formatted address (e.g. "1 Apple Park Way, Cupertino, CA 95014, United States") |
-/// | `shortAddress` | string | Abbreviated address (e.g. "Cupertino, CA") |
-/// | `locality` | string | City |
-/// | `country` | string | Country name |
-/// | `countryCode` | string | ISO country code |
-/// | `location` | locationTable | The locationTable for this placemark |
+/// - Typedef HSPlacemark: A place found by geocoding (a "placemarkTable" in Hammerspoon 1). Fields other than `location` are absent if they're not relevant
+///   - name?: {string} Place name
+///   - fullAddress?: {string} Full formatted address (e.g. "1 Apple Park Way, Cupertino, CA 95014, United States")
+///   - shortAddress?: {string} Abbreviated address (e.g. "Cupertino, CA")
+///   - locality?: {string} City
+///   - country?: {string} Country name
+///   - countryCode?: {string} ISO country code
+///   - location: {HSLocation} Where the place is
 @objc protocol HSLocationGeocoderAPI: JSExport {
-    /// Geocodes an address string into an array of placemarkTables.
+    /// Geocodes an address string into an array of places.
     ///
-    /// Returns a Promise that resolves with an array of placemarkTable objects
+    /// Returns a Promise that resolves with an array of `HSPlacemark` objects
     /// (sorted by relevance) or rejects with an error message.
     /// - Parameter address: a free-form address string in any locale
-    /// - Returns: {Promise<[[String:Any]]>} a Promise resolving to an array of placemarkTables
+    /// - Returns: {Promise<HSPlacemark[]>} a Promise resolving to the places found
     /// - Example:
     /// ```js
     /// hs.location.geocoder.lookupAddress("Apple Park, Cupertino")
@@ -44,12 +41,12 @@ import MapKit
     /// ```
     @objc func lookupAddress(_ address: String) -> JSPromise?
 
-    /// Reverse-geocodes a locationTable into an array of placemarkTables.
+    /// Reverse-geocodes a location into an array of places.
     ///
     /// Returns a Promise that resolves with matching placemarks or rejects with
     /// an error.
-    /// - Parameter locationTable: an object with at least `latitude` and `longitude`
-    /// - Returns: {Promise<[[String:Any]]>} a Promise resolving to an array of placemarkTables
+    /// - Parameter locationTable: {{latitude: number, longitude: number}} The location to look up, such as an `HSLocation`
+    /// - Returns: {Promise<HSPlacemark[]>} a Promise resolving to the places found
     /// - Example:
     /// ```js
     /// hs.location.geocoder.lookupLocation({ latitude: 37.3349, longitude: -122.0090 })

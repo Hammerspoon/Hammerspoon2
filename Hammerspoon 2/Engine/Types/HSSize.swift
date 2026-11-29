@@ -64,7 +64,7 @@ import CoreGraphics
     /// Returns a plain object containing this size's dimensions, for JSON serialisation
     ///
     /// `JSON.stringify()` calls this automatically, so you rarely need to call it yourself.
-    /// - Returns: An object with `w` and `h` properties
+    /// - Returns: {{w: number, h: number}} An object with `w` and `h` properties
     /// - Example:
     /// ```js
     /// JSON.stringify(new HSSize(100, 50)) // '{"w":100,"h":50}'

@@ -27,6 +27,67 @@ import SwiftUI
 /// ])
 /// c.show()
 /// ```
+///
+/// - Typedef HSCanvasElement: One element drawn on a canvas. Only `type` is required; see the canvas guide for what each attribute does and which element types read it. Positions and sizes are numbers of points, or percentage strings such as `"50%"` of the canvas's size
+///   - type: {"rectangle" | "circle" | "oval" | "arc" | "ellipticalArc" | "segments" | "points" | "text" | "image" | "canvas" | "resetClip"} The kind of element
+///   - action?: {"fill" | "stroke" | "strokeAndFill" | "build" | "clip" | "skip"} How the element's shape is drawn. Defaults to `"strokeAndFill"`
+///   - compositeRule?: {string} A blend mode for this element only, one of the names in `hs.canvas.compositeTypes`
+///   - id?: {any} Your own value for the element, passed back to mouse callbacks
+///   - trackMouseDown?: {boolean} Report left mouse button presses on the element to the mouse callback
+///   - trackMouseUp?: {boolean} Report left mouse button releases on the element to the mouse callback
+///   - trackRightMouseDown?: {boolean} Report right mouse button presses on the element to the mouse callback
+///   - trackRightMouseUp?: {boolean} Report right mouse button releases on the element to the mouse callback
+///   - trackMouseEnterExit?: {boolean} Report the mouse entering and leaving the element to the mouse callback
+///   - trackMouseMove?: {boolean} Report the mouse moving over the element to the mouse callback
+///   - rotation?: {number} Degrees to rotate the element by, about `rotationPoint`
+///   - rotationPoint?: {{x?: number | string, y?: number | string}} The point to rotate about. Defaults to the centre of the element's bounds
+///   - transformation?: {{m11?: number, m12?: number, m21?: number, m22?: number, tX?: number, tY?: number}} An affine transformation matrix, used instead of `rotation`. Missing entries are the identity matrix's
+///   - windingRule?: {"nonZero" | "evenOdd"} How overlapping parts of a built-up path are filled. Defaults to `"nonZero"`
+///   - fillColor?: {string | HSColor | HSCanvasColor} The colour to fill the shape with
+///   - strokeColor?: {string | HSColor | HSCanvasColor} The colour to outline the shape with
+///   - strokeWidth?: {number} The width of the shape's outline
+///   - fillGradient?: {"linear" | "radial"} Fill with a gradient instead of `fillColor`
+///   - fillGradientColors?: {(string | HSColor | HSCanvasColor)[]} The gradient's colours, at least two, evenly spaced
+///   - fillGradientAngle?: {number} The angle of a linear gradient, in degrees. Defaults to `0`
+///   - fillGradientCenter?: {{x?: number | string, y?: number | string}} The centre of a radial gradient. Defaults to the centre of the shape's bounds
+///   - frame?: {{x?: number | string, y?: number | string, w?: number | string, h?: number | string}} The bounds of a `rectangle`, `oval`, `ellipticalArc`, `text`, `image` or `canvas`. Defaults to the whole canvas; a missing `x` or `y` is `0`, and a missing `w` or `h` is the canvas's
+///   - roundedRectRadii?: {number | {xRadius?: number, yRadius?: number}} The corner radius of a `rectangle`
+///   - center?: {{x?: number | string, y?: number | string}} The centre of a `circle` or `arc`. Defaults to the centre of the canvas
+///   - radius?: {number | string} The radius of a `circle` or `arc`. Defaults to half the canvas's shorter side
+///   - reversePath?: {boolean} Reverse the direction of a `circle`'s path, to cut a hole with `build` and `clip`
+///   - startAngle?: {number} Where an `arc` or `ellipticalArc` starts, in degrees. Defaults to `0`
+///   - endAngle?: {number} Where an `arc` or `ellipticalArc` ends, in degrees. Defaults to `360`
+///   - arcClockwise?: {boolean} Draw an `arc` or `ellipticalArc` clockwise. Defaults to `false`
+///   - arcRadii?: {boolean} Also draw the lines from an `arc`'s centre to its ends. Defaults to `false`
+///   - coordinates?: {{x?: number | string, y?: number | string, c1x?: number | string, c1y?: number | string, c2x?: number | string, c2y?: number | string}[]} The points of a `segments` or `points` element. `c1x`/`c1y`/`c2x`/`c2y` curve a segment into its point
+///   - closed?: {boolean} Join the last point of a `segments` element back to its first. Defaults to `false`
+///   - text?: {string} The text of a `text` element
+///   - textSize?: {number} The text's font size. Defaults to `27`
+///   - textColor?: {string | HSColor | HSCanvasColor} The text's colour. Defaults to black
+///   - textFont?: {string} The PostScript name of the text's font, e.g. `"Menlo-Bold"`
+///   - textWeight?: {"thin" | "ultraLight" | "light" | "regular" | "medium" | "semibold" | "bold" | "heavy" | "black"} The text's weight, if `textFont` isn't set
+///   - textDesign?: {"monospaced" | "rounded" | "serif"} The design of the system font, if `textFont` isn't set
+///   - textItalic?: {boolean} Whether the text is italic
+///   - textAlignment?: {"left" | "right" | "center" | "justified" | "natural"} How the text is aligned. Defaults to `"natural"`
+///   - textLineBreak?: {"wordWrap" | "charWrap" | "clip" | "truncateHead" | "truncateMiddle" | "truncateTail"} How text that doesn't fit is wrapped or cut. Defaults to `"wordWrap"`
+///   - image?: {HSImage} The image of an `image` element
+///   - imageAlpha?: {number} The image's opacity. Defaults to `1`
+///   - imageScaling?: {"none" | "scaleToFit" | "scaleProportionally" | "shrinkToFit"} How the image is scaled to its frame. Defaults to `"scaleProportionally"`
+///   - imageAlignment?: {"center" | "top" | "bottom" | "left" | "right" | "topLeft" | "topRight" | "bottomLeft" | "bottomRight"} Where the image sits in its frame. Defaults to `"center"`
+///   - canvas?: {HSCanvas} The canvas a `canvas` element draws
+///   - canvasAlpha?: {number} The nested canvas's opacity. Defaults to `1`
+/// - Typedef HSCanvasColor: A colour as an object, as `hs.drawing.color` took them in Hammerspoon 1. Components are from `0` to `1`; ones you leave out are `0`, except `alpha`, which is `1`. The first of `list`/`name`, `hex`, `white` and `hue`/`saturation`/`brightness` that's present is used, otherwise `red`/`green`/`blue`
+///   - red?: {number}
+///   - green?: {number}
+///   - blue?: {number}
+///   - alpha?: {number}
+///   - hue?: {number}
+///   - saturation?: {number}
+///   - brightness?: {number}
+///   - white?: {number}
+///   - hex?: {string} A hex colour, e.g. `"#4A90E2"`
+///   - list?: {string} The name of a system colour list, e.g. `"Apple"`
+///   - name?: {string} The name of a colour in `list`
 @objc protocol HSCanvasAPI: HSTypeAPI, JSExport {
     // MARK: Window lifecycle
 
@@ -107,11 +168,11 @@ import SwiftUI
     // MARK: Window position and size
 
     /// The canvas window's current position and size
-    /// - Returns: {object} A `{x, y, w, h}` dictionary, in the same screen coordinates as `create()` and `hs.screen` (`y = 0` at the top of the primary screen)
+    /// - Returns: {{x: number, y: number, w: number, h: number}} A `{x, y, w, h}` dictionary, in the same screen coordinates as `create()` and `hs.screen` (`y = 0` at the top of the primary screen)
     @objc func frame() -> [String: Any]
 
     /// Move and/or resize the canvas window
-    /// - Parameter rect: {HSRect | object} An HSRect (e.g. a window's or screen's `frame`) or a `{x, y, w, h}` dictionary, in the same screen coordinates as `hs.screen` and `hs.window`. Any keys left out of a dictionary keep their current value
+    /// - Parameter rect: {HSRect | {x?: number, y?: number, w?: number, h?: number}} An HSRect (e.g. a window's or screen's `frame`) or a `{x, y, w, h}` dictionary, in the same screen coordinates as `hs.screen` and `hs.window`. Any keys left out of a dictionary keep their current value
     /// - Returns: Self for chaining
     /// - Example:
     /// ```js
@@ -123,11 +184,11 @@ import SwiftUI
     /// The canvas window's current top-left corner
     ///
     /// This is the same point as `frame()`'s `x`/`y`.
-    /// - Returns: {object} An `{x, y}` dictionary
+    /// - Returns: {{x: number, y: number}} An `{x, y}` dictionary
     @objc func topLeft() -> [String: Any]
 
     /// Move the canvas window without changing its size
-    /// - Parameter point: {HSPoint | object} An HSPoint or an `{x, y}` dictionary giving the new top-left corner. Any keys left out of a dictionary keep their current value
+    /// - Parameter point: {HSPoint | {x?: number, y?: number}} An HSPoint or an `{x, y}` dictionary giving the new top-left corner. Any keys left out of a dictionary keep their current value
     /// - Returns: Self for chaining
     /// - Example:
     /// ```js
@@ -136,11 +197,11 @@ import SwiftUI
     @objc func setTopLeft(_ point: JSValue) -> HSCanvas
 
     /// The canvas window's current size
-    /// - Returns: {object} A `{w, h}` dictionary
+    /// - Returns: {{w: number, h: number}} A `{w, h}` dictionary
     @objc func size() -> [String: Any]
 
     /// Resize the canvas window without moving its top-left corner
-    /// - Parameter dimensions: {object} A `{w, h}` dictionary. Any keys left out keep their current value
+    /// - Parameter dimensions: {{w?: number, h?: number}} A `{w, h}` dictionary. Any keys left out keep their current value
     /// - Returns: Self for chaining
     /// - Example:
     /// ```js
@@ -237,7 +298,7 @@ import SwiftUI
     ///
     /// Element `frame`/`center`/`coordinates` values are relative to the canvas itself:
     /// `{x: 0, y: 0}` is the canvas's top-left corner, and `y` increases downward.
-    /// - Parameter elements: {object[]} Array of element dictionaries (each needs at least a `type`)
+    /// - Parameter elements: {HSCanvasElement[]} The elements to add
     /// - Returns: Self for chaining
     /// - Throws: true
     /// - Example:
@@ -248,7 +309,7 @@ import SwiftUI
 
     /// Insert an element at a specific index
     /// - Parameters:
-    ///   - element: The element dictionary to insert
+    ///   - element: {HSCanvasElement} The element to insert
     ///   - index: The index to insert at (clamped to the valid range)
     /// - Returns: Self for chaining
     /// - Throws: true
@@ -256,7 +317,7 @@ import SwiftUI
 
     /// Replace the element at an index, or append if the index equals the current element count
     /// - Parameters:
-    ///   - element: The replacement element dictionary
+    ///   - element: {HSCanvasElement} The replacement element
     ///   - index: The index to replace
     /// - Returns: Self for chaining
     /// - Throws: true
@@ -272,7 +333,7 @@ import SwiftUI
     @objc func removeLastElement() -> HSCanvas
 
     /// Replace all elements on the canvas
-    /// - Parameter elements: {object[]} The new full element list
+    /// - Parameter elements: {HSCanvasElement[]} The new full element list
     /// - Returns: Self for chaining
     /// - Throws: true
     @objc func replaceElements(_ elements: [[String: Any]]) -> HSCanvas
@@ -282,7 +343,7 @@ import SwiftUI
     @objc func elementCount() -> Int
 
     /// All elements currently on the canvas
-    /// - Returns: {object[]} Array of element dictionaries
+    /// - Returns: {HSCanvasElement[]} The canvas's elements
     @objc func canvasElements() -> [[String: Any]]
 
     /// The attribute keys present on an element
@@ -319,7 +380,7 @@ import SwiftUI
 
     /// The smallest rectangle enclosing an element's rendered shape
     /// - Parameter index: The element index
-    /// - Returns: {object} A `{x, y, w, h}` dictionary
+    /// - Returns: {{x: number, y: number, w: number, h: number}} A `{x, y, w, h}` dictionary
     @objc func elementBounds(_ index: Int) -> [String: Any]
 
     /// The smallest size that can fully render a string of text, using the font attributes
@@ -339,7 +400,7 @@ import SwiftUI
     /// - Parameters:
     ///   - source: {number | {textFont?: string, textSize?: number, textWeight?: string, textDesign?: string, textItalic?: boolean} | string} The index of an element whose font attributes to measure with, an object of font attributes, or the string to measure (to use the default font attributes)
     ///   - text?: {string} The string to measure -- it doesn't need to match the element's own `text`. Omitted when `source` is the string
-    /// - Returns: {object} A `{w, h}` dictionary, or `{}` (with a warning logged) if `index` is out of bounds or the arguments are invalid
+    /// - Returns: {{w: number, h: number} | {}} A `{w, h}` dictionary, or `{}` (with a warning logged) if `index` is out of bounds or the arguments are invalid
     /// - Example:
     /// ```js
     /// // Size a text element to fit its text, before it's added to the canvas
@@ -413,19 +474,19 @@ import SwiftUI
     /// - Parameters:
     ///   - index: The element index
     ///   - angle: The rotation angle, in degrees
-    ///   - point: {object} A `{x, y}` dictionary giving the pivot point
+    ///   - point: {{x?: number | string, y?: number | string}} A `{x, y}` dictionary giving the pivot point
     /// - Returns: Self for chaining
     @objc func rotateElementAroundPoint(_ index: Int, _ angle: Double, _ point: [String: Any]) -> HSCanvas
 
     /// Apply a raw 2D affine transformation matrix to a single element
     /// - Parameters:
     ///   - index: The element index
-    ///   - matrix: {object} A `{m11, m12, m21, m22, tX, tY}` matrix dictionary
+    ///   - matrix: {{m11?: number, m12?: number, m21?: number, m22?: number, tX?: number, tY?: number}} A `{m11, m12, m21, m22, tX, tY}` matrix dictionary
     /// - Returns: Self for chaining
     @objc func setElementTransformation(_ index: Int, _ matrix: [String: Any]) -> HSCanvas
 
     /// Apply a raw 2D affine transformation matrix to the whole canvas
-    /// - Parameter matrix: {object} A `{m11, m12, m21, m22, tX, tY}` matrix dictionary
+    /// - Parameter matrix: {{m11?: number, m12?: number, m21?: number, m22?: number, tX?: number, tY?: number}} A `{m11, m12, m21, m22, tX, tY}` matrix dictionary
     /// - Returns: Self for chaining
     @objc func setTransformation(_ matrix: [String: Any]) -> HSCanvas
 

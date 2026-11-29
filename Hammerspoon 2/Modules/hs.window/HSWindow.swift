@@ -471,7 +471,7 @@ func captureWindowSnapshot(windowID: CGWindowID, keepTransparency: Bool) -> JSPr
     /// Returns a plain object describing this window, for JSON serialisation
     ///
     /// `JSON.stringify()` calls this automatically, so you rarely need to call it yourself.
-    /// - Returns: An object with the window's `id`, `pid`, `title`, `application` (the owning app's title), `frame`, `isMinimized`, `isFullscreen` and `isStandard`. Values that can't be read are `null`
+    /// - Returns: {{id: number, pid: number, title: string | null, application: string | null, frame: HSRect | null, isMinimized: boolean, isFullscreen: boolean, isStandard: boolean, role: string | null, subrole: string | null}} An object with the values of the window's properties of the same names, except `application`, which is the name of the window's application. Values that can't be read are `null`
     /// - Example:
     /// ```js
     /// console.log(JSON.stringify(hs.window.focusedWindow()))
