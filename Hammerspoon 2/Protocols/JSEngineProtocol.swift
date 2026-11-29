@@ -39,10 +39,17 @@ protocol JSEngineProtocol {
 
     /// Terminates the current JavaScript context, if one exists
     /// No new context is created in its place, this is intended for terminal app states like quitting
-    func shutdown()
+    /// - Parameter reason: Passed to `hs.onShutdown` and Spoons' `shutdown()`. `.reload` when the
+    ///   app is quitting only to relaunch itself
+    func shutdown(reason: ShutdownReason)
 }
 
 extension JSEngineProtocol {
+    /// Terminates the current JavaScript context because the app is quitting
+    func shutdown() {
+        shutdown(reason: .quit)
+    }
+
     /// Convenience overload that evaluates without IIFE wrapping.
     @discardableResult func evalFromURL(_ url: URL) throws -> Any? {
         try evalFromURL(url, wrapInIIFE: false)

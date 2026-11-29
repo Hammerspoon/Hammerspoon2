@@ -93,6 +93,11 @@ private final class LoadSpoonContext {
 
     var hadException: Bool { lastException != nil }
 
+    /// Runs `hs.onShutdown` and the Spoons' `shutdown()`s, as JSEngine does before tearing down
+    func runShutdownHandlers(reason: ShutdownReason) {
+        moduleRoot.runShutdownHandlers(reason: reason)
+    }
+
     func collectGarbage() {
         unsafe JSSynchronousGarbageCollectForDebugging(context.jsGlobalContextRef)
         unsafe JSSynchronousGarbageCollectForDebugging(context.jsGlobalContextRef)
@@ -441,6 +446,94 @@ struct HSSpoonsLoadTests {
             let result = ctx.eval("hs.spoons.load('TestSpoon').initCallCount")
             #expect(result?.toInt32() == 3)
             #expect(!ctx.hadException)
+        }
+    }
+
+    @Suite("automatic shutdown() call")
+    struct AutoShutdownTests {
+        /// Writes a Spoon whose shutdown() records its name and reason in the global `shutdowns`,
+        /// then runs `body`
+        private func writeRecordingSpoon(_ name: String, in ctx: LoadSpoonContext, body: String = "") throws {
+            try ctx.writeSpoonJSON(spoon: name, name: name)
+            try ctx.writeSpoonInit(spoon: name, """
+                module.exports = {
+                    shutdown: function (reason) {
+                        globalThis.shutdowns.push(this.name + ':' + reason);
+                        \(body)
+                    }
+                };
+            """)
+        }
+
+        @Test("shutdown() is called with the reason, and this bound to the Spoon", arguments: [ShutdownReason.reload, .quit])
+        func testShutdownCalledWithReason(reason: ShutdownReason) throws {
+            let ctx = try LoadSpoonContext()
+            try writeRecordingSpoon("First", in: ctx)
+            ctx.eval("globalThis.shutdowns = []; hs.spoons.load('First')")
+            #expect(!ctx.hadException)
+
+            ctx.runShutdownHandlers(reason: reason)
+            #expect(ctx.eval("shutdowns.join(',')")?.toString() == "First:\(reason.rawValue)")
+        }
+
+        @Test("Spoons are shut down newest first, once each, even if loaded more than once")
+        func testShutdownOrder() throws {
+            let ctx = try LoadSpoonContext()
+            try writeRecordingSpoon("First", in: ctx)
+            try writeRecordingSpoon("Second", in: ctx)
+            try writeRecordingSpoon("Third", in: ctx)
+            ctx.eval("""
+                globalThis.shutdowns = [];
+                hs.spoons.load('First'); hs.spoons.load('Second'); hs.spoons.load('Third');
+                hs.spoons.load('First');
+            """)
+            #expect(!ctx.hadException)
+
+            ctx.runShutdownHandlers(reason: .quit)
+            ctx.runShutdownHandlers(reason: .quit)
+            #expect(ctx.eval("shutdowns.join(',')")?.toString() == "Third:quit,Second:quit,First:quit")
+        }
+
+        @Test("hs.onShutdown is called before the Spoons' shutdown()")
+        func testOnShutdownCalledFirst() throws {
+            let ctx = try LoadSpoonContext()
+            try writeRecordingSpoon("First", in: ctx)
+            ctx.eval("""
+                globalThis.shutdowns = [];
+                hs.spoons.load('First');
+                hs.onShutdown = (reason) => shutdowns.push('config:' + reason);
+            """)
+            #expect(!ctx.hadException)
+
+            ctx.runShutdownHandlers(reason: .reload)
+            #expect(ctx.eval("shutdowns.join(',')")?.toString() == "config:reload,First:reload")
+        }
+
+        @Test("A Spoon whose shutdown() throws doesn't stop the others")
+        func testThrowingShutdownDoesNotStopOthers() throws {
+            let ctx = try LoadSpoonContext()
+            try writeRecordingSpoon("First", in: ctx)
+            try writeRecordingSpoon("Second", in: ctx, body: "throw new Error('shutdown boom');")
+            ctx.eval("globalThis.shutdowns = []; hs.spoons.load('First'); hs.spoons.load('Second')")
+            #expect(!ctx.hadException)
+
+            ctx.runShutdownHandlers(reason: .quit)
+            #expect(!ctx.hadException)
+            #expect(ctx.eval("shutdowns.join(',')")?.toString() == "Second:quit,First:quit")
+        }
+
+        @Test("Spoons without a shutdown() function are skipped")
+        func testSpoonsWithoutShutdownAreSkipped() throws {
+            let ctx = try LoadSpoonContext()
+            try writeRecordingSpoon("First", in: ctx)
+            try ctx.writeSpoonJSON(spoon: "Plain", name: "Plain")
+            try ctx.writeSpoonInit(spoon: "Plain", "module.exports = { shutdown: 'not a function' };")
+            ctx.eval("globalThis.shutdowns = []; hs.spoons.load('First'); hs.spoons.load('Plain')")
+            #expect(!ctx.hadException)
+
+            ctx.runShutdownHandlers(reason: .quit)
+            #expect(!ctx.hadException)
+            #expect(ctx.eval("shutdowns.join(',')")?.toString() == "First:quit")
         }
     }
 

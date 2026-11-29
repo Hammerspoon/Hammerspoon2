@@ -14,6 +14,7 @@ class MockJSEngine: JSEngineProtocol {
     var evalCalls: [(script: String, result: Any?)] = []
     var evalFromURLCalls: [(url: URL, wrapInIIFE: Bool, result: Any?)] = []
     var resetContextCalls: Int = 0
+    var shutdownReasons: [ShutdownReason] = []
     var hasContextValue: Bool = true
 
     // Mock storage for subscript
@@ -67,7 +68,8 @@ class MockJSEngine: JSEngineProtocol {
         return hasContextValue
     }
 
-    func shutdown() {
+    func shutdown(reason: ShutdownReason) {
+        shutdownReasons.append(reason)
         reset()
     }
 

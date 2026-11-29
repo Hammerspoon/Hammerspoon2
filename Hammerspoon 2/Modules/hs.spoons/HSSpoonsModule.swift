@@ -59,6 +59,10 @@ import JavaScriptCoreExtras
     /// exports itself. A Spoon without `bindings` keeps its own, if it has them. See the Spoons
     /// guide for the details.
     ///
+    /// If the object has a `shutdown()` method, it's called (with `this` bound to the object) just
+    /// before your config is torn down, with `"reload"` or `"quit"`, as `hs.onShutdown` is. Loaded
+    /// Spoons are shut down newest first, after `hs.onShutdown`.
+    ///
     /// `path` is for developing a Spoon: it loads the Spoon straight from that directory (such as
     /// a `.spoon2` bundle in your own checkout of its repository), instead of from `Spoons/`, so
     /// reloading your config picks up your changes. Nothing is installed or copied, and a Spoon
@@ -142,6 +146,10 @@ import JavaScriptCoreExtras
     /// source, ref and URL), and reinstall it if its version has changed. A Spoon installed from
     /// a pinned tag, commit or versioned URL doesn't change; install the newer one with
     /// `install(name, { ..., force: true })` instead.
+    ///
+    /// Only the files on disk change. If the Spoon is already loaded, it keeps running its old
+    /// version until your config is reloaded, which calls the old version's `shutdown()` (if it
+    /// has one) and then loads the new one.
     ///
     /// Besides the codes `install()` uses, the Promise rejects with `ENOTINSTALLED`, `ENOSOURCE`
     /// for a Spoon that wasn't installed by `install()` (or was since replaced some other way, such
@@ -227,8 +235,9 @@ import JavaScriptCoreExtras
     // so isUpdating is true as soon as it returns, and updateAll() counts once for its whole run.
     private var activeUpdates = 0
     // Names stored on this module's JS wrapper by load(), which may be overwritten by loading
-    // them again. Any other name the wrapper already has is one of the module's own members.
-    private var loadedNames: Set<String> = []
+    // them again. Any other name the wrapper already has is one of the module's own members. In
+    // the order they were first loaded, so their shutdown()s can be called newest first.
+    private var loadedNames: [String] = []
 
     required convenience init(engineID: UUID) {
         self.init(engineID: engineID, spoonManager: .shared)
@@ -375,8 +384,29 @@ import JavaScriptCoreExtras
         }
 
         namespace.setValue(result, forProperty: name)
-        loadedNames.insert(name)
+        if !loadedNames.contains(name) {
+            loadedNames.append(name)
+        }
         return result
+    }
+
+    // MARK: - Shutting down
+
+    /// Calls the `shutdown()` method of each loaded Spoon that has one, with `reason`, newest
+    /// first, so a Spoon that uses another is shut down before it. An exception from one is
+    /// logged, and doesn't stop the rest.
+    func callSpoonShutdowns(reason: ShutdownReason, in context: JSContext) {
+        guard let namespace = JSValue(object: self, in: context) else { return }
+        for name in loadedNames.reversed() {
+            guard let spoon = namespace.objectForKeyedSubscript(name), spoon.isObject,
+                  let shutdown = spoon.objectForKeyedSubscript("shutdown"), shutdown.isFunction else {
+                continue
+            }
+            AKDebug("hs.spoons: calling \(name).shutdown(\"\(reason.rawValue)\")")
+            ModuleRoot.callLoggingException("hs.spoons.\(name).shutdown()", in: context) {
+                spoon.invokeMethod("shutdown", withArguments: [reason.rawValue])
+            }
+        }
     }
 
     // MARK: - Installing

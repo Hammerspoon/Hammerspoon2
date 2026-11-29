@@ -11,6 +11,22 @@ import Foundation
 
 struct ManagerManagerTests {
 
+    // MARK: - Termination Tests
+
+    @Test("Terminating shuts the engine down because the app is quitting")
+    func testPrepareForTerminationQuits() {
+        let mockEngine = MockJSEngine()
+        let manager = ManagerManager(
+            engine: mockEngine,
+            settings: MockSettingsManager(),
+            fileSystem: MockFileSystem(),
+            configProblemNotifier: MockConfigProblemNotifier()
+        )
+
+        manager.prepareForTermination()
+        #expect(mockEngine.shutdownReasons == [.quit])
+    }
+
     // MARK: - Boot Tests
 
     @Test("Boot successfully with valid config file")
