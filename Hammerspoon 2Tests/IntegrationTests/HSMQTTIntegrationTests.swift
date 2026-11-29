@@ -784,6 +784,15 @@ struct HSMQTTTests {
             #expect(message == "the broker requires a client certificate, which is given as clientCertificate")
         }
 
+        @Test("A connection closed by a TLS failure, as the disconnected event reports it, is described the same way")
+        func testCloseReason() {
+            let missing = HSMQTTClient.describe(CloseReason.networkError(.tls(errSSLPeerCertUnknown)), hasClientCertificate: false)
+            #expect(missing == "the broker requires a client certificate, which is given as clientCertificate")
+
+            let rejected = HSMQTTClient.describe(CloseReason.networkError(.tls(errSSLPeerUnknownCA)), hasClientCertificate: true)
+            #expect(rejected.hasPrefix("the broker rejected the client certificate ("))
+        }
+
         @Test("Other TLS failures include the system's reason")
         func testOtherTLSFailure() {
             let message = HSMQTTClient.describe(NWError.tls(errSSLPeerProtocolVersion), hasClientCertificate: nil)

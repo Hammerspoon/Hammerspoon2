@@ -606,7 +606,7 @@ nonisolated enum HSMQTTClientEvent: String, HSEventName {
     }
 
     /// A user-facing description of why a connection closed
-    nonisolated private static func describe(_ reason: CloseReason?, hasClientCertificate: Bool?) -> String {
+    nonisolated static func describe(_ reason: CloseReason?, hasClientCertificate: Bool?) -> String {
         switch reason {
         case .networkError(let error): return describe(error, hasClientCertificate: hasClientCertificate)
         case .mqttError(let error): return describe(error)
