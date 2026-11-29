@@ -537,6 +537,29 @@ struct HSSpoonsLoadTests {
             #expect(ctx.eval("shutdowns.join(',')")?.toString() == "Second:quit,First:quit")
         }
 
+        @Test("A shutdown getter that runs too long is stopped, and the others still shut down")
+        func testRunawayShutdownGetterIsStopped() throws {
+            let ctx = try LoadSpoonContext()
+            try writeRecordingSpoon("First", in: ctx)
+            try ctx.writeSpoonJSON(spoon: "Second", name: "Second")
+            // Ends by itself, so a limit that doesn't work fails the test rather than hanging it
+            try ctx.writeSpoonInit(spoon: "Second", """
+                module.exports = {
+                    get shutdown() {
+                        var t = Date.now(); while (Date.now() - t < 3000) {}
+                        return function () {};
+                    }
+                };
+            """)
+            ctx.eval("globalThis.shutdowns = []; hs.spoons.load('First'); hs.spoons.load('Second')")
+            #expect(!ctx.hadException)
+
+            let start = Date()
+            ctx.runShutdownHandlers(reason: .quit, timeLimit: 0.2)
+            #expect(Date().timeIntervalSince(start) < 2)
+            #expect(ctx.eval("shutdowns.join(',')")?.toString() == "First:quit")
+        }
+
         @Test("Spoons without a shutdown() function are skipped")
         func testSpoonsWithoutShutdownAreSkipped() throws {
             let ctx = try LoadSpoonContext()

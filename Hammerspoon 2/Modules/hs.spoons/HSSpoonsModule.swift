@@ -398,12 +398,13 @@ import JavaScriptCoreExtras
     func callSpoonShutdowns(reason: ShutdownReason, in context: JSContext, timeLimit: TimeInterval) {
         guard let namespace = JSValue(object: self, in: context) else { return }
         for name in loadedNames.reversed() {
-            guard let spoon = namespace.objectForKeyedSubscript(name), spoon.isObject,
-                  let shutdown = spoon.objectForKeyedSubscript("shutdown"), shutdown.isFunction else {
-                continue
-            }
-            AKDebug("hs.spoons: calling \(name).shutdown(\"\(reason.rawValue)\")")
+            // The lookups are limited too: a getter is the Spoon's own JavaScript
             ModuleRoot.callShutdownHandler("hs.spoons.\(name).shutdown()", in: context, timeLimit: timeLimit) {
+                guard let spoon = namespace.objectForKeyedSubscript(name), spoon.isObject,
+                      let shutdown = spoon.objectForKeyedSubscript("shutdown"), shutdown.isFunction else {
+                    return
+                }
+                AKDebug("hs.spoons: calling \(name).shutdown(\"\(reason.rawValue)\")")
                 spoon.invokeMethod("shutdown", withArguments: [reason.rawValue])
             }
         }
