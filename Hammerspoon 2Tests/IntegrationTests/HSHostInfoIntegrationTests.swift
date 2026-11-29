@@ -122,8 +122,8 @@ struct HSHostInfoIntegrationTests {
         harness.expectTrue("cores.every(c => c.active >= 0 && c.active <= 100 && Math.abs(c.active + c.idle - 100) < 0.001)")
     }
 
-    @Test("cpuUsage() and cpuCoreUsage() reject an interval that isn't a positive number",
-          arguments: ["0", "-1", "'1'", "NaN", "Infinity", "null"])
+    @Test("cpuUsage() and cpuCoreUsage() reject an interval that isn't a positive number up to an hour",
+          arguments: ["0", "-1", "'1'", "NaN", "Infinity", "null", "3600.5", "1e100"])
     func rejectsBadInterval(argument: String) async throws {
         let (harness, _) = makeHarness()
         harness.eval("""
