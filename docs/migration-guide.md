@@ -141,7 +141,7 @@ for what changed within it.
 | `hs.hash` | → `hs.hashing` | absorbed base64, gained HMAC variants |
 | `hs.hid` (+`.led`) | → `hs.keyboard` | [details](#hshid--hskeyboard) |
 | `hs.hints` | Gone | no on-screen hint overlay |
-| `hs.host` (+`.locale`) | → several modules | [details](#hshost) |
+| `hs.host` (+`.locale`) | → `hs.hostinfo` and several other modules | [details](#hshost) |
 | `hs.hotkey` (+`.modal`) | Present | modal support present via JS, see below |
 | `hs.http` | Present | Promise-based, gained WebSocket client |
 | `hs.httpserver` | Present | bare server; see `hsminweb` note below |
@@ -312,8 +312,8 @@ you're looking for may exist under a name you wouldn't guess.
 
 ### hs.host
 
-v1's `hs.host` was a grab-bag of "info about this Mac." Its pieces landed in different v2
-modules, and a few have no home at all:
+v1's `hs.host` was a grab-bag of "info about this Mac." Hardware and load information lives in
+`hs.hostinfo`, the rest landed in different v2 modules, and a few have no home at all:
 
 | v1 `hs.host` function | v2 location |
 |---|---|
@@ -325,14 +325,20 @@ modules, and a few have no home at all:
 | `thermalState()` | `hs.power.thermalState` |
 | `volumeInformation()` | `hs.fs.volumes()` |
 | `idleTime()` | **No v2 equivalent found.** |
-| `cpuUsage()`/`cpuUsageTicks()` | **No v2 equivalent** (`hs.appinfo.cpuCount` is a static core count, not live usage) |
-| `vmStat()` | **No v2 equivalent** (`hs.appinfo.ramAmount` is static total RAM, not live pressure/paging) |
+| `cpuUsage()` | `hs.hostinfo.cpuUsage(seconds)` (whole machine) / `hs.hostinfo.cpuCoreUsage(seconds)` (per core), both returning a Promise |
+| `cpuUsageTicks()` | **No v2 equivalent** — raw tick counters wrap, so v2 only reports percentages via `cpuUsage()`/`cpuCoreUsage()` |
+| `vmStat()` | `hs.hostinfo.memoryUsage()` (in bytes, not pages), `hs.hostinfo.swapUsage()`, `hs.hostinfo.memoryPressure()` |
+| (none) | `hs.hostinfo.loadAverage()`, and `hs.hostinfo.on("memoryPressure", ...)` to be told when memory pressure changes |
 | `gpuVRAM()` | **No v2 equivalent found.** |
 | `interfaceStyle()` (light/dark mode) | **No v2 equivalent found.** |
 | `globallyUniqueString()`/`uuid()` | No dedicated method; JavaScriptCore's `crypto.randomUUID()` likely covers the practical need |
 
-If your config gated automations on idle time, CPU/memory pressure, or light/dark mode, there
-is currently nothing in v2 to read that from.
+v1's `cpuUsage()` took a callback; v2's returns a Promise that resolves after the sampling
+interval, so `const cpu = await hs.hostinfo.cpuUsage(1)` reads naturally. `memoryUsage()` reports
+bytes rather than v1's page counts, and adds Activity Monitor's `appMemory` and `cachedFiles`.
+
+If your config gated automations on idle time or light/dark mode, there is currently nothing in
+v2 to read that from.
 
 ### hs.ax (accessibility)
 
@@ -944,8 +950,8 @@ use `hs.application`/`hs.window` directly), `hs.dockicon`, `hs.expose`, `hs.hint
 `hs.layout`, `hs.tabs`, `hs.mjomatic` — see [Window management](#window-management) for what's
 salvageable from the JS enhancement layer's stub helpers.
 
-**System monitoring:** idle time, live CPU/memory usage, GPU VRAM, and light/dark-mode
-interface style — see [hs.host](#hshost) for the full breakdown of what did and didn't find a
+**System monitoring:** idle time, GPU VRAM, and light/dark-mode interface style (live
+CPU/memory usage is in `hs.hostinfo`) — see [hs.host](#hshost) for the full breakdown of what did and didn't find a
 new home.
 
 **Third-party hardware:** `hs.milight`, `hs.razer`, `hs.tangent` — niche peripherals, not

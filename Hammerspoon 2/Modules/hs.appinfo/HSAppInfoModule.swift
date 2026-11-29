@@ -30,8 +30,6 @@ struct HSAppInfoData {
     let environment = ProcessInfo.processInfo.environment
     let osVersion = ProcessInfo.processInfo.operatingSystemVersionString
     let osVersionParts = ProcessInfo.processInfo.operatingSystemVersion
-    let cpuCount = ProcessInfo.processInfo.processorCount
-    let ramAmount: Int = Int(ProcessInfo.processInfo.physicalMemory / 1024 / 1024 / 1024)
 
 }
 
@@ -176,20 +174,6 @@ struct HSAppInfoData {
     /// console.log(v.major + "." + v.minor + "." + v.patch)
     /// ```
     @objc var osVersionParts: [String: Int] { get }
-
-    /// The number of logical CPU cores available on this Mac
-    /// - Example:
-    /// ```js
-    /// console.log(hs.appinfo.cpuCount)
-    /// ```
-    @objc var cpuCount: Int { get }
-
-    /// The amount of physical RAM installed on this Mac, in gigabytes
-    /// - Example:
-    /// ```js
-    /// console.log(hs.appinfo.ramAmount)
-    /// ```
-    @objc var ramAmount: Int { get }
 }
 
 @_documentation(visibility: private)
@@ -227,8 +211,6 @@ struct HSAppInfoData {
             "minor": appData.osVersionParts.minorVersion,
             "patch": appData.osVersionParts.patchVersion
             ]
-        _cpuCount = appData.cpuCount
-        _ramAmount = appData.ramAmount
 
         super.init()
         AKGarbage("Init of \(moduleName): \(engineID)")
@@ -265,8 +247,6 @@ struct HSAppInfoData {
     private let _environment: [String: String]
     private let _osVersion: String
     private let _osVersionParts: [String: Int]
-    private let _cpuCount: Int
-    private let _ramAmount: Int
 
     // MARK: - Public API
 
@@ -307,6 +287,4 @@ struct HSAppInfoData {
     @objc var environment: [String: String] { _environment }
     @objc var osVersion: String { _osVersion }
     @objc var osVersionParts: [String: Int] { _osVersionParts }
-    @objc var cpuCount: Int { _cpuCount }
-    @objc var ramAmount: Int { _ramAmount }
 }

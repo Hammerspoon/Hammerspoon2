@@ -167,6 +167,7 @@ import JavaScriptCoreExtras
 
     // Modules
     @objc var appinfo: HSAppInfoModule { get }
+    @objc var hostinfo: HSHostInfoModule { get }
     @objc var application: HSApplicationModule { get }
     @objc var chooser: HSChooserModule { get }
     @objc var docs: HSDocsModule { get }
@@ -496,6 +497,7 @@ import JavaScriptCoreExtras
     // Modules
     // swiftlint:disable colon opening_brace comma
     @objc var appinfo:      HSAppInfoModule         { getOrCreate(name: "appinfo",      type: HSAppInfoModule.self)}
+    @objc var hostinfo:     HSHostInfoModule        { getOrCreate(name: "hostinfo",     type: HSHostInfoModule.self)}
     @objc var application:  HSApplicationModule     { getOrCreate(name: "application",  type: HSApplicationModule.self)}
     @objc var chooser:      HSChooserModule         { getOrCreate(name: "chooser",      type: HSChooserModule.self)}
     @objc var docs:         HSDocsModule            { getOrCreate(name: "docs",         type: HSDocsModule.self)}
