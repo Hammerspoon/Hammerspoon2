@@ -453,9 +453,9 @@ struct HSSpoonsLoadTests {
     struct AutoShutdownTests {
         /// Writes a Spoon whose shutdown() records its name and reason in the global `shutdowns`,
         /// then runs `body`
-        private func writeRecordingSpoon(_ name: String, in ctx: LoadSpoonContext, body: String = "") throws {
-            try ctx.writeSpoonJSON(spoon: name, name: name)
-            try ctx.writeSpoonInit(spoon: name, """
+        private func writeRecordingSpoon(_ name: String, in ctx: LoadSpoonContext, under parent: String = "Spoons", body: String = "") throws {
+            try ctx.writeSpoonJSON(spoon: name, under: parent, name: name)
+            try ctx.writeSpoonInit(spoon: name, under: parent, """
                 module.exports = {
                     shutdown: function (reason) {
                         globalThis.shutdowns.push(this.name + ':' + reason);
@@ -492,6 +492,41 @@ struct HSSpoonsLoadTests {
             ctx.runShutdownHandlers(reason: .quit)
             ctx.runShutdownHandlers(reason: .quit)
             #expect(ctx.eval("shutdowns.join(',')")?.toString() == "Third:quit,Second:quit,First:quit")
+        }
+
+        @Test("A Spoon whose name is loaded again as a different object is still shut down")
+        func testReplacedSpoonIsStillShutDown() throws {
+            let ctx = try LoadSpoonContext()
+            try writeRecordingSpoon("First", in: ctx, body: "shutdowns.push('installed');")
+            try writeRecordingSpoon("First", in: ctx, under: "dev", body: "shutdowns.push('dev');")
+            ctx.eval("""
+                globalThis.shutdowns = [];
+                hs.spoons.load('First');
+                hs.spoons.load('First', { path: 'dev/First' });
+                hs.spoons.First = {};
+            """)
+            #expect(!ctx.hadException)
+
+            ctx.runShutdownHandlers(reason: .quit)
+            #expect(ctx.eval("shutdowns.join(',')")?.toString() == "First:quit,dev,First:quit,installed")
+        }
+
+        @Test("A loaded Spoon nothing else references is still shut down after garbage collection")
+        func testUnreferencedSpoonSurvivesGC() throws {
+            let ctx = try LoadSpoonContext()
+            try writeRecordingSpoon("First", in: ctx)
+            try writeRecordingSpoon("First", in: ctx, under: "dev")
+            // Loading the dev copy replaces hs.spoons.First, so only require()'s cache and
+            // hs.spoons itself still hold the installed one
+            autoreleasepool {
+                _ = ctx.eval("""
+                    void (globalThis.shutdowns = [], hs.spoons.load('First'), hs.spoons.load('First', { path: 'dev/First' }));
+                """)
+            }
+            ctx.collectGarbage()
+
+            ctx.runShutdownHandlers(reason: .reload)
+            #expect(ctx.eval("shutdowns.join(',')")?.toString() == "First:reload,First:reload")
         }
 
         @Test("hs.onShutdown is called before the Spoons' shutdown()")

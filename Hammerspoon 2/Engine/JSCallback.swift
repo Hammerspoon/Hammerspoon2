@@ -43,15 +43,17 @@ final class JSCallback {
 
     /// Creates a JSCallback for a value passed through the JS→Swift bridge.
     ///
-    /// Returns nil if the value is not an object/function.
-    init?(value: JSValue, owner: AnyObject, silentOnUndefined: Bool = false) {
+    /// Returns nil if the value is not a function (or, with `allowsAnyObject`, not an object).
+    /// - Parameter allowsAnyObject: Hold any JS object, not just a function, e.g. a Spoon whose
+    ///   methods are called later. It gets the same lifetime handling as a callback.
+    init?(value: JSValue, owner: AnyObject, silentOnUndefined: Bool = false, allowsAnyObject: Bool = false) {
         if silentOnUndefined && (value.isUndefined || value.isNull) {
             // We were called from a place that allows optional callbacks, so we silently return with no error.
             // Both undefined (argument omitted) and null (explicitly "no callback") mean the same thing here.
             return nil
         }
-        guard value.isFunction else {
-            AKError("Unable to create JSCallback: value is not a function")
+        guard allowsAnyObject ? value.isObject : value.isFunction else {
+            AKError("Unable to create JSCallback: value is not \(allowsAnyObject ? "an object" : "a function")")
             return nil
         }
         guard let context = value.context, let currentVM = context.virtualMachine else {
