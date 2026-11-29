@@ -186,6 +186,32 @@ import AVFoundation
     /// })
     /// ```
     @objc func requestReminders() -> JSPromise?
+
+    /// Check if the app may speak with the Personal Voices the user has created, which `hs.speech` can then use.
+    ///
+    /// Personal Voice is an accessibility feature that creates a synthesized voice that sounds like the user. Voices are created in
+    /// **System Settings → Accessibility → Personal Voice**.
+    /// - Returns: true if permission is granted, false otherwise (including on a Mac that doesn't support Personal Voice)
+    /// - Example:
+    /// ```js
+    /// console.log(hs.permissions.checkPersonalVoice())
+    /// ```
+    @objc func checkPersonalVoice() -> Bool
+
+    /// Request permission to speak with the user's Personal Voices (shows the system dialog if the user has not yet decided).
+    ///
+    /// The dialog only appears if "Allow applications to use your Personal Voice" is turned on in
+    /// **System Settings → Accessibility → Personal Voice**; otherwise the Promise resolves to false.
+    /// Once granted, the user's Personal Voices are listed by `hs.speech.voices()`, with `isPersonalVoice` set.
+    /// - Returns: {Promise<boolean>} A Promise that resolves to true if granted, false if denied or unsupported
+    /// - Example:
+    /// ```js
+    /// hs.permissions.requestPersonalVoice().then(granted => {
+    ///     const mine = hs.speech.voices().find(v => v.isPersonalVoice)
+    ///     if (granted && mine) hs.speech.speak("This is my voice", { voice: mine.identifier })
+    /// })
+    /// ```
+    @objc func requestPersonalVoice() -> JSPromise?
 }
 
 // MARK: - Implementation
@@ -346,6 +372,21 @@ import AVFoundation
         guard let context = JSContext.current() else { return nil }
         return wrapAsyncInJSPromise(in: context) { holder in
             PermissionsManager.shared.request(.reminders) { result in
+                Task { @MainActor in holder.resolveWith(result) }
+            }
+        }
+    }
+
+    // MARK: - Personal Voice
+
+    @objc func checkPersonalVoice() -> Bool {
+        return PermissionsManager.shared.check(.personalVoice)
+    }
+
+    @objc func requestPersonalVoice() -> JSPromise? {
+        guard let context = JSContext.current() else { return nil }
+        return wrapAsyncInJSPromise(in: context) { holder in
+            PermissionsManager.shared.request(.personalVoice) { result in
                 Task { @MainActor in holder.resolveWith(result) }
             }
         }
