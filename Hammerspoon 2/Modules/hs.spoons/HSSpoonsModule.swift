@@ -235,13 +235,9 @@ import JavaScriptCoreExtras
     // so isUpdating is true as soon as it returns, and updateAll() counts once for its whole run.
     private var activeUpdates = 0
     // Names stored on this module's JS wrapper by load(), which may be overwritten by loading
-    // them again. Any other name the wrapper already has is one of the module's own members.
-    private var loadedNames: Set<String> = []
-    // Every distinct object load() has returned, oldest first, so their shutdown()s can be called
-    // newest first. The objects themselves rather than their names, since a name can be loaded
-    // again as a different object (e.g. from a `path`) or reassigned. Owned by this module, whose
-    // wrapper ModuleRoot pins, so they live until shutdown() without retaining the context.
-    private var loadedSpoons: [(name: String, object: JSCallback)] = []
+    // them again. Any other name the wrapper already has is one of the module's own members. In
+    // the order they were first loaded, so their shutdown()s can be called newest first.
+    private var loadedNames: [String] = []
 
     required convenience init(engineID: UUID) {
         self.init(engineID: engineID, spoonManager: .shared)
@@ -264,10 +260,6 @@ import JavaScriptCoreExtras
         operations.removeAll()
         session.invalidateAndCancel()
         loadedNames.removeAll()
-        for spoon in loadedSpoons {
-            spoon.object.detach(from: self)
-        }
-        loadedSpoons.removeAll()
         use = nil
         _installBindHotkeys = nil
     }
@@ -392,24 +384,21 @@ import JavaScriptCoreExtras
         }
 
         namespace.setValue(result, forProperty: name)
-        loadedNames.insert(name)
-        // require() caches init.js, so loading the same Spoon again returns the same object
-        if !loadedSpoons.contains(where: { $0.object.value?.isEqual(to: result) == true }),
-           let object = JSCallback(value: result, owner: self, allowsAnyObject: true) {
-            loadedSpoons.append((name: name, object: object))
+        if !loadedNames.contains(name) {
+            loadedNames.append(name)
         }
         return result
     }
 
     // MARK: - Shutting down
 
-    /// Calls the `shutdown()` method of each object `load()` has returned that has one, with
-    /// `reason`, newest first, so a Spoon that uses another is shut down before it. Each object
-    /// is shut down once, even if its name has since been loaded again as a different object. An exception from one is
+    /// Calls the `shutdown()` method of each loaded Spoon that has one, with `reason`, newest
+    /// first, so a Spoon that uses another is shut down before it. An exception from one is
     /// logged, and doesn't stop the rest.
     func callSpoonShutdowns(reason: ShutdownReason, in context: JSContext) {
-        for (name, object) in loadedSpoons.reversed() {
-            guard let spoon = object.value,
+        guard let namespace = JSValue(object: self, in: context) else { return }
+        for name in loadedNames.reversed() {
+            guard let spoon = namespace.objectForKeyedSubscript(name), spoon.isObject,
                   let shutdown = spoon.objectForKeyedSubscript("shutdown"), shutdown.isFunction else {
                 continue
             }
