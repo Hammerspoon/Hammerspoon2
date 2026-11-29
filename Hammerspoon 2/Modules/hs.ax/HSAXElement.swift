@@ -260,8 +260,9 @@ import AXSwift
     ///
     /// If the Accessibility API refuses the request, this throws an `Error` whose message says why, and whose
     /// `code` property is the Accessibility error's name, e.g. `"kAXErrorIllegalArgument"` (the parameter isn't
-    /// valid, such as a range beyond the end of the text) or `"kAXErrorParameterizedAttributeUnsupported"`. A
-    /// parameter of the wrong type for one of the attributes above throws an `Error` with no `code`.
+    /// valid, such as a range beyond the end of the text) or `"kAXErrorCannotComplete"` (the application didn't
+    /// respond). An attribute the element doesn't support is not an error: it returns `null`. A parameter of the
+    /// wrong type for one of the attributes above throws an `Error` with no `code`.
     /// - Parameters:
     ///   - attribute: The parameterized attribute name
     ///   - parameter: {HSAXRange | number | number[] | HSPoint | HSSize | HSAXElement} The parameter to pass
@@ -560,9 +561,13 @@ import AXSwift
         let attr = UIElement.Attribute(rawValue: attribute)
 
         do {
-            // unbridgeValue() packs geometry and ranges into AXValues, which AXSwift passes through as they are
+            // unbridgeValue() packs geometry and ranges into AXValues, which AXSwift passes through as they are.
+            // AXSwift returns nil for kAXErrorNoValue and kAXErrorAttributeUnsupported (what AppKit reports)
             let value: Any? = try element.parameterizedAttribute(attr, param: unbridgeValue(object))
             return value.map { bridgeValue($0) }
+        } catch .parameterizedAttributeUnsupported {
+            // Some applications report an unsupported attribute this way instead, so treat it the same
+            return nil
         } catch {
             throwJSError("hs.ax parameterizedAttributeValue(): failed to get \(attribute): \(error.explanation) (\(error.constantName))",
                          code: error.constantName)
@@ -643,7 +648,10 @@ import AXSwift
         // Likewise, the items of an array-valued attribute (e.g. AXSelectedTextRanges) are left as raw AXValues
         if CFGetTypeID(cfValue) == AXValueGetTypeID() {
             // swiftlint:disable:next force_cast
-            return bridgeValue(unpackAXValue(cfValue as! AXValue))
+            guard let unpacked = unpackAXValue(cfValue as! AXValue) else {
+                return value
+            }
+            return bridgeValue(unpacked)
         }
         if let point = value as? CGPoint {
             return point.toBridge()
@@ -702,11 +710,11 @@ import AXSwift
         return value
     }
 
-    /// The Swift struct an AXValue holds, or the AXValue itself if it's of a type we don't know
-    private func unpackAXValue(_ value: AXValue) -> Any {
-        func unpack<T>(_ initial: T) -> Any {
+    /// The Swift struct an AXValue holds, or nil if it's of a type we don't know or can't be read
+    private func unpackAXValue(_ value: AXValue) -> Any? {
+        func unpack<T>(_ initial: T) -> Any? {
             var result = initial
-            return AXValueGetValue(value, AXValueGetType(value), &result) ? result : value
+            return AXValueGetValue(value, AXValueGetType(value), &result) ? result : nil
         }
         switch AXValueGetType(value) {
         case .cgPoint: return unpack(CGPoint.zero)
@@ -714,7 +722,7 @@ import AXSwift
         case .cgRect: return unpack(CGRect.zero)
         case .cfRange: return unpack(CFRange())
         case .axError: return unpack(AXError.success)
-        default: return value
+        default: return nil
         }
     }
 
