@@ -70,7 +70,7 @@ import JavaScriptCoreExtras
     @objc func waitUntilExit()
 
     /// Wait for the task to complete (blocking), for at most the given time
-    /// - Parameter timeout: The most time to wait, in seconds. Anything that isn't a finite positive number (including `Infinity`) doesn't wait
+    /// - Parameter timeout: {number} The most time to wait, in seconds. Anything that isn't a finite positive number (including `Infinity`) doesn't wait
     /// - Returns: `true` if the task isn't running any more, `false` if it was still running when the time ran out
     /// - Note: Prefer this to `waitUntilExit()` where a task that never finishes would be a problem, e.g. in `hs.onShutdown`
     /// - Example:
@@ -80,7 +80,7 @@ import JavaScriptCoreExtras
     ///     t.terminate()
     /// }
     /// ```
-    @objc func waitForExit(_ timeout: Double) -> Bool
+    @objc func waitForExit(_ timeout: JSValue) -> Bool
 
     /// Write data to the task's stdin
     /// - Parameter data: The string data to write
@@ -409,10 +409,13 @@ import JavaScriptCoreExtras
         process?.waitUntilExit()
     }
 
-    @objc func waitForExit(_ timeout: Double) -> Bool {
+    // A JSValue rather than a Double, so values that aren't numbers (e.g. true or "60") don't wait
+    // instead of being converted to one
+    @objc func waitForExit(_ timeout: JSValue) -> Bool {
         guard let process else { return true }
+        let requested = timeout.isNumber ? timeout.toDouble() : 0
         // Capped, because .seconds() traps on a value too large for a Duration
-        let seconds = timeout.isFinite ? min(max(0, timeout), 1e9) : 0
+        let seconds = requested.isFinite ? min(max(0, requested), 1e9) : 0
         let clock = ContinuousClock()
         let deadline = clock.now.advanced(by: .seconds(seconds))
         while process.isRunning {

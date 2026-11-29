@@ -239,6 +239,15 @@ import JavaScriptCore
         #expect(harness.evalBool("slow.waitForExit(NaN)") == false)
         #expect(harness.evalBool("slow.waitForExit(Infinity)") == false)
         #expect(Date().timeIntervalSince(start) < 2)
+
+        // JavaScriptCore would convert some of these to positive numbers, but they aren't numbers
+        let beforeNonNumbers = Date()
+        for value in ["true", "'60'", "[60]", "new Number(60)", "null", "undefined", ""] {
+            #expect(harness.evalBool("slow.waitForExit(\(value))") == false, "waitForExit(\(value))")
+        }
+        #expect(!harness.hasException)
+        #expect(Date().timeIntervalSince(beforeNonNumbers) < 0.5)
+
         harness.eval("slow.terminate()")
         // A huge timeout is still a valid one
         #expect(harness.evalBool("slow.waitForExit(1e300)") == true)
