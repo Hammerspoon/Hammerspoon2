@@ -319,7 +319,8 @@ import AppKit
     ///
     /// Keys must be UTI type strings; values may be strings or binary data (`Uint8Array`, typed
     /// array, or `ArrayBuffer`). This is how you provide both a plain-text fallback and richer or
-    /// binary representations in a single clipboard operation.
+    /// binary representations in a single clipboard operation. Values of any other type are skipped,
+    /// with a warning in the Console.
     ///
     /// - Parameter representations: {Record<string, string | Uint8Array | ArrayBuffer>} A JavaScript object mapping UTI strings to strings or raw bytes
     /// - Returns: true if the write succeeded
@@ -344,6 +345,7 @@ import AppKit
     /// Items with other representations as well are written as raw data.
     ///
     /// If any item isn't an object with at least one string or binary value, nothing is written.
+    /// Within an item, values that aren't strings or binary data are skipped, with a warning in the Console.
     /// - Parameter items: {Array<Record<string, string | Uint8Array | ArrayBuffer>>} Array of item objects mapping UTI strings to strings or raw bytes
     /// - Returns: true if the write succeeded
     /// - Example:
@@ -638,7 +640,7 @@ nonisolated enum HSPasteboardEvent: String, HSEventName {
     }
 
     @objc func writeObjects(_ representations: JSValue) -> Bool {
-        guard let item = Self.makePasteboardItem(from: representations) else {
+        guard let item = Self.makePasteboardItem(from: representations, caller: "hs.pasteboard.writeObjects()") else {
             AKWarning("hs.pasteboard.writeObjects(): No valid UTI/payload pairs found in the provided object")
             return false
         }
@@ -662,7 +664,7 @@ nonisolated enum HSPasteboardEvent: String, HSEventName {
         var pasteboardObjects: [any NSPasteboardWriting] = []
         for index in 0..<Int(count) {
             guard let entry = items.atIndex(index),
-                  let object = Self.makePasteboardWriting(from: entry) else {
+                  let object = Self.makePasteboardWriting(from: entry, caller: "hs.pasteboard.writeItems(): Item \(index)") else {
                 AKWarning("hs.pasteboard.writeItems(): Item \(index) has no valid UTI/payload pairs, so nothing was written")
                 return false
             }
@@ -670,7 +672,12 @@ nonisolated enum HSPasteboardEvent: String, HSEventName {
         }
 
         NSPasteboard.general.clearContents()
-        return NSPasteboard.general.writeObjects(pasteboardObjects)
+        guard NSPasteboard.general.writeObjects(pasteboardObjects) else {
+            let written = NSPasteboard.general.pasteboardItems?.count ?? 0
+            AKWarning("hs.pasteboard.writeItems(): The pasteboard refused the write; \(written) of \(pasteboardObjects.count) items are on it")
+            return false
+        }
+        return true
     }
 
     // MARK: - Helpers
@@ -686,7 +693,8 @@ nonisolated enum HSPasteboardEvent: String, HSEventName {
     ///
     /// Single-entry `public.file-url` items are returned as `NSURL` so AppKit attaches proper
     /// pasteboard sandbox extensions for file pasting.
-    private static func makePasteboardWriting(from value: JSValue) -> (any NSPasteboardWriting)? {
+    /// - Parameter caller: Where the item came from, to begin any warning with
+    private static func makePasteboardWriting(from value: JSValue, caller: String) -> (any NSPasteboardWriting)? {
         guard isItemObject(value) else { return nil }
 
         let keys = value.ownEnumerableKeys
@@ -705,19 +713,26 @@ nonisolated enum HSPasteboardEvent: String, HSEventName {
             }
         }
 
-        return makePasteboardItem(from: value)
+        return makePasteboardItem(from: value, caller: caller)
     }
 
     /// Build an `NSPasteboardItem` from a plain JS object mapping UTI strings to
     /// string or binary (`Uint8Array`, typed array, or `ArrayBuffer`) payloads.
-    private static func makePasteboardItem(from value: JSValue) -> NSPasteboardItem? {
+    ///
+    /// Values of any other type are skipped, with a warning if the rest of the item is still written.
+    /// - Parameter caller: Where the item came from, to begin any warning with
+    private static func makePasteboardItem(from value: JSValue, caller: String) -> NSPasteboardItem? {
         guard isItemObject(value) else { return nil }
 
         let item = NSPasteboardItem()
         var wroteAtLeastOne = false
+        var skipped: [String] = []
 
         for uti in value.ownEnumerableKeys {
-            guard let entry = value.forProperty(uti) else { continue }
+            guard let entry = value.forProperty(uti) else {
+                skipped.append(uti)
+                continue
+            }
             let pasteboardType = NSPasteboard.PasteboardType(uti)
             if let data = entry.typedArrayData {
                 item.setData(data, forType: pasteboardType)
@@ -725,10 +740,16 @@ nonisolated enum HSPasteboardEvent: String, HSEventName {
             } else if entry.isString, let str = entry.toString() {
                 item.setString(str, forType: pasteboardType)
                 wroteAtLeastOne = true
+            } else {
+                skipped.append(uti)
             }
         }
 
-        return wroteAtLeastOne ? item : nil
+        guard wroteAtLeastOne else { return nil }
+        if !skipped.isEmpty {
+            AKWarning("\(caller): Skipped \(skipped.joined(separator: ", ")), whose values aren't strings or binary data")
+        }
+        return item
     }
 
     // MARK: - Introspection

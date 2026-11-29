@@ -728,6 +728,48 @@ struct HSPasteboardTests {
             }
         }
 
+        @Test("writeItems and writeObjects write the rest of an item and warn about values they skip")
+        func testSkippedValuesWarn() async {
+            let itemsUTI = "com.example.skipped-items-\(UUID().uuidString)"
+            let objectsUTI = "com.example.skipped-objects-\(UUID().uuidString)"
+
+            withSavedPasteboard {
+                let harness = makeHarness()
+                #expect(harness.evalBool("""
+                    hs.pasteboard.writeItems([{ "public.utf8-plain-text": "kept", "\(itemsUTI)": 42 }])
+                """) == true)
+                harness.expectEqual("hs.pasteboard.readString()", "kept")
+                harness.expectFalse("hs.pasteboard.hasType('\(itemsUTI)')")
+
+                #expect(harness.evalBool("""
+                    hs.pasteboard.writeObjects({ "public.utf8-plain-text": "also kept", "\(objectsUTI)": { nested: true } })
+                """) == true)
+                harness.expectEqual("hs.pasteboard.readString()", "also kept")
+                #expect(!harness.hasException)
+            }
+
+            // AKWarning reaches the log on a main-actor Task, so wait for it
+            func warnings() -> [String] {
+                HammerspoonLog.shared.entries(minimumLevel: .Warning).map(\.msg)
+            }
+            #expect(await waitUntil {
+                warnings().contains("hs.pasteboard.writeItems(): Item 0: Skipped \(itemsUTI), whose values aren't strings or binary data")
+            })
+            #expect(await waitUntil {
+                warnings().contains("hs.pasteboard.writeObjects(): Skipped \(objectsUTI), whose values aren't strings or binary data")
+            })
+        }
+
+        /// Spins the main run loop until `condition` is true, or a second has passed
+        private func waitUntil(_ condition: () -> Bool) async -> Bool {
+            let deadline = Date().addingTimeInterval(1)
+            while !condition() {
+                if Date() > deadline { return false }
+                try? await Task.sleep(for: .milliseconds(10))
+            }
+            return true
+        }
+
         @Test("readItems reads nothing when options.types is not an array of strings")
         func testReadItemsMalformedTypes() {
             withSavedPasteboard {
