@@ -31,12 +31,35 @@
 </ul>
 {% endif %}
 
+{% if module.typedefs and module.typedefs.length > 0 %}
+<h2 class="section-heading">Object Types</h2>
+<p style="color: var(--text-secondary); font-size: 0.9375rem; margin-bottom: 0.75rem;">Plain JavaScript objects that this module's methods and properties take or return:</p>
+{% for typedef in module.typedefs %}
+<div class="property object-type" id="{{ typedef.name }}">
+    <h3><a href="#{{ typedef.name }}">{{ typedef.name }}</a></h3>
+    <div class="description">{{ typedef.description | markdown | safe }}</div>
+    <table class="params-table">
+        <thead>
+            <tr>
+                <th>Field</th>
+                <th>Type</th>
+                <th>Description</th>
+            </tr>
+        </thead>
+        <tbody>
+            {{ treeRows(typedef.fields | paramRows) }}
+        </tbody>
+    </table>
+</div>
+{% endfor %}
+{% endif %}
+
 <h2 class="section-heading">Properties</h2>
 {% if module.properties and module.properties.length > 0 %}
     {% for prop in module.properties %}
     <div class="property" id="{{ prop.name }}">
         <h3><a href="#{{ prop.name }}">{{ module.name }}.{{ prop.name }}</a></h3>
-        <div class="prop-type">{{ prop.tsType or (prop.signature | extractPropertyType | formatType) }}</div>
+        <div class="prop-type">{{ (prop.tsType or (prop.signature | extractPropertyType | formatType)) | linkTypes }}</div>
         <div class="description">{{ prop.description | markdown | safe }}</div>
         {% if prop | githubSourceUrl %}
         <div class="source-link">
@@ -79,7 +102,7 @@
         <div class="card-section-label">Returns</div>
         {% if method.returns %}
         {% set returnTree = method.returns | returnTree %}
-        <div class="return-type">{{ returnTree.type }}</div>
+        <div class="return-type">{{ returnTree.type | linkTypes }}</div>
         <div class="return-desc">{{ method.returns.description | inlineMarkdown | safe }}</div>
         {% if returnTree.rows.length > 0 %}
         <table class="params-table returns-table">

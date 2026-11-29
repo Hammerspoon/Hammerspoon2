@@ -27,6 +27,11 @@ import IOBluetooth
 ///     if (d.batteryLevel !== null) console.log(d.name + ": " + d.batteryLevel + "%")
 /// })
 /// ```
+///
+/// - Typedef HSBluetoothBatteryLevels: The battery levels of a device with several batteries, each a percentage. Only the ones the device reports are present
+///   - left?: {number} The left earbud's battery
+///   - right?: {number} The right earbud's battery
+///   - case?: {number} The case's battery
 @objc protocol HSBluetoothDeviceAPI: HSTypeAPI, JSExport {
     /// The type name for JavaScript introspection. Always `"HSBluetoothDevice"`.
     @objc var typeName: String { get }
@@ -126,9 +131,7 @@ import IOBluetooth
     /// ```
     @objc var batteryLevel: NSNumber? { get }
 
-    /// The individual battery levels of a device with several batteries, such as earbuds and their case, or `null` if it has only one (or none is known).
-    ///
-    /// The object has any of `left`, `right` and `case`, each a percentage.
+    /// {HSBluetoothBatteryLevels | null} The individual battery levels of a device with several batteries, such as earbuds and their case, or `null` if it has only one (or none is known).
     /// - Example:
     /// ```js
     /// const levels = airpods.batteryLevels
@@ -236,7 +239,16 @@ import IOBluetooth
     /// Returns a plain object describing this device, for JSON serialisation
     ///
     /// `JSON.stringify()` calls this automatically, so you rarely need to call it yourself.
-    /// - Returns: An object with the device's `name`, `address`, `isPaired`, `isConnected`, `rssi`, `batteryLevel`, `batteryLevels`, `majorClass` and `minorClass`
+    /// - Returns: An object describing the device, with the values of its properties of the same names
+    ///   - name: {string | null}
+    ///   - address: {string}
+    ///   - isPaired: {boolean}
+    ///   - isConnected: {boolean}
+    ///   - rssi: {number | null}
+    ///   - batteryLevel: {number | null}
+    ///   - batteryLevels: {HSBluetoothBatteryLevels | null}
+    ///   - majorClass: {number}
+    ///   - minorClass: {number}
     /// - Example:
     /// ```js
     /// console.log(JSON.stringify(hs.bluetooth.pairedDevices(), null, 2))

@@ -229,22 +229,20 @@ private func stringArgument(_ value: JSValue, name: String, in context: JSContex
 @objc protocol DatabaseSyncAPI: HSTypeAPI, JSExport {
     /// Opens a SQLite database.
     ///
-    /// Supported options, all optional:
-    /// - `open` (boolean, default `true`): open the database now. If `false`, call `open()` later.
-    /// - `readOnly` (boolean, default `false`): open the database read-only.
-    /// - `enableForeignKeyConstraints` (boolean, default `true`): enforce foreign key constraints.
-    /// - `enableDoubleQuotedStringLiterals` (boolean, default `false`): accept double-quoted string literals.
-    /// - `timeout` (integer, default `0`): milliseconds to wait for a locked database before failing.
-    /// - `readBigInts` (boolean, default `false`): read INTEGER values as `BigInt`s.
-    /// - `returnArrays` (boolean, default `false`): return rows as arrays instead of objects.
-    /// - `allowBareNamedParameters` (boolean, default `true`): allow named parameters without their prefix character.
-    /// - `allowUnknownNamedParameters` (boolean, default `false`): ignore named parameters that the statement doesn't use.
-    ///
     /// Statements prepared on this database start with its `readBigInts`, `returnArrays`,
     /// `allowBareNamedParameters` and `allowUnknownNamedParameters` settings.
     /// - Parameters:
     ///   - path: {string} The path of the database file, or `":memory:"` for an in-memory database. A leading `~` is expanded to the home directory. Relative paths are relative to Hammerspoon's working directory, so use absolute paths.
-    ///   - options?: {Record<string, any>} The options described above
+    ///   - options?: How to open the database
+    ///     - open?: {boolean} Open the database now. If `false`, call `open()` later. Defaults to `true`
+    ///     - readOnly?: {boolean} Open the database read-only. Defaults to `false`
+    ///     - enableForeignKeyConstraints?: {boolean} Enforce foreign key constraints. Defaults to `true`
+    ///     - enableDoubleQuotedStringLiterals?: {boolean} Accept double-quoted string literals. Defaults to `false`
+    ///     - timeout?: {number} Milliseconds to wait for a locked database before failing. Defaults to `0`
+    ///     - readBigInts?: {boolean} Read INTEGER values as `BigInt`s. Defaults to `false`
+    ///     - returnArrays?: {boolean} Return rows as arrays instead of objects. Defaults to `false`
+    ///     - allowBareNamedParameters?: {boolean} Allow named parameters without their prefix character. Defaults to `true`
+    ///     - allowUnknownNamedParameters?: {boolean} Ignore named parameters that the statement doesn't use. Defaults to `false`
     /// - Example:
     /// ```js
     /// const { DatabaseSync } = require('node:sqlite')

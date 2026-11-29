@@ -323,7 +323,7 @@ nonisolated enum HSMQTTClientEvent: String, HSEventName {
                     let result = try await body()
                     if !isDestroyed { holder.resolveWith(result) }
                 } catch {
-                    if !isDestroyed { holder.rejectWithMessage("hs.mqtt client.\(method)(): \(Self.describe(error))") }
+                    if !isDestroyed { holder.rejectWithMessage("hs.mqtt client.\(method)(): \(describe(error))") }
                 }
             }
         }
@@ -360,7 +360,7 @@ nonisolated enum HSMQTTClientEvent: String, HSEventName {
                     try? await self.connection.close()
                     self.connectionState = .disconnected
                 }
-                throw error
+                throw Self.connectFailure(error, hasClientCertificate: self.hasClientCertificate)
             }
         }
     }
@@ -488,7 +488,7 @@ nonisolated enum HSMQTTClientEvent: String, HSEventName {
         case (.closed(let reason), _, .reconnecting) where waitsForNetwork(reason):
             AKDebug("hs.mqtt: \(toString()) is waiting for the network to return")
         case (.closed(let reason), _, .connected), (.closed(let reason), _, .reconnecting):
-            let description = Self.describe(reason)
+            let description = describe(reason)
             AKDebug("hs.mqtt: \(toString()) lost its connection: \(description)")
             connectionState = .disconnected
             fire(.disconnected, [description])
@@ -529,8 +529,38 @@ nonisolated enum HSMQTTClientEvent: String, HSEventName {
         return qos
     }
 
-    /// A user-facing description of an error from swift-mqtt, Network.framework or hs.mqtt itself
-    nonisolated static func describe(_ error: Error) -> String {
+    /// Whether this client gives the broker a certificate, or nil if it doesn't use TLS
+    private var hasClientCertificate: Bool? {
+        options.tls ? options.credential != nil : nil
+    }
+
+    private func describe(_ error: Error) -> String {
+        Self.describe(error, hasClientCertificate: hasClientCertificate)
+    }
+
+    private func describe(_ reason: CloseReason?) -> String {
+        Self.describe(reason, hasClientCertificate: hasClientCertificate)
+    }
+
+    /// The error a failed connect() rejects with. With TLS 1.3, a broker checks the client's
+    /// certificate after the client has finished its side of the handshake, so the client may
+    /// already have sent its CONNECT. The broker's alert saying why it refused is then usually
+    /// reported, but if the CONNECT arrives after the broker has closed the connection, the reset
+    /// that causes discards the alert, and all that's left is a broken pipe.
+    nonisolated static func connectFailure(_ error: Error, hasClientCertificate: Bool?) -> Error {
+        guard let hasClientCertificate, case .posix(let code) = error as? NWError, code == .EPIPE || code == .ECONNRESET else {
+            return error
+        }
+        if hasClientCertificate {
+            return HSMQTTError("the broker closed the connection during the TLS handshake, which usually means it rejected the client certificate")
+        }
+        return HSMQTTError("the broker closed the connection during the TLS handshake")
+    }
+
+    /// A user-facing description of an error from swift-mqtt, Network.framework or hs.mqtt itself.
+    /// `hasClientCertificate` is whether the connection gives the broker a certificate, or nil if
+    /// it doesn't use TLS or that isn't known.
+    nonisolated static func describe(_ error: Error, hasClientCertificate: Bool? = nil) -> String {
         switch error {
         case let error as HSMQTTError:
             return error.message
@@ -544,14 +574,41 @@ nonisolated enum HSMQTTClientEvent: String, HSEventName {
             case .publishFailed(let code): return "the broker rejected the message (\(code))"
             default: return "\(error)"
             }
+        case NWError.tls(let status):
+            return describeTLS(status, hasClientCertificate: hasClientCertificate)
         default:
             return "\(error)"
         }
     }
 
+    /// A user-facing description of a TLS failure, from either end of the connection
+    nonisolated private static func describeTLS(_ status: OSStatus, hasClientCertificate: Bool?) -> String {
+        let reason = SecCopyErrorMessageString(status, nil) as String? ?? "error \(status)"
+        switch status {
+        // Network.framework reports any failure to trust the broker's certificate as a bad format
+        case errSSLBadCert:
+            return "the broker's certificate isn't trusted. If your own certificate authority signed it, "
+                + "give that authority's certificate as caCertificate"
+        case errSSLXCertChainInvalid, errSSLUnknownRootCert, errSSLNoRootCert, errSSLCertExpired,
+             errSSLCertNotYetValid, errSSLHostNameMismatch:
+            return "the broker's certificate isn't trusted (\(reason)). If your own certificate authority "
+                + "signed it, give that authority's certificate as caCertificate"
+        // Alerts from the broker about the client's certificate, or the lack of one
+        case errSSLPeerBadCert, errSSLPeerUnsupportedCert, errSSLPeerCertRevoked, errSSLPeerCertExpired,
+             errSSLPeerCertUnknown, errSSLPeerUnknownCA, errSSLPeerAccessDenied:
+            if hasClientCertificate == false {
+                return "the broker requires a client certificate, which is given as clientCertificate"
+            }
+            return "the broker rejected the client certificate (\(reason))"
+        default:
+            return "the TLS connection to the broker failed (\(reason))"
+        }
+    }
+
     /// A user-facing description of why a connection closed
-    nonisolated private static func describe(_ reason: CloseReason?) -> String {
+    nonisolated static func describe(_ reason: CloseReason?, hasClientCertificate: Bool?) -> String {
         switch reason {
+        case .networkError(let error): return describe(error, hasClientCertificate: hasClientCertificate)
         case .mqttError(let error): return describe(error)
         case .serverClose(let code): return describe(MQTTError.serverClose(code))
         case .pingTimeout: return "the broker stopped responding"

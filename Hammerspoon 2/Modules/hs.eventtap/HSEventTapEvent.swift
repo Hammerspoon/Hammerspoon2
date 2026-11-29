@@ -19,14 +19,26 @@ import Carbon
     /// Type name for introspection
     @objc var typeName: String { get }
 
-    /// The numeric event type, matching a value in hs.eventtap.eventTypes
+    /// The numeric code of the kind of event this is, matching a value in hs.eventtap.eventTypes
     /// - Example:
     /// ```js
-    /// hs.eventtap.addWatcher([hs.eventtap.eventTypes.keyDown], (event) => {
-    ///     console.log("Event type: " + event.type)
+    /// const types = hs.eventtap.eventTypes
+    /// hs.eventtap.addWatcher([types.keyDown, types.keyUp], (event) => {
+    ///     if (event.code === types.keyDown) console.log("Key down")
     /// })
     /// ```
-    @objc var type: Int { get }
+    @objc var code: Int { get }
+
+    /// The name of the kind of event this is (e.g. "keyDown"), matching a key in hs.eventtap.eventTypes,
+    /// or null if the event's code isn't one listed there
+    /// - Example:
+    /// ```js
+    /// const types = hs.eventtap.eventTypes
+    /// hs.eventtap.addWatcher([types.keyDown, types.keyUp], (event) => {
+    ///     console.log("Event: " + event.name)
+    /// })
+    /// ```
+    @objc var name: String? { get }
 
     /// The virtual key code for keyboard events (get/set)
     /// - Example:
@@ -114,7 +126,7 @@ import Carbon
     /// ```
     @objc var characters: String? { get }
 
-    /// For a system key event (media, volume, brightness and other special keys), an object
+    /// {{key: string, keyCode: number, isDown: boolean, isRepeat: boolean} | null} For a system key event (media, volume, brightness and other special keys), an object
     /// describing the key; for any other event, null.
     ///
     /// The object has `key` (a name from `hs.eventtap.systemKeys`, or "unknown"), `keyCode`
@@ -169,7 +181,7 @@ import Carbon
     @objc var typeName = "HSEventTapEvent"
 
     @objc func toString() -> String {
-        return "<\(typeName): type \(type)>"
+        return "<\(typeName): \(name ?? String(code))>"
     }
 
     nonisolated override var description: String {
@@ -187,8 +199,12 @@ import Carbon
         AKGarbage("deinit of HSEventTapEvent")
     }
 
-    @objc var type: Int {
+    @objc var code: Int {
         return Int(cgEvent.type.rawValue)
+    }
+
+    @objc var name: String? {
+        return HSEventTapModule.eventNames[code]
     }
 
     @objc var keyCode: Int {

@@ -19,7 +19,7 @@ hs.usb._watcherEmitter = new LazyWatcherEmitter("hs.usb", function() {
 /// Register a listener for USB device connection and disconnection events.
 /// Parameters:
 ///  - event: {"added" | "removed"} The event to listen for
-///  - listener: {(device: {productName: string, vendorName: string, productID: number, vendorID: number, serialNumber?: string, locationID?: number}) => void} Called when a matching device event occurs
+///  - listener: {(device: HSUSBDevice) => void} Called when a matching device event occurs
 /// Throws: true
 /// Example:
 /// ```js
@@ -37,7 +37,7 @@ hs.usb.on = function(event, listener) {
 /// Remove a previously registered USB device event listener.
 /// Parameters:
 ///  - event: {"added" | "removed"} The event the listener was registered for
-///  - listener: {(device: object) => void} The function originally passed to `on`
+///  - listener: {(device: HSUSBDevice) => void} The function originally passed to `on`
 /// Example:
 /// ```js
 /// const onAdded = device => console.log(device.productName)
@@ -52,7 +52,7 @@ hs.usb.off = function(event, listener) {
 /// Register a listener that fires at most once for a USB device event.
 /// Parameters:
 ///  - event: {"added" | "removed"} The event to listen for
-///  - listener: {(device: object) => void} Called the next time a matching device event occurs, then automatically removed
+///  - listener: {(device: HSUSBDevice) => void} Called the next time a matching device event occurs, then automatically removed
 /// Throws: true
 /// Example:
 /// ```js

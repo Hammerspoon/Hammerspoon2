@@ -15,10 +15,8 @@
 /// SkyLight's private @c _SLPSSetFrontProcessWithOptions takes the window instead. Window switchers
 /// such as AltTab and yabai use it, and it doesn't need System Integrity Protection disabled.
 ///
-/// This doesn't make the window key; HSWindow.focus() does that through Accessibility. AltTab and
-/// yabai also post synthetic event records (@c SLPSPostEventRecordTo) to make it key, but those
-/// arrive asynchronously, after later Accessibility calls: focusing two windows of an application
-/// in quick succession then left the first one key.
+/// This doesn't make the window key: the application can still make its own last used window key
+/// once it has activated (Google Chrome does, #510). Call HSWindowMakeKey() for that.
 ///
 /// The functions are looked up at runtime, so this returns @c NO rather than crashing if a macOS
 /// update removes them, and the caller can fall back to SetFrontProcessWithOptions.
@@ -28,3 +26,20 @@
 /// @return @c YES if the application was made frontmost through the window, @c NO if that is
 ///         unavailable or WindowServer refused it.
 BOOL HSWindowBringToFront(pid_t pid, CGWindowID windowID);
+
+/// Makes a window its application's key window, the way AltTab and yabai do: by posting the
+/// application the synthetic event records (SkyLight's private @c SLPSPostEventRecordTo) that
+/// WindowServer sends when the user chooses the window.
+///
+/// Setting the window's AXMain attribute isn't enough for every application: Google Chrome keeps
+/// its last used window key when it is activated through another window (#510).
+///
+/// The events reach the application asynchronously, after Accessibility calls made in the
+/// meantime, so another window can still end up key: focusing two windows of an application in
+/// quick succession can leave the first one key. HSWindow.focus() corrects that when it re-asserts
+/// the window.
+///
+/// @param pid       The process that owns the window.
+/// @param windowID  The window's CGWindowID.
+/// @return @c YES if the events were posted, @c NO if that is unavailable or WindowServer refused it.
+BOOL HSWindowMakeKey(pid_t pid, CGWindowID windowID);

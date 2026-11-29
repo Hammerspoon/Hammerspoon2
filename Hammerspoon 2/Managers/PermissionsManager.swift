@@ -33,6 +33,7 @@ enum PermissionsType: Int, CaseIterable {
     case bluetooth
     case calendars
     case reminders
+    case personalVoice
 
     var displayName: String {
         switch self {
@@ -46,6 +47,7 @@ enum PermissionsType: Int, CaseIterable {
         case .bluetooth:      return "Bluetooth"
         case .calendars:      return "Calendars"
         case .reminders:      return "Reminders"
+        case .personalVoice:  return "Personal Voice"
         }
     }
 
@@ -61,6 +63,7 @@ enum PermissionsType: Int, CaseIterable {
         case .bluetooth:      return "Allows inspecting, connecting to and scanning for Bluetooth devices"
         case .calendars:      return "Allows reading calendar events"
         case .reminders:      return "Allows reading and changing reminders"
+        case .personalVoice:  return "Allows speaking with the Personal Voices you have created"
         }
     }
 
@@ -77,6 +80,9 @@ enum PermissionsType: Int, CaseIterable {
         case .bluetooth:      path = "Privacy_Bluetooth"
         case .calendars:      path = "Privacy_Calendars"
         case .reminders:      path = "Privacy_Reminders"
+        case .personalVoice:
+            // swiftlint:disable:next force_unwrapping
+            return URL(string: "x-apple.systempreferences:com.apple.Accessibility-Settings.extension?PersonalVoice")!
         }
         // swiftlint:disable:next force_unwrapping
         return URL(string: "x-apple.systempreferences:com.apple.preference.security?\(path)")!
@@ -177,6 +183,13 @@ class PermissionsManager: NSObject {
             case .notDetermined: return .unknown
             default:             return .notTrusted
             }
+        case .personalVoice:
+            // .unsupported (no Personal Voice support on this Mac) counts as not trusted
+            switch AVSpeechSynthesizer.personalVoiceAuthorizationStatus {
+            case .authorized:    return .trusted
+            case .notDetermined: return .unknown
+            default:             return .notTrusted
+            }
         }
     }
 
@@ -204,6 +217,8 @@ class PermissionsManager: NSObject {
             return EKEventStore.authorizationStatus(for: .event) == .fullAccess
         case .reminders:
             return EKEventStore.authorizationStatus(for: .reminder) == .fullAccess
+        case .personalVoice:
+            return AVSpeechSynthesizer.personalVoiceAuthorizationStatus == .authorized
         }
     }
 
@@ -284,6 +299,19 @@ class PermissionsManager: NSObject {
             requestEventKitAccess(.calendars, entity: .event, callback: callback)
         case .reminders:
             requestEventKitAccess(.reminders, entity: .reminder, callback: callback)
+        case .personalVoice:
+            switch AVSpeechSynthesizer.personalVoiceAuthorizationStatus {
+            case .authorized:
+                callback?(true)
+            case .notDetermined:
+                // The completion handler is called on an arbitrary queue
+                AVSpeechSynthesizer.requestPersonalVoiceAuthorization { status in
+                    let granted = status == .authorized
+                    Task { @MainActor in callback?(granted) }
+                }
+            default:
+                callback?(false)
+            }
         }
     }
 

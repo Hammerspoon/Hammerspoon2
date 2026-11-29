@@ -11,6 +11,15 @@ import Cocoa
 import AXSwift
 
 /// Object representing an application. You should not instantiate this directly in JavaScript, but rather, use the methods from hs.application which will return appropriate HSApplication objects.
+///
+/// - Typedef HSApplicationMenu: One of an application's menu bar menus
+///   - title: {string} The menu's title, e.g. `"File"`
+///   - items?: {HSApplicationMenuItem[]} The items in the menu. Absent if the menu couldn't be read
+/// - Typedef HSApplicationMenuItem: An item in one of an application's menus
+///   - title: {string} The item's title, or `"-"` for a separator
+///   - enabled?: {boolean} Whether the item can be chosen. Absent for a separator
+///   - isSeparator?: {boolean} `true` if the item is a separator line
+///   - items?: {HSApplicationMenuItem[]} The items in the item's submenu, if it has one
 @objc protocol HSApplicationAPI: HSTypeAPI, JSExport {
     /// POSIX Process Identifier
     /// - Example:
@@ -186,7 +195,7 @@ import AXSwift
 
     /// Get the full menu structure of this application
     /// - Note: This traverses the accessibility hierarchy and may be slow for apps with large menus.
-    /// - Returns: An array of top-level menu objects, each with title and items keys, or null if unavailable
+    /// - Returns: {HSApplicationMenu[] | null} The application's menu bar menus, or null if unavailable
     /// - Example:
     /// ```js
     /// const app = hs.application.frontmost()
@@ -196,7 +205,9 @@ import AXSwift
 
     /// Find a menu item by searching all menus for a matching title (case-insensitive)
     /// - Parameter name: The menu item title to search for
-    /// - Returns: An object with title and enabled keys, or null if not found
+    /// - Returns: The menu item, or null if not found
+    ///   - title: {string} The item's title
+    ///   - enabled: {boolean} Whether the item can be chosen
     /// - Example:
     /// ```js
     /// const app = hs.application.frontmost()
@@ -207,7 +218,9 @@ import AXSwift
 
     /// Find a menu item by following a hierarchical path of titles
     /// - Parameter path: An array of menu titles forming a path from the top-level menu to the item, e.g. ["Edit", "Select All"]
-    /// - Returns: An object with title and enabled keys, or null if not found
+    /// - Returns: The menu item, or null if not found
+    ///   - title: {string} The item's title
+    ///   - enabled: {boolean} Whether the item can be chosen
     /// - Example:
     /// ```js
     /// const app = hs.application.frontmost()
@@ -259,7 +272,15 @@ import AXSwift
     /// Returns a plain object describing this application, for JSON serialisation
     ///
     /// `JSON.stringify()` calls this automatically, so you rarely need to call it yourself.
-    /// - Returns: An object with the application's `pid`, `bundleID`, `name`, `bundlePath`, `kind`, `isRunning`, `isActive` and `isHidden`. Values that can't be read are `null`
+    /// - Returns: An object describing the application
+    ///   - pid: {number} The POSIX process identifier
+    ///   - bundleID: {string | null} The bundle identifier
+    ///   - name: {string | null} The application's name
+    ///   - bundlePath: {string | null} The path to the application's bundle
+    ///   - kind: {"standard" | "accessory" | "background" | "unknown"} The kind of application, as for `kind`
+    ///   - isRunning: {boolean} Whether the application is still running
+    ///   - isActive: {boolean} Whether the application is frontmost
+    ///   - isHidden: {boolean} Whether the application is hidden
     /// - Example:
     /// ```js
     /// console.log(JSON.stringify(hs.application.frontmost()))

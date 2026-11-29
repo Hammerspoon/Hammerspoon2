@@ -170,6 +170,37 @@ struct HSNotifyTests {
         """)
             #expect(!harness.hasException)
         }
+
+        // Regression test for #515: create() converted its options to a dictionary, which turns
+        // the callback function into an empty object, so it was never registered or called.
+        // No actions are given, so send() registers no notification category that would outlive
+        // the test; handleResponse() passes any action identifier through regardless.
+        @Test("create()'s callback receives the user's response to the notification")
+        @MainActor
+        func testCreateCallbackReceivesResponse() throws {
+            let harness = JSTestHarness()
+            let module = HSNotifyModule(engineID: UUID())
+            harness.loadModule(module, as: "notify")
+            harness.eval("""
+                var received = null
+                var n = hs.notify.create({
+                    title: 'Callback test',
+                    userInfo: { key: 'value' },
+                    callback: function(r) { received = r }
+                })
+                n.send()
+            """)
+            let notificationId = try #require(harness.evalValue("n.identifier")?.toString())
+
+            module.handleResponse(notificationId: notificationId, actionIdentifier: "A",
+                                  userText: nil, userInfo: ["key": "value"])
+
+            harness.expectEqual("received.actionIdentifier", "A")
+            harness.expectEqual("received.notificationId", notificationId)
+            harness.expectEqual("received.userInfo.key", "value")
+            #expect(!harness.hasException)
+            harness.eval("n.withdraw()")
+        }
     }
 
     // MARK: - Suite 2: hs.permissions notification methods

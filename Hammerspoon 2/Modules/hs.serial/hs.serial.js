@@ -37,7 +37,7 @@ hs.serial.on = function(event, listener) {
 /// Remove a previously registered serial port event listener.
 /// Parameters:
 ///  - event: {"added" | "removed"} The event the listener was registered for
-///  - listener: {(port: object) => void} The function originally passed to `on`
+///  - listener: {(port: {name: string, path: string}) => void} The function originally passed to `on`
 /// Example:
 /// ```js
 /// const onAdded = port => console.log(port.name)
@@ -52,7 +52,7 @@ hs.serial.off = function(event, listener) {
 /// Register a listener that fires at most once for a serial port event.
 /// Parameters:
 ///  - event: {"added" | "removed"} The event to listen for
-///  - listener: {(port: object) => void} Called the next time a matching event occurs, then automatically removed
+///  - listener: {(port: {name: string, path: string}) => void} Called the next time a matching event occurs, then automatically removed
 /// Throws: true
 /// Example:
 /// ```js

@@ -49,22 +49,12 @@ import Vision
     /// Recognition is performed on a background thread; the main thread is
     /// not blocked during the operation.
     ///
-    /// The optional `options` object may contain:
-    /// - `recognitionLevel` (`"accurate"` | `"fast"`, default `"accurate"`):
-    ///   `"accurate"` uses a larger neural network for better results;
-    ///   `"fast"` trades accuracy for speed.
-    /// - `minimumConfidence` (number 0–1, default `0`):
-    ///   Observations whose `confidence` is below this threshold are excluded
-    ///   from `result.observations` (and therefore from `result.text`).
-    /// - `languages` (array of BCP-47 strings, e.g. `["en-US", "fr-FR"]`):
-    ///   Hints Vision toward specific languages. Use `supportedLanguages()` to
-    ///   enumerate the available codes for the current device.
-    /// - `automaticallyDetectsLanguage` (boolean, default `false`):
-    ///   When `true`, Vision selects recognition languages automatically.
-    ///   Overrides `languages` when set.
-    ///
     /// - Parameter path: Absolute path to the image file.
-    /// - Parameter options: Optional configuration object (see description).
+    /// - Parameter options: How to recognize the text, or `null` for the defaults
+    ///   - recognitionLevel?: {"accurate" | "fast"} `"accurate"` (the default) uses a larger neural network for better results; `"fast"` trades accuracy for speed
+    ///   - minimumConfidence?: {number} From 0 to 1, defaulting to `0`. Observations whose `confidence` is below this are excluded from `result.observations` (and therefore from `result.text`)
+    ///   - languages?: {string[]} BCP-47 language codes, e.g. `["en-US", "fr-FR"]`, to hint Vision toward specific languages. Use `supportedLanguages()` to enumerate the available codes for the current device
+    ///   - automaticallyDetectsLanguage?: {boolean} When `true`, Vision selects recognition languages automatically, overriding `languages`. Defaults to `false`
     /// - Returns: {Promise<HSOCRResult>} Resolves with the recognition result.
     ///
     /// - Example:

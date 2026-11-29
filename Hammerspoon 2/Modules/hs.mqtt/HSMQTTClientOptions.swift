@@ -151,11 +151,7 @@ struct HSMQTTClientOptions {
             trust = .trustAll
         }
         if let clientCertificate {
-            do {
-                credential = try TLSOptions.Credential.create(from: Self.expandedPath(clientCertificate), passwd: clientCertificatePassword ?? "")
-            } catch {
-                throw HSMQTTError("unable to load clientCertificate '\(clientCertificate)': \(Self.describe(error))")
-            }
+            credential = try Self.credential(from: clientCertificate, password: clientCertificatePassword)
         } else if clientCertificatePassword != nil {
             throw HSMQTTError("clientCertificatePassword needs a clientCertificate")
         }
@@ -229,22 +225,15 @@ struct HSMQTTClientOptions {
     }
 
     /// The certificates `caCertificate` names: those in a DER or PEM file, or, for "keychain:<name>",
-    /// the keychain's certificates with that name
+    /// those stored with hs.keychain under that name, or else the login keychain's with that name
     private static func certificates(from caCertificate: String) throws -> [SecCertificate] {
         if caCertificate.hasPrefix("keychain:") {
             let name = String(caCertificate.dropFirst("keychain:".count))
-            let query: [CFString: Any] = [
-                kSecClass: kSecClassCertificate,
-                kSecAttrLabel: name,
-                kSecReturnRef: true,
-                kSecMatchLimit: kSecMatchLimitAll,
-            ]
-            var result: CFTypeRef?
-            guard unsafe SecItemCopyMatching(query as CFDictionary, &result) == errSecSuccess,
-                  let certificates = result as? [SecCertificate], !certificates.isEmpty else {
-                throw HSMQTTError("caCertificate: there's no certificate named '\(name)' in the keychain")
+            do throws(KeychainError) {
+                return try KeychainCertificates.certificates(named: name)
+            } catch {
+                throw HSMQTTError("caCertificate: \(error.message)")
             }
-            return certificates
         }
 
         let data: Data
@@ -253,17 +242,32 @@ struct HSMQTTClientOptions {
         } catch {
             throw HSMQTTError("unable to read caCertificate '\(caCertificate)': \(error.localizedDescription)")
         }
-        // A PEM file may hold several certificates; anything else is taken to be one DER certificate
-        let blocks = String(decoding: data, as: UTF8.self)
-            .components(separatedBy: "-----BEGIN CERTIFICATE-----")
-            .dropFirst()
-            .map { $0.components(separatedBy: "-----END CERTIFICATE-----")[0] }
-        let ders = blocks.isEmpty ? [data] : blocks.map { Data(base64Encoded: $0, options: .ignoreUnknownCharacters) ?? Data() }
-        let certificates = ders.compactMap { SecCertificateCreateWithData(nil, $0 as CFData) }
-        guard !certificates.isEmpty, certificates.count == ders.count else {
+        guard let ders = CertificateFiles.derCertificates(in: data) else {
             throw HSMQTTError("caCertificate '\(caCertificate)' isn't a DER or PEM certificate file")
         }
-        return certificates
+        return ders.compactMap { SecCertificateCreateWithData(nil, $0 as CFData) }
+    }
+
+    /// The client identity `clientCertificate` names: the one in a PKCS#12 file, or, for
+    /// "keychain:<name>", the one stored with hs.keychain under that name, or else the login
+    /// keychain's whose certificate has that name
+    private static func credential(from clientCertificate: String, password: String?) throws -> TLSOptions.Credential {
+        if clientCertificate.hasPrefix("keychain:") {
+            guard password == nil else {
+                throw HSMQTTError("clientCertificatePassword isn't needed for a clientCertificate in the keychain")
+            }
+            let name = String(clientCertificate.dropFirst("keychain:".count))
+            do throws(KeychainError) {
+                return TLSOptions.Credential.create(identity: try KeychainCertificates.identity(named: name))
+            } catch {
+                throw HSMQTTError("clientCertificate: \(error.message)")
+            }
+        }
+        do {
+            return try TLSOptions.Credential.create(from: Self.expandedPath(clientCertificate), passwd: password ?? "")
+        } catch {
+            throw HSMQTTError("unable to load clientCertificate '\(clientCertificate)': \(Self.describe(error))")
+        }
     }
 
     private static func expandedPath(_ path: String) -> String {

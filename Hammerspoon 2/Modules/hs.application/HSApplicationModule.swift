@@ -16,6 +16,9 @@ import UniformTypeIdentifiers
 /// Module for interacting with applications
 @objc protocol HSApplicationModuleAPI: JSExport {
     /// Fetch all running applications
+    ///
+    /// Hammerspoon 2's own helper processes (such as the one `hs.osascript` uses) are left out,
+    /// since they aren't applications you can interact with and don't answer Accessibility requests.
     /// - Returns: An array of all currently running applications
     /// - Example:
     /// ```js
@@ -25,7 +28,9 @@ import UniformTypeIdentifiers
     @objc func runningApplications() -> [HSApplication]
 
     /// Fetch the first running application that matches a name
-    /// - Parameter name: The applicaiton name to search for
+    ///
+    /// Like `runningApplications()`, this never matches Hammerspoon 2's own helper processes.
+    /// - Parameter name: The application name to search for
     /// - Returns: The first matching application, or nil if none matched
     /// - Example:
     /// ```js
@@ -233,12 +238,34 @@ class HSApplicationWatcherObject {
 
     // MARK: - API relating to running applications
     @objc func runningApplications() -> [HSApplication] {
-        let apps = NSWorkspace.shared.runningApplications.compactMap { $0.asHSApplication() }
-        return apps
+        return Self.userVisibleApplications().compactMap { $0.asHSApplication() }
     }
 
     @objc func matchingName(_ name: String) -> HSApplication? {
-        return NSWorkspace.shared.runningApplications.first(where: { $0.localizedName == name })?.asHSApplication()
+        return Self.userVisibleApplications().first(where: { $0.localizedName == name })?.asHSApplication()
+    }
+
+    /// The running applications, without Hammerspoon 2's own helper processes
+    static func userVisibleApplications() -> [NSRunningApplication] {
+        let mainBundleURL = Bundle.main.bundleURL
+        return NSWorkspace.shared.runningApplications.filter {
+            !isEmbeddedHelper(bundleURL: $0.bundleURL, mainBundleURL: mainBundleURL)
+        }
+    }
+
+    /// Whether an application is one of Hammerspoon 2's own helpers, e.g. the XPC service
+    /// `hs.osascript` runs scripts in. LaunchServices registers XPC services of type Application as
+    /// applications, but they never answer Accessibility requests, so anything that asks each
+    /// running application for something would wait out the full timeout on them.
+    /// - Parameters:
+    ///   - bundleURL: The application's bundle
+    ///   - mainBundleURL: Hammerspoon 2's own bundle
+    /// - Returns: true if the application's bundle is inside Hammerspoon 2's bundle
+    nonisolated static func isEmbeddedHelper(bundleURL: URL?, mainBundleURL: URL) -> Bool {
+        guard let bundleURL else { return false }
+        let appComponents = bundleURL.standardizedFileURL.resolvingSymlinksInPath().pathComponents
+        let mainComponents = mainBundleURL.standardizedFileURL.resolvingSymlinksInPath().pathComponents
+        return appComponents.count > mainComponents.count && appComponents.starts(with: mainComponents)
     }
 
     @objc func matchingBundleID(_ bundleID: String) -> HSApplication? {

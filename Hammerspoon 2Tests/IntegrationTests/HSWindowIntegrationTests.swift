@@ -642,6 +642,56 @@ extension HSWindowIntegrationTests {
             harness.expectTrue("hs.window.forID(\(id)) === null")
             #expect(!harness.hasException)
         }
+
+        /// Ways a window can leave the screen while staying open (#502)
+        enum OffScreen: String, CaseIterable, CustomTestStringConvertible {
+            case minimized, hidden
+            var testDescription: String { rawValue }
+        }
+
+        /// `CGWindowListCopyWindowInfo([.optionIncludingWindow], id)` returns nothing for a
+        /// minimized window or a window of a hidden app, which `forID()` used to rely on to find
+        /// the window's owner. `seen` is whether hs.window has listed the window before it went off
+        /// screen: if it hasn't, `forID()` has to ask the WindowServer who owns the window.
+        @Test("forID() finds a minimized window and a window of a hidden app",
+              arguments: OffScreen.allCases, [false, true])
+        func testForIDFindsOffScreenWindow(offScreen: OffScreen, seen: Bool) async throws {
+            // A copy of its own, so the window is one hs.window has never seen unless the test shows it
+            let app = try #require(await TestAppControl.launch(detail: "Makes its window \(offScreen.rawValue) and looks it up with forID()"))
+            defer { app.terminate() }
+            let window = try #require(try Application(app)?.windows()?.first)
+            let id = WindowEnumerator.windowID(of: window)
+            try #require(id > 0)
+
+            let harness = JSTestHarness()
+            harness.loadModule(HSWindowModule.self, as: "window")
+            if seen {
+                harness.expectTrue("hs.window.allWindows().some(w => w.id === \(id))")
+            }
+
+            switch offScreen {
+            case .minimized:
+                try window.setAttribute(.minimized, value: true)
+            case .hidden:
+                app.hide()
+            }
+            let offScreenNow = await harness.waitForAsync(timeout: 5.0) {
+                (CGWindowListCopyWindowInfo([.optionIncludingWindow], id) as? [[String: Any]] ?? []).isEmpty
+            }
+            try #require(offScreenNow, "the WindowServer still reports window \(id) after it was \(offScreen.rawValue)")
+
+            harness.expectTrue("hs.window.forID(\(id))?.id === \(id) && hs.window.forID(\(id)).pid === \(app.processIdentifier)")
+            #expect(!harness.hasException)
+
+            // The public-API fallback, used if SkyLight's private API goes away or stops answering,
+            // finds the owner too
+            #expect(WindowEnumerator.windowListOwnerPID(of: id) == app.processIdentifier)
+        }
+
+        @Test("The public-API owner lookup finds nothing for a window that doesn't exist")
+        func testWindowListOwnerPIDMissingWindow() {
+            #expect(WindowEnumerator.windowListOwnerPID(of: 999_999_999) == nil)
+        }
     }
 }
 
@@ -891,15 +941,21 @@ extension HSWindowIntegrationTests {
         }
 
         @Test("focusWindowEast focuses the window beside this one, and returns false when there is none")
-        func testFocusWindowEast() {
+        func testFocusWindowEast() async {
             let harness = makeHarness()
             harness.loadModule(HSScreenModule.self, as: "screen")
             defer { TestAppControl.closeWindows() }
             #expect(placeSideBySide(harness))
 
+            // Two focus() calls in quick succession: the key-window events of the first can reach
+            // the app after the second's, leaving the first window key until focus() re-asserts
+            // the second 0.3s later. That runs on the main actor, so wait without blocking it.
             harness.eval("left.focus()")
             #expect(harness.eval("left.focusWindowEast({ windows: [left, right] })") as? Bool == true)
-            #expect(harness.waitFor(timeout: 2) { harness.eval("right.isFocused") as? Bool == true })
+            // Check once the re-assertion and any events still in flight have settled, rather than
+            // stopping at the first moment the right window happens to be focused.
+            try? await Task.sleep(for: .seconds(1))
+            #expect(harness.eval("right.isFocused") as? Bool == true)
             #expect(harness.eval("right.focusWindowEast({ windows: [left, right] })") as? Bool == false)
             #expect(!harness.hasException)
         }

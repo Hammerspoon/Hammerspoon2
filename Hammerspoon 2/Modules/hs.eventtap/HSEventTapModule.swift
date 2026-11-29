@@ -641,7 +641,8 @@ import Carbon
 
     // MARK: - Constants
 
-    let _eventTypes: [String: Int] = [
+    /// Event type names and their numeric codes, as exposed by `hs.eventtap.eventTypes`
+    nonisolated static let eventTypes: [String: Int] = [
         "null": Int(CGEventType.null.rawValue),
         "leftMouseDown": Int(CGEventType.leftMouseDown.rawValue),
         "leftMouseUp": Int(CGEventType.leftMouseUp.rawValue),
@@ -663,6 +664,10 @@ import Carbon
         // case for this, but CGEventTaps deliver it all the same.
         "systemDefined": Int(NSEvent.EventType.systemDefined.rawValue),
     ]
+
+    /// The reverse of `eventTypes`: each numeric event code mapped to its name
+    nonisolated static let eventNames: [Int: String] =
+        Dictionary(uniqueKeysWithValues: eventTypes.map { ($0.value, $0.key) })
 
     // Device-independent masks (high word of CGEventFlags.rawValue)
     // Device-specific left/right masks (low word, NX_DEVICE*KEYMASK from IOLLEvent.h)
@@ -691,7 +696,7 @@ import Carbon
     ]
 
     @objc var eventTypes: [String: Int] {
-        return _eventTypes
+        return Self.eventTypes
     }
 
     @objc var modifierFlags: [String: Int] {

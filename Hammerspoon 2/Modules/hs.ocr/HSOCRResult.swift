@@ -71,7 +71,7 @@ import JavaScriptCore
     /// Returns a plain object describing this result, for JSON serialisation
     ///
     /// `JSON.stringify()` calls this automatically, so you rarely need to call it yourself.
-    /// - Returns: An object with the result's `text` and `observations`
+    /// - Returns: {{text: string, observations: HSOCRObservation[]}} An object with the result's `text` and `observations`
     /// - Example:
     /// ```js
     /// hs.ocr.recognizeText('/tmp/image.png')

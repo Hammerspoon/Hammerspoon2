@@ -11,6 +11,10 @@ import ApplicationServices
 import AXSwift
 
 /// Object representing an Accessibility element. You should not instantiate this directly, but rather, use the hs.ax methods to create these as required.
+///
+/// - Typedef HSAXRange: A range of characters in an element's text, e.g. its selection (`AXSelectedTextRange`). Ranges count UTF-16 code units, like JavaScript string indexes
+///   - location: {number} The index of the first character in the range
+///   - length: {number} The number of characters in the range
 @objc protocol HSAXElementAPI: HSTypeAPI, JSExport {
     // MARK: - Basic Properties
 
@@ -137,12 +141,21 @@ import AXSwift
     @objc func attributeNames() -> [String]
 
     /// Get the value of a specific attribute
+    ///
+    /// Accessibility values are converted to JavaScript values: elements become `HSAXElement`s, points
+    /// `HSPoint`s, sizes `HSSize`s, rectangles `HSRect`s and ranges (e.g. `AXSelectedTextRange`)
+    /// `{location, length}` objects (see `HSAXRange`). Strings, numbers, booleans, arrays and
+    /// dictionaries are converted as you'd expect.
     /// - Parameter attribute: The attribute name to fetch the value for
-    /// - Returns: The requested value, or nil if none was found
+    /// - Returns: The requested value, or `null` if none was found
     /// - Example:
     /// ```js
     /// const el = hs.ax.focusedElement()
     /// console.log(el.attributeValue("AXTitle"))
+    ///
+    /// // The caret position (or selection) in a text field
+    /// const sel = el.attributeValue("AXSelectedTextRange")
+    /// console.log(`caret at ${sel.location}, ${sel.length} characters selected`)
     /// ```
     @objc func attributeValue(_ attribute: String) -> Any?
 
@@ -159,8 +172,12 @@ import AXSwift
     /// | `AXFrame` | an `HSRect` |
     /// | `AXFocused`, `AXMain`, `AXMinimized`, `AXHidden`, `AXFrontmost`, `AXFullScreen`, `AXSelected`, `AXExpanded`, `AXDisclosing`, `AXEnhancedUserInterface` | a boolean |
     /// | `AXSelectedText` | a string |
+    /// | `AXSelectedTextRange` | a range, e.g. `{location: 0, length: 5}` (see `HSAXRange`) |
+    /// | `AXSelectedTextRanges` | a non-empty array of ranges |
     ///
     /// Plain objects such as `{x: 1, y: 2}` are not accepted for geometry attributes; use `new HSPoint(1, 2)`.
+    /// Ranges, however, are plain `{location, length}` objects, and any such object is sent to the
+    /// Accessibility API as a range, whichever attribute it's for.
     ///
     /// If the Accessibility API refuses the change, this throws an `Error` whose message says why, and whose
     /// `code` property is the Accessibility error's name, e.g. `"kAXErrorAttributeUnsupported"` (the element
@@ -181,6 +198,9 @@ import AXSwift
     /// win.setAttributeValue("AXPosition", new HSPoint(100, 100))
     /// win.setAttributeValue("AXSize", new HSSize(800, 600))
     ///
+    /// // Move the caret to the start of a text field
+    /// el.setAttributeValue("AXSelectedTextRange", {location: 0, length: 0})
+    ///
     /// try {
     ///     win.setAttributeValue("AXFullScreen", true)
     /// } catch (err) {
@@ -198,6 +218,71 @@ import AXSwift
     /// console.log(el.isAttributeSettable("AXValue"))
     /// ```
     @objc func isAttributeSettable(_ attribute: String) -> Bool
+
+    // MARK: - Parameterized attributes
+
+    /// Get the names of the parameterized attributes the element supports
+    ///
+    /// Parameterized attributes are attributes whose value depends on a parameter you give, e.g. the
+    /// text in a given range of a text field (`AXStringForRange`). Get their values with
+    /// `parameterizedAttributeValue()`.
+    /// - Returns: An array of parameterized attribute names
+    /// - Example:
+    /// ```js
+    /// const el = hs.ax.focusedElement()
+    /// console.log(el.parameterizedAttributeNames())
+    /// ```
+    @objc func parameterizedAttributeNames() -> [String]
+
+    /// Get the value of a parameterized attribute
+    ///
+    /// Parameterized attributes answer a question about part of an element, mostly about its text. The
+    /// parameter must be of the type the attribute expects; for the well-known attributes below it is
+    /// checked first, and a parameter of the wrong type throws an error naming the expected type.
+    ///
+    /// | Attribute | Parameter | Value |
+    /// |---|---|---|
+    /// | `AXStringForRange` | a range (see `HSAXRange`) | the text in that range |
+    /// | `AXAttributedStringForRange` | a range | the text in that range, without its styling |
+    /// | `AXBoundsForRange` | a range | an `HSRect`: where that text is on screen |
+    /// | `AXLineForIndex` | a character index | the number of the line holding that character |
+    /// | `AXRangeForLine` | a line number | the range of that line's characters |
+    /// | `AXRangeForIndex` | a character index | the range of the composed character at that index |
+    /// | `AXStyleRangeForIndex` | a character index | the range of text styled like the character at that index |
+    /// | `AXRangeForPosition` | an `HSPoint` on screen | the range of the character at that point |
+    /// | `AXCellForColumnAndRow` | an array `[column, row]` | the `HSAXElement` for that table cell |
+    /// | `AXLayoutPointForScreenPoint`, `AXScreenPointForLayoutPoint` | an `HSPoint` | an `HSPoint` |
+    /// | `AXLayoutSizeForScreenSize`, `AXScreenSizeForLayoutSize` | an `HSSize` | an `HSSize` |
+    ///
+    /// Values are converted to JavaScript as for `attributeValue()`. Use `parameterizedAttributeNames()` to
+    /// see which attributes an element supports. Web browsers mostly use their own text-marker attributes
+    /// instead, which are not supported.
+    ///
+    /// If the Accessibility API refuses the request, this throws an `Error` whose message says why, and whose
+    /// `code` property is the Accessibility error's name, e.g. `"kAXErrorIllegalArgument"` (the parameter isn't
+    /// valid, such as a range beyond the end of the text) or `"kAXErrorCannotComplete"` (the application didn't
+    /// respond). An attribute the element doesn't support is not an error: it returns `null`. A parameter of the
+    /// wrong type for one of the attributes above throws an `Error` with no `code`.
+    /// - Parameters:
+    ///   - attribute: The parameterized attribute name
+    ///   - parameter: {HSAXRange | number | number[] | HSPoint | HSSize | HSAXElement} The parameter to pass
+    /// - Returns: The attribute's value, or `null` if it has none, or the element doesn't support the attribute
+    /// - Throws: true
+    /// - Example:
+    /// ```js
+    /// const el = hs.ax.focusedElement()
+    /// const sel = el.attributeValue("AXSelectedTextRange")
+    ///
+    /// // Where the caret is on screen, e.g. to show a window next to it
+    /// const caret = el.parameterizedAttributeValue("AXBoundsForRange", sel)
+    /// console.log(`caret is at ${caret.x}, ${caret.y}`)
+    ///
+    /// // The text of the line the caret is on
+    /// const line = el.parameterizedAttributeValue("AXLineForIndex", sel.location)
+    /// const lineRange = el.parameterizedAttributeValue("AXRangeForLine", line)
+    /// console.log(el.parameterizedAttributeValue("AXStringForRange", lineRange))
+    /// ```
+    @objc func parameterizedAttributeValue(_ attribute: String, _ parameter: JSValue) -> Any?
 
     // MARK: - Actions
 
@@ -453,6 +538,43 @@ import AXSwift
         }
     }
 
+    // MARK: - Parameterized attributes
+
+    @objc func parameterizedAttributeNames() -> [String] {
+        do {
+            return try element.parameterizedAttributes().map(\.rawValue)
+        } catch {
+            AKError("Failed to get parameterized attribute names: \(error.localizedDescription)")
+            return []
+        }
+    }
+
+    @objc func parameterizedAttributeValue(_ attribute: String, _ parameter: JSValue) -> Any? {
+        if let expected = AXAttributeValueType.knownParameters[attribute], !expected.accepts(parameter) {
+            throwJSError("hs.ax parameterizedAttributeValue(): \(attribute) requires \(expected.typeDescription), got \(AXAttributeValueType.describe(parameter))")
+            return nil
+        }
+        guard !parameter.isNull, !parameter.isUndefined, let object = parameter.toObject() else {
+            throwJSError("hs.ax parameterizedAttributeValue(): \(attribute) can't take \(AXAttributeValueType.describe(parameter)) as its parameter")
+            return nil
+        }
+        let attr = UIElement.Attribute(rawValue: attribute)
+
+        do {
+            // unbridgeValue() packs geometry and ranges into AXValues, which AXSwift passes through as they are.
+            // AXSwift returns nil for kAXErrorNoValue and kAXErrorAttributeUnsupported (what AppKit reports)
+            let value: Any? = try element.parameterizedAttribute(attr, param: unbridgeValue(object))
+            return value.map { bridgeValue($0) }
+        } catch .parameterizedAttributeUnsupported {
+            // Some applications report an unsupported attribute this way instead, so treat it the same
+            return nil
+        } catch {
+            throwJSError("hs.ax parameterizedAttributeValue(): failed to get \(attribute): \(error.explanation) (\(error.constantName))",
+                         code: error.constantName)
+            return nil
+        }
+    }
+
     // MARK: - Actions
 
     @objc func actionNames() -> [String] {
@@ -523,6 +645,14 @@ import AXSwift
             // swiftlint:disable:next force_cast
             return HSAXElement(element: UIElement(cfValue as! AXUIElement))
         }
+        // Likewise, the items of an array-valued attribute (e.g. AXSelectedTextRanges) are left as raw AXValues
+        if CFGetTypeID(cfValue) == AXValueGetTypeID() {
+            // swiftlint:disable:next force_cast
+            guard let unpacked = unpackAXValue(cfValue as! AXValue) else {
+                return value
+            }
+            return bridgeValue(unpacked)
+        }
         if let point = value as? CGPoint {
             return point.toBridge()
         }
@@ -531,6 +661,16 @@ import AXSwift
         }
         if let rect = value as? CGRect {
             return rect.toBridge()
+        }
+        if let range = value as? CFRange {
+            return ["location": range.location, "length": range.length]
+        }
+        if let error = value as? AXError {
+            return error.constantName
+        }
+        // AXAttributedStringForRange; JavaScriptCore can't bridge an attributed string, so give its text
+        if let attributed = value as? NSAttributedString {
+            return attributed.string
         }
         if let values = value as? [Any] {
             return values.map { bridgeValue($0) }
@@ -541,29 +681,58 @@ import AXSwift
         return value
     }
 
+    /// Converts a value from JS to what the Accessibility API takes. Elements, geometry and ranges become
+    /// their raw CF types (AXUIElement, AXValue) rather than Swift wrappers or structs: AXSwift only packs
+    /// a top-level struct into an AXValue, so one inside an array (e.g. `AXSelectedTextRanges`) would
+    /// otherwise reach the API as an opaque boxed Swift value, and it never packs a parameter at all.
     private func unbridgeValue(_ value: Any) -> Any {
         if let element = value as? HSAXElement {
-            return element.element
-        }
-        if let elements = value as? [HSAXElement] {
-            return elements.map { $0.element }
+            return element.element.element
         }
         if let point = value as? HSPoint {
-            return point.point
+            return packAXValue(point.point, .cgPoint)
         }
         if let size = value as? HSSize {
-            return size.size
+            return packAXValue(size.size, .cgSize)
         }
         if let rect = value as? HSRect {
-            return rect.rect
+            return packAXValue(rect.rect, .cgRect)
         }
         if let values = value as? [Any] {
             return values.map { unbridgeValue($0) }
         }
         if let dict = value as? [String: Any] {
+            if let range = AXAttributeValueType.range(from: dict) {
+                return packAXValue(range, .cfRange)
+            }
             return dict.mapValues { unbridgeValue($0) }
         }
         return value
+    }
+
+    /// The Swift struct an AXValue holds, or nil if it's of a type we don't know or can't be read
+    private func unpackAXValue(_ value: AXValue) -> Any? {
+        func unpack<T>(_ initial: T) -> Any? {
+            var result = initial
+            return AXValueGetValue(value, AXValueGetType(value), &result) ? result : nil
+        }
+        switch AXValueGetType(value) {
+        case .cgPoint: return unpack(CGPoint.zero)
+        case .cgSize: return unpack(CGSize.zero)
+        case .cgRect: return unpack(CGRect.zero)
+        case .cfRange: return unpack(CFRange())
+        case .axError: return unpack(AXError.success)
+        default: return nil
+        }
+    }
+
+    private func packAXValue<T>(_ value: T, _ type: AXValueType) -> Any {
+        var value = value
+        // AXValueCreate only fails for a type it doesn't know, and these are all fixed, known types
+        guard let axValue = AXValueCreate(type, &value) else {
+            return value
+        }
+        return axValue
     }
 }
 
@@ -571,7 +740,7 @@ import AXSwift
 /// setAttributeValue() can reject a mistyped value with a useful error instead of the API's bare
 /// failure (e.g. a plain `{x, y}` object for AXPosition, which bridges to a dictionary).
 private enum AXAttributeValueType {
-    case point, size, rect, boolean, string
+    case point, size, rect, boolean, string, range, ranges, integer, integerPair
 
     static let known: [String: AXAttributeValueType] = {
         var types: [String: AXAttributeValueType] = [
@@ -579,6 +748,8 @@ private enum AXAttributeValueType {
             "AXSize": .size,
             "AXFrame": .rect,
             "AXSelectedText": .string,
+            "AXSelectedTextRange": .range,
+            "AXSelectedTextRanges": .ranges,
         ]
         for attribute in ["AXFocused", "AXMain", "AXMinimized", "AXHidden", "AXFrontmost", "AXFullScreen",
                           "AXSelected", "AXExpanded", "AXDisclosing", "AXEnhancedUserInterface"] {
@@ -587,6 +758,53 @@ private enum AXAttributeValueType {
         return types
     }()
 
+    /// The parameter types of well-known parameterized attributes, for parameterizedAttributeValue()
+    static let knownParameters: [String: AXAttributeValueType] = [
+        "AXStringForRange": .range,
+        "AXAttributedStringForRange": .range,
+        "AXBoundsForRange": .range,
+        "AXLineForIndex": .integer,
+        "AXRangeForLine": .integer,
+        "AXRangeForIndex": .integer,
+        "AXStyleRangeForIndex": .integer,
+        "AXRangeForPosition": .point,
+        "AXCellForColumnAndRow": .integerPair,
+        "AXLayoutPointForScreenPoint": .point,
+        "AXScreenPointForLayoutPoint": .point,
+        "AXLayoutSizeForScreenSize": .size,
+        "AXScreenSizeForLayoutSize": .size,
+    ]
+
+    /// The range a `{location, length}` object from JS describes, if that's exactly what it is: those two
+    /// keys, each a non-negative integer
+    static func range(from dict: [String: Any]) -> CFRange? {
+        guard dict.count == 2,
+              let location = dict["location"].flatMap(nonNegativeInteger),
+              let length = dict["length"].flatMap(nonNegativeInteger) else {
+            return nil
+        }
+        return CFRange(location: location, length: length)
+    }
+
+    /// A non-negative integer from JS, which arrives as an NSNumber holding a double (or a boolean, which isn't one)
+    static func nonNegativeInteger(_ value: Any) -> Int? {
+        guard let number = value as? NSNumber, CFGetTypeID(number) == CFNumberGetTypeID() else {
+            return nil
+        }
+        let double = number.doubleValue
+        guard double >= 0, double <= Double(Int32.max), double.rounded() == double else {
+            return nil
+        }
+        return Int(double)
+    }
+
+    private static func isRange(_ value: JSValue) -> Bool {
+        guard value.isObject, !value.isArray, let dict = value.toObject() as? [String: Any] else {
+            return false
+        }
+        return range(from: dict) != nil
+    }
+
     var typeDescription: String {
         switch self {
         case .point: return "an HSPoint, e.g. new HSPoint(x, y)"
@@ -594,6 +812,10 @@ private enum AXAttributeValueType {
         case .rect: return "an HSRect, e.g. new HSRect(x, y, w, h)"
         case .boolean: return "a boolean"
         case .string: return "a string"
+        case .range: return "a range, e.g. {location: 0, length: 5}"
+        case .ranges: return "a non-empty array of ranges, e.g. [{location: 0, length: 5}]"
+        case .integer: return "a non-negative integer"
+        case .integerPair: return "an array of two non-negative integers, e.g. [column, row]"
         }
     }
 
@@ -604,6 +826,14 @@ private enum AXAttributeValueType {
         case .rect: return value.toObjectOf(HSRect.self) is HSRect
         case .boolean: return value.isBoolean
         case .string: return value.isString
+        case .range: return Self.isRange(value)
+        case .ranges:
+            guard value.isArray, let items = value.toArray(), !items.isEmpty else { return false }
+            return items.allSatisfy { ($0 as? [String: Any]).flatMap(Self.range(from:)) != nil }
+        case .integer: return value.isNumber && Self.nonNegativeInteger(value.toNumber() as Any) != nil
+        case .integerPair:
+            guard value.isArray, let items = value.toArray(), items.count == 2 else { return false }
+            return items.allSatisfy { Self.nonNegativeInteger($0) != nil }
         }
     }
 
@@ -660,6 +890,7 @@ extension AXError {
         // Settings for the latter (issue #437)
         case .apiDisabled: return "the Accessibility API is disabled, for Hammerspoon or for this application"
         case .noValue: return "the attribute has no value"
+        case .parameterizedAttributeUnsupported: return "the element does not support this parameterized attribute"
         default: return "the Accessibility API reported an error"
         }
     }

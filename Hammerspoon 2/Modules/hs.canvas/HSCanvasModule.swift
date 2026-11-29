@@ -73,7 +73,7 @@ import AppKit
     /// JavaScriptCore-exported method name (it collides with the JS `new` operator
     /// keyword at the bridging layer), and this codebase's conventions additionally
     /// forbid method names starting with `new`/`alloc`/`copy` (an ARC/ObjC hazard).
-    /// - Parameter rect: {HSRect | object} The canvas window's frame: an HSRect (e.g. a window's or screen's `frame`) or a `{x, y, w, h}` dictionary, with `y = 0` at the top of the primary screen
+    /// - Parameter rect: {HSRect | {x: number, y: number, w: number, h: number}} The canvas window's frame: an HSRect (e.g. a window's or screen's `frame`) or a `{x, y, w, h}` dictionary, with `y = 0` at the top of the primary screen
     /// - Returns: A new HSCanvas, not yet shown
     /// - Example:
     /// ```js
@@ -113,7 +113,7 @@ import AppKit
     ///
     /// If `changes` throws, the error propagates to the caller, and the changes made before
     /// the error still animate.
-    /// - Parameter options: {object} `{duration, curve}`. `duration` is in seconds (default 0.25; 0 makes the changes without animating them). `curve` is `"linear"`, `"easeIn"`, `"easeOut"`, `"easeInOut"` (the default), or a cubic bezier `[x1, y1, x2, y2]` like CSS's `cubic-bezier()`, with `x1` and `x2` between 0 and 1
+    /// - Parameter options: {{duration?: number, curve?: "linear" | "easeIn" | "easeOut" | "easeInOut" | [number, number, number, number]}} `{duration, curve}`. `duration` is in seconds (default 0.25; 0 makes the changes without animating them). `curve` is `"linear"`, `"easeIn"`, `"easeOut"`, `"easeInOut"` (the default), or a cubic bezier `[x1, y1, x2, y2]` like CSS's `cubic-bezier()`, with `x1` and `x2` between 0 and 1
     /// - Parameter changes: {() => void} A function that changes canvases
     /// - Returns: {Promise<boolean>} A Promise that resolves once the animation has finished: `true` if every change ran to completion, or `false` if any was interrupted (by another change to the same attribute, its element or attribute being removed, or its canvas being destroyed)
     /// - Throws: true

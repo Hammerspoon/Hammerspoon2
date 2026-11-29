@@ -62,7 +62,7 @@ import SwiftUI
     /// be stacked with other alerts. Coordinates are in points from the top-left of
     /// the visible screen area (below the menu bar), with y increasing downward.
     ///
-    /// - Parameter dict: Dictionary with `x` and `y` coordinates
+    /// - Parameter dict: {{x: number, y: number}} The alert's position
     /// - Returns: Self for chaining
     /// - Example:
     /// ```js

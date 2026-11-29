@@ -7,7 +7,7 @@
       "location" : "https://github.com/Hammerspoon/AXSwift",
       "state" : {
         "branch" : "main",
-        "revision" : "71309f6274896bbd32c67fe5c1f6ae71b9c87a64"
+        "revision" : "db392c6a39b6ac5946f763c2eecc89410808f04c"
       }
     },
     {
@@ -52,7 +52,7 @@
       "location" : "https://github.com/Hammerspoon/swift-mqtt",
       "state" : {
         "branch" : "main",
-        "revision" : "47e28d3e84c09e32f8ba749762e144d67eb0c0f6"
+        "revision" : "604387da44bbba077f3c4e868a8eeb9985c86f8b"
       }
     },
     {

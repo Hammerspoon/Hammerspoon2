@@ -69,7 +69,12 @@ import Carbon
     @objc func create(_ mods: [String], _ key: Any?, _ onPressed: JSFunction, _ onReleased: JSFunction, _ onRepeat: JSFunction) -> HSHotkey?
 
     /// Get a list of all currently-enabled hotkeys
-    /// - Returns: An array of objects, each with `mods`, `key`, `keyCode`, `message` and `enabled` fields
+    /// - Returns: The enabled hotkeys
+    ///   - mods: {string[]} The hotkey's modifier keys
+    ///   - key: {string | number} The key, as it was given when the hotkey was created
+    ///   - keyCode: {number} The key's virtual key code
+    ///   - message: {string | null} The hotkey's message
+    ///   - enabled: {boolean} Whether the hotkey is enabled
     /// - Example:
     /// ```js
     /// console.log(hs.hotkey.getHotkeys())
@@ -80,7 +85,10 @@ import Carbon
     /// - Parameters:
     ///   - mods: An array of modifier key strings
     ///   - key: {string | number} A key name or character, or a numeric virtual key code
-    /// - Returns: An object with `keyCode`, `mods` and `enabled` fields if the combination is system-assigned, otherwise null
+    /// - Returns: The system's shortcut if the combination is system-assigned, otherwise null
+    ///   - keyCode: {number} The shortcut's virtual key code
+    ///   - mods: {number} The shortcut's modifier keys, as Carbon modifier flags
+    ///   - enabled: {boolean} Whether the shortcut is enabled
     /// - Example:
     /// ```js
     /// console.log(hs.hotkey.systemAssigned(["cmd","space"], "space"))

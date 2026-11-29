@@ -83,6 +83,28 @@ import UniformTypeIdentifiers
 /// //   ownerID: 0, groupID: 0,
 /// //   creationDate: 1700000000.0, modificationDate: 1700001000.0 }
 /// ```
+///
+/// - Typedef HSFileAttributes: The metadata of a file or directory, from `hs.fs.attributes()` and `HSFile.attributes()`
+///   - size: {number} Size in bytes
+///   - type: {"file" | "directory" | "symlink" | "socket" | "characterSpecial" | "blockSpecial" | "unknown"} What kind of file it is
+///   - permissions: {number} POSIX permission bits as an integer (e.g. `0o644` = `420`)
+///   - ownerID: {number} Owner UID
+///   - groupID: {number} Owner GID
+///   - inode: {number} Inode number
+///   - creationDate: {number} Creation date as seconds since the Unix epoch
+///   - modificationDate: {number} Last modification date as seconds since the Unix epoch
+/// - Typedef HSVolumeInfo: A mounted volume, from `hs.fs.volumes()`. Each field is present only if the volume reports it
+///   - name?: {string} Localised display name of the volume
+///   - isLocal?: {boolean} `true` if the volume is locally connected
+///   - isInternal?: {boolean} `true` if the volume resides on internal storage
+///   - isEjectable?: {boolean} `true` if the volume can be ejected
+///   - isRemovable?: {boolean} `true` if the volume resides on removable media
+///   - isBrowsable?: {boolean} `true` if the volume can be browsed by the user
+///   - isReadOnly?: {boolean} `true` if the volume is mounted read-only
+///   - isRootFileSystem?: {boolean} `true` if this is the root filesystem (`/`)
+///   - totalCapacity?: {number} Total size in bytes
+///   - availableCapacity?: {number} Available space in bytes
+///   - uuid?: {string} Volume UUID string
 @objc protocol HSFSModuleAPI: JSExport {
 
     // MARK: - Errors
@@ -494,18 +516,8 @@ import UniformTypeIdentifiers
     ///
     /// Does not follow symbolic links. Use `isSymlink` to detect links before calling this if needed.
     ///
-    /// Returns an object with:
-    /// - `size` — Size in bytes (`number`).
-    /// - `type` — One of `"file"`, `"directory"`, `"symlink"`, `"socket"`, `"characterSpecial"`, `"blockSpecial"`, or `"unknown"`.
-    /// - `permissions` — POSIX permission bits as an integer (e.g. `0o644` = `420`).
-    /// - `ownerID` — Owner UID.
-    /// - `groupID` — Owner GID.
-    /// - `inode` — Inode number.
-    /// - `creationDate` — Creation date as seconds since the Unix epoch.
-    /// - `modificationDate` — Last modification date as seconds since the Unix epoch.
-    ///
     /// - Parameter path: Path to inspect. `~` is expanded.
-    /// - Returns: Attributes object, or `null` if the path cannot be accessed.
+    /// - Returns: {HSFileAttributes | null} The path's attributes, or `null` if the path cannot be accessed.
     /// - Example:
     /// ```js
     /// const info = hs.fs.attributes("/etc/hosts")
@@ -680,21 +692,8 @@ import UniformTypeIdentifiers
 
     /// Return information about all currently mounted filesystem volumes.
     ///
-    /// Returns an object keyed by the volume mount path. Each value contains:
-    /// - `name` — Localised display name of the volume.
-    /// - `isLocal` — `true` if the volume is locally connected.
-    /// - `isInternal` — `true` if the volume resides on internal storage.
-    /// - `isEjectable` — `true` if the volume can be ejected.
-    /// - `isRemovable` — `true` if the volume resides on removable media.
-    /// - `isBrowsable` — `true` if the volume can be browsed by the user.
-    /// - `isReadOnly` — `true` if the volume is mounted read-only.
-    /// - `isRootFileSystem` — `true` if this is the root filesystem (`/`).
-    /// - `totalCapacity` — Total size in bytes.
-    /// - `availableCapacity` — Available space in bytes.
-    /// - `uuid` — Volume UUID string (if available).
-    ///
     /// - Parameter showHidden: Pass `true` to include hidden volumes. Defaults to `false`.
-    /// - Returns: Object keyed by mount path, or `null` on failure.
+    /// - Returns: {Record<string, HSVolumeInfo> | null} The volumes, keyed by mount path, or `null` on failure.
     /// - Example:
     /// ```js
     /// const vols = hs.fs.volumes()

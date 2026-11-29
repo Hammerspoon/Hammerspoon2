@@ -11,7 +11,7 @@
 const fs = require('fs');
 const path = require('path');
 const { THROWS_DESCRIPTION } = require('./docs-strings');
-const { typeWithFieldDocs } = require('./docs-params');
+const { typeWithFieldDocs, memberKey } = require('./docs-params');
 
 const JSON_DIR = path.join(__dirname, '..', 'docs', 'json');
 const OUTPUT_FILE = path.join(__dirname, '..', 'docs', 'hammerspoon.d.ts');
@@ -252,6 +252,32 @@ function generateModuleDefinitions(moduleData) {
         output += typeDef.type === 'jsclass' ? generateJSClassDefinition(typeDef) : generateTypeDefinition(typeDef);
     }
 
+    // Shared object types its members refer to by name
+    for (const typedef of moduleData.typedefs || []) {
+        output += generateInterface(typedef);
+    }
+
+    return output;
+}
+
+/**
+ * Generate a TypeScript interface for a shared object type declared with `- Typedef` in a doc
+ * comment. Interfaces are global, like the classes for a module's types.
+ */
+function generateInterface(typedef) {
+    let output = '';
+    if (typedef.description) {
+        output += `/**\n${docCommentLines(typedef.description, ' ')} */\n`;
+    }
+    output += `interface ${typedef.name} {\n`;
+    for (const field of typedef.fields) {
+        if (field.description) {
+            output += `    /** ${escapeDocComment(field.description)} */\n`;
+        }
+        const type = typeWithFieldDocs(field.tsType || 'any', field.fields, '    ', escapeDocComment);
+        output += `    ${memberKey(field)}: ${type};\n`;
+    }
+    output += `}\n\n`;
     return output;
 }
 

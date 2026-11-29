@@ -26,8 +26,10 @@ import AXSwift
 /// application quits, rather than asking again each time it's activated, and remembers it, so
 /// `inaccessibleApplications()` can say which applications it can't see the windows of.
 ///
-/// Hammerspoon's own windows are never included: its own process can't answer Accessibility
-/// requests while its main thread is busy asking them.
+/// Hammerspoon's own windows are tracked like any other application's. AX can't observe
+/// Hammerspoon's own process, so `AXObserverHub` makes their notifications from AppKit's instead
+/// (see `OwnWindowNotifier`), and reading them is a request Hammerspoon answers itself, on the
+/// main thread (see `AXSelfRequestGuard`).
 @_documentation(visibility: private)
 @MainActor
 final class WindowTracker {
@@ -102,6 +104,19 @@ final class WindowTracker {
         var state: WindowState
         let createdAt: Double
         var focusedAt: Double
+        /// Whether its subrole has been read since it was last minimized or hidden
+        var subroleFreshness: SubroleFreshness = .fresh
+    }
+
+    /// Whether a window's subrole has been read since it was last minimized or hidden, which
+    /// macOS reports as an AXDialog. See `reconcileSubrole(read:previous:isVisible:freshness:now:grace:)`.
+    enum SubroleFreshness: Equatable {
+        /// Read while visible
+        case fresh
+        /// Not read since it was minimized or hidden
+        case stale
+        /// Shown again at this moment, but still said it was a dialog when read since
+        case shown(since: ContinuousClock.Instant)
     }
 
     private var handlers: [ObjectIdentifier: Handler] = [:]
@@ -237,6 +252,8 @@ final class WindowTracker {
 
     /// A window's state: the tracked one, or read now for a window that isn't tracked
     func state(of window: HSWindow) -> WindowState? {
+        // No filter sees windows the tracker never would
+        guard Self.isCandidate(window.app) else { return nil }
         if let tracked = windows[window.id] {
             return tracked.state
         }
@@ -339,7 +356,7 @@ final class WindowTracker {
 
     /// Whether an application might have windows worth tracking
     static func isCandidate(_ app: NSRunningApplication) -> Bool {
-        guard app.processIdentifier != getpid(), app.activationPolicy != .prohibited, !app.isTerminated else { return false }
+        guard app.activationPolicy != .prohibited, !app.isTerminated else { return false }
         if let bundleID = app.bundleIdentifier, ignoredBundleIDs.contains(bundleID) { return false }
         return true
     }
@@ -521,7 +538,7 @@ final class WindowTracker {
                 AKDebug("WindowTracker: \(state.appName) window \(state.id) doesn't support \(notification.rawValue): \(error)")
             }
         }
-        windows[state.id] = TrackedWindow(element: element, window: AXObjectCache.shared.window(element: element, app: app.app, id: state.id), state: state, createdAt: createdAt, focusedAt: focusedAt)
+        windows[state.id] = TrackedWindow(element: element, window: AXObjectCache.shared.window(element: element, app: app.app, id: state.id), state: state, createdAt: createdAt, focusedAt: focusedAt, subroleFreshness: state.isVisible ? .fresh : .stale)
         windowIDs[element] = state.id
     }
 
@@ -544,6 +561,9 @@ final class WindowTracker {
         let old = tracked.state
         change(&tracked.state)
         guard tracked.state != old else { return }
+        if !tracked.state.isVisible {
+            tracked.subroleFreshness = .stale
+        }
         if tracked.state.hasFocus && !old.hasFocus {
             tracked.focusedAt = Date().timeIntervalSince1970
         }
@@ -557,7 +577,7 @@ final class WindowTracker {
     private func refresh(_ id: Int, currentSpaces: Set<Int>? = nil) {
         settleTasks.removeValue(forKey: id)?.cancel()
         guard let tracked = windows[id], let app = apps[tracked.state.pid] else { return }
-        guard let state = Self.readState(of: tracked.element, app: app.app, id: id, currentSpaces: currentSpaces ?? Self.currentSpaceIDs(),
+        guard var state = Self.readState(of: tracked.element, app: app.app, id: id, currentSpaces: currentSpaces ?? Self.currentSpaceIDs(),
                                          focusedWindowID: focusedWindowID, activePID: activePID) else {
             if Self.isGone(tracked.element) {
                 windowDisappeared(id)
@@ -568,7 +588,45 @@ final class WindowTracker {
             return
         }
         refreshRetries.removeValue(forKey: id)
+        let subrole = Self.reconcileSubrole(read: state.subrole, previous: tracked.state.subrole, isVisible: state.isVisible,
+                                            freshness: tracked.subroleFreshness, now: .now, grace: Self.settleDelay)
+        state.subrole = subrole.subrole
+        windows[id]?.subroleFreshness = subrole.freshness
+        if subrole.readAgain {
+            settle(id)
+        }
         update(id) { $0 = state }
+    }
+
+    /// What a window's subrole is after reading it again.
+    ///
+    /// macOS reports a minimized or hidden window as an AXDialog, so a window keeps the subrole it
+    /// was last seen with until it's shown again. Even then it can take a moment to report its
+    /// real subrole, so a window that has been shown again for less than `grace`, and still says
+    /// it's a dialog, keeps its subrole too, and is read again later, however many other reads
+    /// (e.g. after screen changes) come in between.
+    /// - Parameters:
+    ///   - read: The subrole just read
+    ///   - previous: The subrole the window had
+    ///   - isVisible: Whether the window is visible now
+    ///   - freshness: Whether its subrole has been read since it was last minimized or hidden
+    ///   - now: The time now
+    ///   - grace: How long a window shown again may say it's a dialog before it's believed
+    /// - Returns: The window's subrole and freshness, and whether to read it again shortly
+    nonisolated static func reconcileSubrole(read: String?, previous: String?, isVisible: Bool, freshness: SubroleFreshness,
+                                             now: ContinuousClock.Instant, grace: Duration)
+        -> (subrole: String?, freshness: SubroleFreshness, readAgain: Bool) {
+        guard isVisible else { return (previous, .stale, false) }
+        let shownSince: ContinuousClock.Instant
+        switch freshness {
+        case .fresh: return (read, .fresh, false)
+        case .stale: shownSince = now
+        case .shown(let since): shownSince = since
+        }
+        if read == Subrole.dialog.rawValue, previous != read, now - shownSince < grace {
+            return (previous, .shown(since: shownSince), true)
+        }
+        return (read, .fresh, false)
     }
 
     /// How many times to try again to read a window that can't be read right now
@@ -721,6 +779,7 @@ final class WindowTracker {
             isOnCurrentSpace = true
         }
         let zoomButton: UIElement? = try? element.attribute(.zoomButton)
+        let isMinimized: Bool = (try? element.attribute(.minimized)) ?? false
 
         return WindowState(
             id: id,
@@ -728,11 +787,11 @@ final class WindowTracker {
             appName: app.localizedName ?? "",
             bundleID: app.bundleIdentifier,
             title: (try? element.attribute(.title)) ?? "",
-            subrole: try? element.attribute(.subrole),
+            subrole: HSWindow.likelySubrole(of: element, isMinimized: isMinimized, isAppHidden: app.isHidden),
             frame: frame,
             screenUUID: screen.map { HSScreen(screen: $0).uuid },
             screenName: screen?.localizedName,
-            isMinimized: (try? element.attribute(.minimized)) ?? false,
+            isMinimized: isMinimized,
             isAppHidden: app.isHidden,
             isFullscreen: (try? element.attribute(.fullScreen)) ?? false,
             hasTitlebar: zoomButton != nil,

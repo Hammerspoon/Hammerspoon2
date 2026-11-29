@@ -109,7 +109,7 @@ import UniformTypeIdentifiers
     /// If the callback returns `null` or `undefined`, the server falls through to static file serving
     /// (if a document root is set), or responds with 404.
     ///
-    /// - Parameter callback: {((method: string, path: string, headers: object, body: string, query: Record<string, string | string[]>) => ({body: string, status: number, headers: object} | Promise<{body: string, status: number, headers: object}>)) | null} The request handler, or `null` to clear.
+    /// - Parameter callback: {((method: string, path: string, headers: Record<string, string>, body: string, query: Record<string, string | string[]>) => ({body: string, status: number, headers: Record<string, string>} | Promise<{body: string, status: number, headers: Record<string, string>}>)) | null} The request handler, or `null` to clear.
     /// - Returns: This server, for chaining.
     /// - Example:
     /// ```js
@@ -160,7 +160,8 @@ import UniformTypeIdentifiers
     /// Configure TLS using a PKCS#12 (.p12) identity file.
     ///
     /// When TLS is configured, the server accepts HTTPS connections. The `.p12` file must
-    /// contain both the certificate and the private key.
+    /// contain both the certificate and the private key. If it can't be loaded, `start()` logs
+    /// an error and doesn't start, rather than serving without encryption.
     ///
     /// - Parameter path: Absolute path to the `.p12` file.
     /// - Parameter password: The password protecting the `.p12` file.
@@ -170,6 +171,23 @@ import UniformTypeIdentifiers
     /// server.setTLSFromPKCS12("/path/to/identity.p12", "passphrase").start()
     /// ```
     @objc @discardableResult func setTLSFromPKCS12(_ path: String, _ password: String) -> HSHTTPServer
+
+    /// Configure TLS using a certificate and private key (an identity) from the keychain.
+    ///
+    /// When TLS is configured, the server accepts HTTPS connections. The identity is one stored
+    /// with `hs.keychain.importIdentity()` under `name`, or else one in your login keychain whose
+    /// certificate is called `name`, as Keychain Access shows it (usually the certificate's common name).
+    /// If there's no such identity, `start()` logs an error and doesn't start, rather than serving
+    /// without encryption.
+    ///
+    /// - Note: For an identity in your login keychain, macOS may ask for permission to use the private key the first time a client connects
+    /// - Parameter name: The name of the identity
+    /// - Returns: This server, for chaining.
+    /// - Example:
+    /// ```js
+    /// server.setTLSFromKeychain("my server").start()
+    /// ```
+    @objc @discardableResult func setTLSFromKeychain(_ name: String) -> HSHTTPServer
 
     /// Start the server and begin accepting connections.
     ///
@@ -295,6 +313,9 @@ struct ParsedHTTPRequest {
     private var _directoryIndex: [String] = ["index.html", "index.htm"]
     private var _allowDirectoryListing = false
     private var _tlsIdentity: SecIdentity?
+    /// Why the TLS identity asked for couldn't be loaded. While set, start() refuses to serve
+    /// without the encryption that was asked for.
+    private var _tlsFailure: String?
 
     // Runtime state
     private var listener: NWListener?
@@ -334,6 +355,7 @@ struct ParsedHTTPRequest {
         _wsCallbacks.removeAll()
         _wsConnections.shutdown()
         _tlsIdentity = nil
+        _tlsFailure = nil
     }
 
     // MARK: - Configuration
@@ -401,8 +423,21 @@ struct ParsedHTTPRequest {
 
     @objc @discardableResult func setTLSFromPKCS12(_ path: String, _ password: String) -> HSHTTPServer {
         _tlsIdentity = loadIdentityFromP12(atPath: path, password: password)
-        if _tlsIdentity == nil {
-            AKError("HSHTTPServer(\(identifier)): Failed to load TLS identity from \(path)")
+        _tlsFailure = _tlsIdentity == nil ? "the TLS identity in \(path) couldn't be loaded" : nil
+        if let failure = _tlsFailure {
+            AKError("HSHTTPServer(\(identifier)): \(failure)")
+        }
+        return self
+    }
+
+    @objc @discardableResult func setTLSFromKeychain(_ name: String) -> HSHTTPServer {
+        do throws(KeychainError) {
+            _tlsIdentity = try KeychainCertificates.identity(named: name)
+            _tlsFailure = nil
+        } catch {
+            _tlsIdentity = nil
+            _tlsFailure = "the TLS identity \"\(name)\" couldn't be loaded from the keychain: \(error.message)"
+            AKError("HSHTTPServer(\(identifier)): \(_tlsFailure ?? "")")
         }
         return self
     }
@@ -423,6 +458,10 @@ struct ParsedHTTPRequest {
     @objc @discardableResult func start() -> HSHTTPServer {
         guard !isRunning else {
             AKWarning("HSHTTPServer(\(identifier)): Already running")
+            return self
+        }
+        if let failure = _tlsFailure {
+            AKError("HSHTTPServer(\(identifier)): Not starting without the TLS that was asked for: \(failure)")
             return self
         }
 
@@ -937,26 +976,16 @@ struct ParsedHTTPRequest {
     }
 
     private func loadIdentityFromP12(atPath path: String, password: String) -> SecIdentity? {
-        guard let data = FileManager.default.contents(atPath: path) else {
+        guard let data = FileManager.default.contents(atPath: (path as NSString).expandingTildeInPath) else {
             AKError("HSHTTPServer: Cannot read PKCS12 file at \(path)")
             return nil
         }
-        let options = [kSecImportExportPassphrase: password] as CFDictionary
-        var items: CFArray?
-        let status = unsafe SecPKCS12Import(data as CFData, options, &items)
-        guard status == errSecSuccess,
-              let array = items as? [[String: Any]],
-              let first = array.first,
-              let identity = first[kSecImportItemIdentity as String] else {
-            AKError("HSHTTPServer: PKCS12 import failed (status \(status))")
+        do throws(KeychainError) {
+            return try CertificateFiles.identity(pkcs12: data, passphrase: password)
+        } catch {
+            AKError("HSHTTPServer: PKCS12 import failed: \(error.message)")
             return nil
         }
-        guard CFGetTypeID(identity as CFTypeRef) == SecIdentityGetTypeID() else {
-            AKError("HSHTTPServer: PKCS12 identity value is not a SecIdentity")
-            return nil
-        }
-        // swiftlint:disable:next force_cast
-        return (identity as! SecIdentity)
     }
 
     // MARK: - Helpers

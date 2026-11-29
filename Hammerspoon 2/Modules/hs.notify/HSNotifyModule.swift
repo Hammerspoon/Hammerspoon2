@@ -7,6 +7,7 @@
 
 import Foundation
 import JavaScriptCore
+import JavaScriptCoreExtras
 @unsafe @preconcurrency import UserNotifications
 
 // MARK: - Module API protocol
@@ -60,32 +61,8 @@ import JavaScriptCore
 /// n.withdraw()
 /// ```
 ///
-/// ## Callback response object
-///
-/// The `callback` function receives a single object with these properties:
-///
-/// | Property | Type | Description |
-/// |----------|------|-------------|
-/// | `actionIdentifier` | string | `"DEFAULT"` when the user tapped the notification body; `"DISMISS"` when dismissed (if `.customDismissAction` is set); otherwise the action's `identifier` string |
-/// | `userText` | string? | Text entered in a `textInput` action; only present when applicable |
-/// | `userInfo` | object | The `userInfo` object originally passed to `create()`, if any |
-/// | `notificationId` | string | The notification's unique identifier |
-///
-/// ## Options for `create()`
-///
-/// | Key | Type | Default | Description |
-/// |-----|------|---------|-------------|
-/// | `title` | string | *(required)* | The bold heading line |
-/// | `subtitle` | string | — | A second line shown beneath the title |
-/// | `body` | string | — | The main message body |
-/// | `sound` | boolean \| string | `true` | `true` = default sound, `false` = no sound, string = named `.aiff` file |
-/// | `badge` | number | — | Value to show on the app icon badge |
-/// | `threadIdentifier` | string | — | Groups related notifications visually in Notification Center |
-/// | `userInfo` | object | `{}` | Arbitrary payload passed back to the callback |
-/// | `interruptionLevel` | string | `"active"` | `"passive"`, `"active"`, or `"timeSensitive"` — controls Focus/DND behaviour (macOS 12+) |
-/// | `trigger` | object | — | When to deliver the notification (see below). Omit for immediate delivery. |
-/// | `actions` | array | — | Action buttons (see below) |
-/// | `callback` | function | — | Invoked when the user interacts with the notification |
+/// The `callback` function receives an `HSNotificationResponse`, and `create()` takes an
+/// `HSNotificationOptions`.
 ///
 /// ## Triggers
 ///
@@ -106,17 +83,31 @@ import JavaScriptCore
 /// ```
 /// Supported component keys: `year`, `month`, `day`, `hour`, `minute`, `second`, `weekday`.
 ///
-/// ## Action objects
-///
-/// | Key | Type | Default | Description |
-/// |-----|------|---------|-------------|
-/// | `identifier` | string | *(required)* | Unique identifier passed to the callback |
-/// | `title` | string | *(required)* | Button label |
-/// | `destructive` | boolean | `false` | Renders the title in a destructive (red) style |
-/// | `foreground` | boolean | `false` | Brings Hammerspoon to the foreground when tapped |
-/// | `textInput` | boolean | `false` | Converts this action to an inline text-reply button |
-/// | `textInputButtonTitle` | string | `"Send"` | Label on the reply send button (requires `textInput: true`) |
-/// | `textInputPlaceholder` | string | `""` | Placeholder shown in the text field (requires `textInput: true`) |
+/// - Typedef HSNotificationResponse: How the user interacted with a notification, passed to its callback
+///   - actionIdentifier: {string} `"DEFAULT"` when the user tapped the notification body; `"DISMISS"` when dismissed (if `.customDismissAction` is set); otherwise the action's `identifier`
+///   - userText?: {string} Text entered in a `textInput` action; only present when applicable
+///   - userInfo: {Record<string, any>} The `userInfo` object originally passed to `create()`, if any
+///   - notificationId: {string} The notification's unique identifier
+/// - Typedef HSNotificationOptions: The options for `hs.notify.create()`
+///   - title: {string} The bold heading line
+///   - subtitle?: {string} A second line shown beneath the title
+///   - body?: {string} The main message body
+///   - sound?: {boolean | string} `true` (the default) for the default sound, `false` for none, or the name of an `.aiff` file
+///   - badge?: {number} Value to show on the app icon badge
+///   - threadIdentifier?: {string} Groups related notifications visually in Notification Center
+///   - userInfo?: {Record<string, any>} Arbitrary payload passed back to the callback
+///   - interruptionLevel?: {"passive" | "active" | "timeSensitive"} Controls Focus/DND behaviour. Defaults to `"active"`
+///   - trigger?: {{type: "timeInterval", interval: number} | {type: "calendar", date?: Date, year?: number, month?: number, day?: number, hour?: number, minute?: number, second?: number, weekday?: number}} When to deliver the notification (see the module documentation). Omit for immediate delivery
+///   - actions?: {HSNotificationAction[]} Action buttons
+///   - callback?: {(response: HSNotificationResponse) => void} Invoked when the user interacts with the notification
+/// - Typedef HSNotificationAction: An action button of a notification
+///   - identifier: {string} Unique identifier passed to the callback
+///   - title: {string} Button label
+///   - destructive?: {boolean} Renders the title in a destructive (red) style. Defaults to `false`
+///   - foreground?: {boolean} Brings Hammerspoon to the foreground when tapped. Defaults to `false`
+///   - textInput?: {boolean} Converts this action to an inline text-reply button. Defaults to `false`
+///   - textInputButtonTitle?: {string} Label on the reply send button (requires `textInput: true`). Defaults to `"Send"`
+///   - textInputPlaceholder?: {string} Placeholder shown in the text field (requires `textInput: true`). Defaults to `""`
 @objc protocol HSNotifyModuleAPI: JSExport {
 
     // MARK: Simple API
@@ -126,7 +117,7 @@ import JavaScriptCore
     /// - Parameters:
     ///   - title: The notification title
     ///   - body: The notification body text
-    ///   - callback: {(response: Record<string, any>) => void} Optional function called when the user taps the notification. Receives a response object (see module docs for shape).
+    ///   - callback: {(response: HSNotificationResponse) => void} Optional function called when the user taps the notification.
     /// - Example:
     /// ```js
     /// hs.notify.show("Build complete", "Your project compiled successfully.")
@@ -137,14 +128,14 @@ import JavaScriptCore
 
     /// Create a richly configured notification without sending it yet.
     ///
-    /// - Parameter options: A JavaScript object — see module documentation for supported keys.
+    /// - Parameter options: {HSNotificationOptions} How to configure the notification
     /// - Returns: An `HSNotification` object. Call `.send()` on it to deliver the notification.
     /// - Example:
     /// ```js
     /// const n = hs.notify.create({ title: "Hello", body: "World" })
     /// n.send()
     /// ```
-    @objc func create(_ options: [String: Any]) -> HSNotification?
+    @objc func create(_ options: JSValue) -> HSNotification?
 
     // MARK: Management
 
@@ -236,7 +227,20 @@ import JavaScriptCore
         }
     }
 
-    @objc func create(_ options: [String: Any]) -> HSNotification? {
+    @objc func create(_ options: JSValue) -> HSNotification? {
+        // Read the callback from the JSValue itself: converting the options object to a dictionary
+        // turns a function into an empty dictionary, so it can't be found there.
+        guard options.isObject, let dict = options.toDictionary() as? [String: Any] else {
+            // Throw, as JSC did when this took a dictionary and was passed something else
+            if let ctx = options.context {
+                ctx.exception = JSValue(newErrorFromMessage: "hs.notify.create(): options must be an object", in: ctx)
+            }
+            return nil
+        }
+        let callbackValue = options.forProperty("callback")
+        let callback = (callbackValue?.isFunction ?? false) ? callbackValue : nil
+        let options = dict
+
         guard let title = options["title"] as? String, !title.isEmpty else {
             AKError("hs.notify.create(): 'title' is required and must be a non-empty string")
             return nil
@@ -321,10 +325,6 @@ import JavaScriptCore
             }
         }
 
-        // Extract the callback via forProperty so the JSValue function is preserved
-        // (toDictionary() silently drops function values).
-        let callback = options["callback"] as? JSFunction
-
         let id = UUID().uuidString
         let notification = HSNotification(
             identifier: id,
@@ -397,41 +397,53 @@ extension HSNotifyModule: UNUserNotificationCenterDelegate {
     ) {
         // Apple guarantees this is called on the main thread.
         MainActor.assumeIsolated {
-            let notifId = response.notification.request.identifier
-            let actionId: String
-            switch response.actionIdentifier {
-            case UNNotificationDefaultActionIdentifier: actionId = "DEFAULT"
-            case UNNotificationDismissActionIdentifier: actionId = "DISMISS"
-            default: actionId = response.actionIdentifier
-            }
-            let rawUserInfo = response.notification.request.content.userInfo
-            let userText = (response as? UNTextInputNotificationResponse)?.userText
-
-            // Strip the internal category key before exposing userInfo to JS.
-            let categoryId = rawUserInfo[HSNotifyModule.categoryIdKey] as? String
-            var userInfo = rawUserInfo
-            userInfo.removeValue(forKey: HSNotifyModule.categoryIdKey)
-
-            if let cb = callbacks.removeValue(forKey: notifId) {
-                var responseObj: [AnyHashable: Any] = [
-                    // swiftlint:disable colon
-                    "actionIdentifier": actionId,
-                    "userInfo":         userInfo,
-                    "notificationId":   notifId,
-                    // swiftlint:enable colon
-                ]
-                if let text = userText { responseObj["userText"] = text }
-                _ = cb.call(withArguments: [responseObj])
-                cb.detach(from: self)
-            }
-
-            // Prune the per-notification category now that it has served its purpose.
-            if let categoryId {
-                Task {
-                    await NotificationCategories.shared.update { $0.filter { $0.identifier != categoryId } }
-                }
-            }
+            handleResponse(notificationId: response.notification.request.identifier,
+                           actionIdentifier: response.actionIdentifier,
+                           userText: (response as? UNTextInputNotificationResponse)?.userText,
+                           userInfo: response.notification.request.content.userInfo)
         }
         completionHandler()
+    }
+}
+
+extension HSNotifyModule {
+    /// Calls the JS callback registered for a notification with the user's response, then prunes
+    /// the notification's action category. Split out of didReceive so tests can drive it, since
+    /// a UNNotificationResponse can't be constructed.
+    func handleResponse(notificationId notifId: String,
+                        actionIdentifier: String,
+                        userText: String?,
+                        userInfo rawUserInfo: [AnyHashable: Any]) {
+        let actionId: String
+        switch actionIdentifier {
+        case UNNotificationDefaultActionIdentifier: actionId = "DEFAULT"
+        case UNNotificationDismissActionIdentifier: actionId = "DISMISS"
+        default: actionId = actionIdentifier
+        }
+
+        // Strip the internal category key before exposing userInfo to JS.
+        let categoryId = rawUserInfo[HSNotifyModule.categoryIdKey] as? String
+        var userInfo = rawUserInfo
+        userInfo.removeValue(forKey: HSNotifyModule.categoryIdKey)
+
+        if let cb = callbacks.removeValue(forKey: notifId) {
+            var responseObj: [AnyHashable: Any] = [
+                // swiftlint:disable colon
+                "actionIdentifier": actionId,
+                "userInfo":         userInfo,
+                "notificationId":   notifId,
+                // swiftlint:enable colon
+            ]
+            if let text = userText { responseObj["userText"] = text }
+            _ = cb.call(withArguments: [responseObj])
+            cb.detach(from: self)
+        }
+
+        // Prune the per-notification category now that it has served its purpose.
+        if let categoryId {
+            Task {
+                await NotificationCategories.shared.update { $0.filter { $0.identifier != categoryId } }
+            }
+        }
     }
 }

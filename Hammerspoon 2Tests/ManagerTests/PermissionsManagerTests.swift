@@ -15,7 +15,7 @@ struct PermissionsTypeMetadataTests {
 
     @Test("PermissionsType has all expected cases")
     func testAllCasesContents() {
-        let expected: [PermissionsType] = [.accessibility, .camera, .microphone, .notifications, .screencapture, .location, .inputMonitoring, .bluetooth, .calendars, .reminders]
+        let expected: [PermissionsType] = [.accessibility, .camera, .microphone, .notifications, .screencapture, .location, .inputMonitoring, .bluetooth, .calendars, .reminders, .personalVoice]
         #expect(PermissionsType.allCases == expected)
     }
 
@@ -69,6 +69,11 @@ struct PermissionsTypeMetadataTests {
     @Test("reminders displayName is correct")
     func testRemindersDisplayName() {
         #expect(PermissionsType.reminders.displayName == "Reminders")
+    }
+
+    @Test("personalVoice displayName is correct")
+    func testPersonalVoiceDisplayName() {
+        #expect(PermissionsType.personalVoice.displayName == "Personal Voice")
     }
 
     @Test("All permission types have non-empty displayName")
@@ -144,6 +149,12 @@ struct PermissionsTypeMetadataTests {
     func testRemindersDescription() {
         let desc = PermissionsType.reminders.permissionDescription.lowercased()
         #expect(desc.contains("reminders"))
+    }
+
+    @Test("personalVoice description mentions Personal Voices")
+    func testPersonalVoiceDescription() {
+        let desc = PermissionsType.personalVoice.permissionDescription.lowercased()
+        #expect(desc.contains("personal voice"))
     }
 
     @Test("Each permission type has a unique displayName")

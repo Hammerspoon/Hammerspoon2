@@ -26,6 +26,17 @@ import EventKit
 ///              .forEach(r => console.log("Overdue: " + r.title))
 /// })
 /// ```
+///
+/// - Typedef HSReminderChanges: Properties of a reminder to set, for `HSReminder.update()` and `hs.eventkit.createReminder()`
+///   - title?: {string} The reminder's title
+///   - notes?: {string | null} Its notes, or `null` to clear them
+///   - url?: {string | null} Its URL, or `null` to clear it
+///   - dueDate?: {Date | null} When it's due, or `null` to clear it (which also clears `isAllDay`). Keeps the reminder's `isAllDay` unless that's set too
+///   - isAllDay?: {boolean} `true` makes the reminder due on its due date's day, rather than at its time. Needs a due date
+///   - priority?: {"none" | "low" | "medium" | "high"} Its priority
+///   - isCompleted?: {boolean} Whether it's done, which also sets or clears `completionDate`
+///   - alarmDates?: {Date[]} When to alert about it, replacing its timed alerts; `[]` removes them
+///   - listID?: {string} The ID of the list to put it in
 @objc protocol HSReminderAPI: HSTypeAPI, JSExport {
     /// The reminder's identifier on this Mac, which `hs.eventkit.reminder()` finds it by.
     /// - Example:
@@ -147,21 +158,11 @@ import EventKit
 
     /// Changes some of the reminder's properties and saves the change.
     ///
-    /// `changes` can hold any of these keys; the properties it leaves out are left as they are:
-    /// - `title` (string)
-    /// - `notes`, `url` (string, or `null` to clear)
-    /// - `dueDate` (Date, or `null` to clear). Keeps the reminder's `isAllDay` unless `changes`
-    ///   sets that too; clearing the due date also clears `isAllDay`.
-    /// - `isAllDay` (boolean): `true` makes the reminder due on its due date's day, rather than at
-    ///   its time. Needs a due date.
-    /// - `priority` (`"none"`, `"low"`, `"medium"` or `"high"`)
-    /// - `isCompleted` (boolean), which also sets or clears `completionDate`
-    /// - `alarmDates` (array of Date): replaces the reminder's timed alerts; `[]` removes them
-    /// - `listID` (string): moves the reminder to another list
+    /// The properties `changes` leaves out are left as they are.
     ///
     /// If anything in `changes` is invalid, or the change can't be saved, this throws and the
     /// reminder is left as it was.
-    /// - Parameter changes: The properties to change
+    /// - Parameter changes: {HSReminderChanges} The properties to change
     /// - Returns: The reminder, for chaining
     /// - Throws: true
     /// - Example:
@@ -193,7 +194,23 @@ import EventKit
     /// Returns a plain object holding all of the reminder's properties, for JSON serialisation.
     ///
     /// `JSON.stringify()` calls this automatically, so you rarely need to call it yourself.
-    /// - Returns: An object with every property of the reminder
+    /// - Returns: An object with every property of the reminder, with the values of its properties of the same names
+    ///   - id: {string}
+    ///   - externalID: {string | null}
+    ///   - title: {string}
+    ///   - notes: {string | null}
+    ///   - url: {string | null}
+    ///   - dueDate: {Date | null}
+    ///   - isAllDay: {boolean}
+    ///   - priority: {"none" | "low" | "medium" | "high"}
+    ///   - isCompleted: {boolean}
+    ///   - completionDate: {Date | null}
+    ///   - alarmDates: {Date[]}
+    ///   - isRecurring: {boolean}
+    ///   - listID: {string | null}
+    ///   - listTitle: {string | null}
+    ///   - creationDate: {Date | null}
+    ///   - lastModifiedDate: {Date | null}
     /// - Example:
     /// ```js
     /// hs.eventkit.incompleteReminders().then(r => console.log(JSON.stringify(r, null, 2)))

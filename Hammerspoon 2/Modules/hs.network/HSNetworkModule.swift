@@ -107,8 +107,12 @@ private func queryPrimaryInterface() -> String? {
 
     /// Returns all network interfaces present on this system.
     ///
-    /// Each object contains `name` (string), `isLoopback` (boolean), `isUp` (boolean), and `isRunning` (boolean). A `displayName` string is included when the system provides a human-readable label for the interface (e.g. `"Wi-Fi"` or `"Ethernet"`).
-    /// - Returns: An array of objects describing each network interface.
+    /// - Returns: The network interfaces
+    ///   - name: {string} The interface's BSD name, e.g. `"en0"`
+    ///   - displayName?: {string} A human-readable label for the interface, e.g. `"Wi-Fi"` or `"Ethernet"`, if the system provides one
+    ///   - isLoopback: {boolean} Whether it's a loopback interface
+    ///   - isUp: {boolean} Whether the interface is up
+    ///   - isRunning: {boolean} Whether the interface is running
     /// - Example:
     /// ```js
     /// const ifaces = hs.network.interfaces()
@@ -128,8 +132,10 @@ private func queryPrimaryInterface() -> String? {
 
     /// Returns all IP addresses assigned to this host.
     ///
-    /// Each object contains `interface` (the BSD name of the interface), `address` (the address string), and `family` (`"ipv4"` or `"ipv6"`).
-    /// - Returns: An array of address objects.
+    /// - Returns: The addresses
+    ///   - interface: {string} The BSD name of the interface the address is on
+    ///   - address: {string} The address
+    ///   - family: {"ipv4" | "ipv6"} The kind of address
     /// - Example:
     /// ```js
     /// const addrs = hs.network.addresses()

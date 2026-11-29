@@ -577,12 +577,16 @@ extension JSTestHarness {
             switch name {
             case "hashing":
                 loadModule(HSHashModule.self, as: name)
+            case "keychain":
+                loadModule(HSKeychainModule.self, as: name)
             case "timer":
                 loadModule(HSTimerModule.self, as: name)
             case "application":
                 loadModule(HSApplicationModule.self, as: name)
             case "appinfo":
                 loadModule(HSAppInfoModule.self, as: name)
+            case "hostinfo":
+                loadModule(HSHostInfoModule.self, as: name)
             case "permissions":
                 loadModule(HSPermissionsModule.self, as: name)
             case "ax":
@@ -657,6 +661,8 @@ extension JSTestHarness {
                 loadModule(HSSocketModule.self, as: name)
             case "sound":
                 loadModule(HSSoundModule.self, as: name)
+            case "speech":
+                loadModule(HSSpeechModule.self, as: name)
             case "network":
                 loadModule(HSNetworkModule.self, as: name)
             case "shortcuts":

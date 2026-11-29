@@ -341,7 +341,7 @@ struct HSEventTapTests {
         func testMakeKeyEventTypeIsKeyDown() throws {
             let harness = makeHarness()
             harness.eval("var evt = hs.eventtap.makeKeyEvent('a', true)")
-            let eventType = try #require(harness.evalInt("evt.type"))
+            let eventType = try #require(harness.evalInt("evt.code"))
             let keyDownType = try #require(harness.evalInt("hs.eventtap.eventTypes.keyDown"))
             #expect(eventType == keyDownType)
             #expect(!harness.hasException)
@@ -351,9 +351,23 @@ struct HSEventTapTests {
         func testMakeKeyEventTypeIsKeyUp() throws {
             let harness = makeHarness()
             harness.eval("var evt = hs.eventtap.makeKeyEvent('a', false)")
-            let eventType = try #require(harness.evalInt("evt.type"))
+            let eventType = try #require(harness.evalInt("evt.code"))
             let keyUpType = try #require(harness.evalInt("hs.eventtap.eventTypes.keyUp"))
             #expect(eventType == keyUpType)
+            #expect(!harness.hasException)
+        }
+
+        @Test("name gives the eventTypes name of the event's code")
+        func testEventNameMatchesEventTypes() {
+            let harness = makeHarness()
+            harness.eval("var down = hs.eventtap.makeKeyEvent('a', true)")
+            harness.eval("var up = hs.eventtap.makeKeyEvent('a', false)")
+            harness.eval("var click = hs.eventtap.makeMouseEvent(hs.eventtap.eventTypes.leftMouseDown, 400, 300, 0)")
+            #expect(harness.evalString("down.name") == "keyDown")
+            #expect(harness.evalString("up.name") == "keyUp")
+            #expect(harness.evalString("click.name") == "leftMouseDown")
+            harness.expectTrue("hs.eventtap.eventTypes[down.name] === down.code")
+            harness.expectTrue("down.type === undefined")
             #expect(!harness.hasException)
         }
 
@@ -605,7 +619,7 @@ struct HSEventTapTests {
         func testMakeMouseEventType() throws {
             let harness = makeHarness()
             harness.eval("var evt = hs.eventtap.makeMouseEvent(hs.eventtap.eventTypes.leftMouseDown, 400, 300, 0)")
-            let eventType = try #require(harness.evalInt("evt.type"))
+            let eventType = try #require(harness.evalInt("evt.code"))
             let leftMouseDownType = try #require(harness.evalInt("hs.eventtap.eventTypes.leftMouseDown"))
             #expect(eventType == leftMouseDownType)
             #expect(!harness.hasException)
@@ -634,7 +648,7 @@ struct HSEventTapTests {
         func testMakeScrollWheelEventType() throws {
             let harness = makeHarness()
             harness.eval("var evt = hs.eventtap.makeScrollWheelEvent(0, 3, 500, 400)")
-            let eventType = try #require(harness.evalInt("evt.type"))
+            let eventType = try #require(harness.evalInt("evt.code"))
             let scrollWheelType = try #require(harness.evalInt("hs.eventtap.eventTypes.scrollWheel"))
             #expect(eventType == scrollWheelType)
             #expect(!harness.hasException)
@@ -660,7 +674,7 @@ struct HSEventTapTests {
         func testMakeSystemKeyEventType(isDown: Bool) {
             let harness = makeHarness()
             harness.eval("var evt = hs.eventtap.makeSystemKeyEvent('PLAY', \(isDown))")
-            #expect(harness.evalInt("evt.type") == harness.evalInt("hs.eventtap.eventTypes.systemDefined"))
+            #expect(harness.evalInt("evt.code") == harness.evalInt("hs.eventtap.eventTypes.systemDefined"))
             #expect(!harness.hasException)
         }
 
@@ -763,7 +777,7 @@ struct HSEventTapTests {
         func testSystemKeyNullForOtherSubtypes() throws {
             // Same data1 as a PLAY key down, but not the aux control buttons subtype (8)
             let harness = try makeHarness(systemDefinedSubtype: 7, data1: 0x0010_0A00)
-            #expect(harness.evalInt("evt.type") == harness.evalInt("hs.eventtap.eventTypes.systemDefined"))
+            #expect(harness.evalInt("evt.code") == harness.evalInt("hs.eventtap.eventTypes.systemDefined"))
             harness.expectTrue("evt.systemKey === null")
             #expect(!harness.hasException)
         }

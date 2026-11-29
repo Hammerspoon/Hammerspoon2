@@ -29,6 +29,14 @@ import CoreBluetooth
 /// }
 /// watchSensor()
 /// ```
+///
+/// - Typedef HSBluetoothAdvertisement: What a Bluetooth LE peripheral advertised
+///   - localName: {string | null} The name it advertised
+///   - isConnectable: {boolean | null} Whether it accepts connections
+///   - txPower: {number | null} Its transmit power level, in dBm
+///   - serviceUUIDs: {string[]} The UUIDs of the services it advertised
+///   - manufacturerData: {Uint8Array | null} Its manufacturer-specific data
+///   - serviceData: {Record<string, Uint8Array>} Its service data, keyed by service UUID
 @objc protocol HSBluetoothPeripheralAPI: HSTypeAPI, JSExport {
     /// The type name for JavaScript introspection. Always `"HSBluetoothPeripheral"`.
     @objc var typeName: String { get }
@@ -71,9 +79,7 @@ import CoreBluetooth
     /// ```
     @objc var lastSeen: NSNumber? { get }
 
-    /// The peripheral's last advertisement, if a scan has seen one, otherwise `null`.
-    ///
-    /// The object has `localName` (string or `null`), `isConnectable` (boolean or `null`), `txPower` (number or `null`), `serviceUUIDs` (string[]), `manufacturerData` (Uint8Array or `null`) and `serviceData` (an object mapping service UUIDs to Uint8Array).
+    /// {HSBluetoothAdvertisement | null} The peripheral's last advertisement, if a scan has seen one, otherwise `null`.
     /// - Example:
     /// ```js
     /// hs.bluetooth.scan().then(nearby => {
@@ -257,7 +263,13 @@ import CoreBluetooth
     /// Returns a plain object describing this peripheral, for JSON serialisation
     ///
     /// `JSON.stringify()` calls this automatically, so you rarely need to call it yourself.
-    /// - Returns: An object with the peripheral's `identifier`, `name`, `isConnected`, `rssi`, `lastSeen` and `batteryLevel`
+    /// - Returns: An object describing the peripheral, with the values of its properties of the same names
+    ///   - identifier: {string}
+    ///   - name: {string | null}
+    ///   - isConnected: {boolean}
+    ///   - rssi: {number | null}
+    ///   - lastSeen: {number | null}
+    ///   - batteryLevel: {number | null}
     /// - Example:
     /// ```js
     /// hs.bluetooth.scan().then(nearby => console.log(JSON.stringify(nearby, null, 2)))

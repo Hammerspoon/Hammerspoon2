@@ -167,6 +167,7 @@ import JavaScriptCoreExtras
 
     // Modules
     @objc var appinfo: HSAppInfoModule { get }
+    @objc var hostinfo: HSHostInfoModule { get }
     @objc var application: HSApplicationModule { get }
     @objc var chooser: HSChooserModule { get }
     @objc var docs: HSDocsModule { get }
@@ -180,6 +181,7 @@ import JavaScriptCoreExtras
     @objc var fs: HSFSModule { get }
     @objc var hashing: HSHashModule { get }
     @objc var hotkey: HSHotkeyModule { get }
+    @objc var keychain: HSKeychainModule { get }
     @objc var keycodes: HSKeycodesModule { get }
     @objc var http: HSHTTPModule { get }
     @objc var httpserver: HSHTTPServerModule { get }
@@ -212,6 +214,7 @@ import JavaScriptCoreExtras
     @objc var shortcuts: HSShortcutsModule { get }
     @objc var eventkit: HSEventKitModule { get }
     @objc var sound: HSSoundModule { get }
+    @objc var speech: HSSpeechModule { get }
     @objc var network: HSNetworkModule { get }
     @objc var window: HSWindowModule { get }
     @objc var windowfilter: HSWindowFilterModule { get }
@@ -495,6 +498,7 @@ import JavaScriptCoreExtras
     // Modules
     // swiftlint:disable colon opening_brace comma
     @objc var appinfo:      HSAppInfoModule         { getOrCreate(name: "appinfo",      type: HSAppInfoModule.self)}
+    @objc var hostinfo:     HSHostInfoModule        { getOrCreate(name: "hostinfo",     type: HSHostInfoModule.self)}
     @objc var application:  HSApplicationModule     { getOrCreate(name: "application",  type: HSApplicationModule.self)}
     @objc var chooser:      HSChooserModule         { getOrCreate(name: "chooser",      type: HSChooserModule.self)}
     @objc var docs:         HSDocsModule            { getOrCreate(name: "docs",         type: HSDocsModule.self)}
@@ -508,6 +512,7 @@ import JavaScriptCoreExtras
     @objc var fs:           HSFSModule              { getOrCreate(name: "fs",           type: HSFSModule.self)}
     @objc var hashing:      HSHashModule            { getOrCreate(name: "hashing",      type: HSHashModule.self)}
     @objc var hotkey:       HSHotkeyModule          { getOrCreate(name: "hotkey",       type: HSHotkeyModule.self)}
+    @objc var keychain:     HSKeychainModule        { getOrCreate(name: "keychain",     type: HSKeychainModule.self)}
     @objc var keycodes:     HSKeycodesModule        { getOrCreate(name: "keycodes",     type: HSKeycodesModule.self)}
     @objc var http:         HSHTTPModule            { getOrCreate(name: "http",         type: HSHTTPModule.self)}
     @objc var httpserver:   HSHTTPServerModule      { getOrCreate(name: "httpserver",   type: HSHTTPServerModule.self)}
@@ -540,6 +545,7 @@ import JavaScriptCoreExtras
     @objc var shortcuts:    HSShortcutsModule       { getOrCreate(name: "shortcuts",    type: HSShortcutsModule.self)}
     @objc var eventkit:     HSEventKitModule        { getOrCreate(name: "eventkit",     type: HSEventKitModule.self)}
     @objc var sound:        HSSoundModule           { getOrCreate(name: "sound",        type: HSSoundModule.self)}
+    @objc var speech:       HSSpeechModule          { getOrCreate(name: "speech",       type: HSSpeechModule.self)}
     @objc var network:      HSNetworkModule         { getOrCreate(name: "network",      type: HSNetworkModule.self)}
     @objc var window:       HSWindowModule          { getOrCreate(name: "window",       type: HSWindowModule.self)}
     @objc var windowfilter: HSWindowFilterModule    { getOrCreate(name: "windowfilter", type: HSWindowFilterModule.self)}
