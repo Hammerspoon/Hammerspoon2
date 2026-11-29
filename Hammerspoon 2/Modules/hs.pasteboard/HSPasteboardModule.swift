@@ -211,7 +211,9 @@ import AppKit
     /// Pass `options.types` to read only the UTIs you need, skipping large or unwanted
     /// representations (such as `"com.apple.webarchive"` or dynamic `"dyn.*"` types).
     ///
-    /// Items with none of the requested types are left out of the returned array.
+    /// Items with none of the requested types are left out of the returned array. If `options` is an
+    /// array, or `options.types` isn't an array of strings, nothing is read and a warning is logged to
+    /// the Console; unknown options are ignored with a warning.
     /// - Parameter options?: Which representations to read
     ///   - types?: {string[]} The UTIs to read. When omitted, every UTI on every item is read.
     /// - Returns: {Array<Record<string, Uint8Array>>} Array of item objects mapping UTI strings to raw bytes
@@ -534,6 +536,22 @@ nonisolated enum HSPasteboardEvent: String, HSEventName {
     @objc func readItems(_ options: [String: Any]?) -> JSValue? {
         guard let context = JSContext.current() else { return nil }
         guard let resultArray = JSValue(newArrayIn: context) else { return nil }
+
+        // JavaScriptCore throws a TypeError for a string or number before calling us ("Cannot convert
+        // primitive to NSDictionary"), but it converts an array (such as a bare list of UTIs) into
+        // `options`, so check the raw argument. As with a malformed filter below, read nothing
+        // rather than everything.
+        if let argument = (JSContext.currentArguments() as? [JSValue])?.first,
+           !argument.isUndefined, !argument.isNull,
+           !argument.isObject || argument.isArray {
+            AKWarning("hs.pasteboard.readItems(): options must be an object, such as { types: [\"public.png\"] }")
+            return resultArray
+        }
+
+        let unknownKeys = Set(options.map { Array($0.keys) } ?? []).subtracting(["types"])
+        if !unknownKeys.isEmpty {
+            AKWarning("hs.pasteboard.readItems(): Ignoring unknown options \(unknownKeys.sorted().joined(separator: ", ")) (supported: types)")
+        }
 
         let allowedTypes: Set<String>?
         if let rawTypes = options?["types"] {

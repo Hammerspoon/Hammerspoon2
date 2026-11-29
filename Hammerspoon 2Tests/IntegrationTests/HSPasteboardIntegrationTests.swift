@@ -760,6 +760,49 @@ struct HSPasteboardTests {
             })
         }
 
+        @Test("readItems warns about options that aren't an object, and about unknown options")
+        func testReadItemsBadOptionsWarn() async {
+            let notAnObject = "hs.pasteboard.readItems(): options must be an object, such as { types: [\"public.png\"] }"
+            let unknownKey = "typo-\(UUID().uuidString)"
+            func warnings() -> [String] {
+                HammerspoonLog.shared.entries(minimumLevel: .Warning).map(\.msg)
+            }
+            // Let any warnings still queued by earlier tests land before counting
+            try? await Task.sleep(for: .milliseconds(50))
+            let notAnObjectBefore = warnings().filter { $0 == notAnObject }.count
+
+            withSavedPasteboard {
+                let harness = makeHarness()
+                harness.eval("hs.pasteboard.writeString('some text')")
+
+                // An array (a bare list of UTIs, say) reads nothing, like a malformed types filter
+                #expect(harness.evalInt("hs.pasteboard.readItems(['public.utf8-plain-text']).length") == 0)
+                #expect(!harness.hasException)
+                #expect(harness.evalInt("hs.pasteboard.readItems([]).length") == 0)
+                #expect(!harness.hasException)
+
+                // JavaScriptCore itself rejects a string before it reaches Swift
+                harness.eval("hs.pasteboard.readItems('public.utf8-plain-text')")
+                #expect(harness.exceptionMessage == "TypeError: Cannot convert primitive to NSDictionary")
+
+                // No options, or null, reads everything without a warning
+                #expect(harness.evalInt("hs.pasteboard.readItems().length") == 1)
+                #expect(harness.evalInt("hs.pasteboard.readItems(null).length") == 1)
+                #expect(!harness.hasException)
+
+                // An unknown option is ignored
+                #expect(harness.evalInt("hs.pasteboard.readItems({ '\(unknownKey)': ['public.png'] }).length") == 1)
+                #expect(!harness.hasException)
+            }
+
+            #expect(await waitUntil {
+                warnings().filter { $0 == notAnObject }.count == notAnObjectBefore + 2
+            })
+            #expect(await waitUntil {
+                warnings().contains("hs.pasteboard.readItems(): Ignoring unknown options \(unknownKey) (supported: types)")
+            })
+        }
+
         /// Spins the main run loop until `condition` is true, or a second has passed
         private func waitUntil(_ condition: () -> Bool) async -> Bool {
             let deadline = Date().addingTimeInterval(1)
