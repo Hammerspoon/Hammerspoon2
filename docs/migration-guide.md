@@ -950,8 +950,8 @@ use `hs.application`/`hs.window` directly), `hs.dockicon`, `hs.expose`, `hs.hint
 `hs.layout`, `hs.tabs`, `hs.mjomatic` — see [Window management](#window-management) for what's
 salvageable from the JS enhancement layer's stub helpers.
 
-**System monitoring:** idle time, GPU VRAM, and light/dark-mode interface style (live
-CPU/memory usage is in `hs.hostinfo`) — see [hs.host](#hshost) for the full breakdown of what did and didn't find a
+**System monitoring:** idle time and GPU VRAM (live CPU/memory usage and light/dark mode are
+in `hs.hostinfo`) — see [hs.host](#hshost) for the full breakdown of what did and didn't find a
 new home.
 
 **Third-party hardware:** `hs.milight`, `hs.razer`, `hs.tangent` — niche peripherals, not
