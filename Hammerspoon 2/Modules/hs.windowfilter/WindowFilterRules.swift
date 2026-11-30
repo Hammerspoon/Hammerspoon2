@@ -199,7 +199,7 @@ extension WindowFilterRules {
         guard value.isObject, !value.isArray else {
             throw WindowFilterRuleError(message: "rules must be an object")
         }
-        let keys = value.ownEnumerableKeys
+        let keys = value.enumerableKeys
         if let unknown = keys.first(where: { !ruleSetKeys.contains($0) }) {
             throw WindowFilterRuleError(message: "unknown key '\(unknown)' (expected override, default, apps or sortOrder)")
         }
@@ -215,7 +215,7 @@ extension WindowFilterRules {
             guard apps.isObject, !apps.isArray else {
                 throw WindowFilterRuleError(message: "apps must be an object, mapping application names or bundle IDs to rules")
             }
-            for app in apps.ownEnumerableKeys {
+            for app in apps.enumerableKeys {
                 if let rule = try parseAppRule(apps.forProperty(app), name: "apps['\(app)']") {
                     rules.apps[app] = rule
                 }
@@ -253,7 +253,7 @@ extension WindowFilterRules {
             throw WindowFilterRuleError(message: "\(name) must be true, false, or an object of conditions")
         }
 
-        let keys = value.ownEnumerableKeys
+        let keys = value.enumerableKeys
         if let unknown = keys.first(where: { !ruleKeys.contains($0) }) {
             throw WindowFilterRuleError(message: "\(name) has an unknown condition '\(unknown)'")
         }

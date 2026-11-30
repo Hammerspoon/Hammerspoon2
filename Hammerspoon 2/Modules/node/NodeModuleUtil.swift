@@ -125,6 +125,9 @@ enum NodeUtil {
     private static func formatObject(_ value: JSValue, depth: Int) -> String {
         guard depth >= 0 else { return "[Object]" }
         let prefix = constructorPrefix(value)
+        // The global Object.keys, not JSValue.enumerableKeys, which also lists inherited
+        // properties that Node's util.inspect doesn't show. A script could replace the global,
+        // but then only its own console output would look odd.
         let objectConstructor = value.context.objectForKeyedSubscript("Object")
         let keysValue = objectConstructor?.invokeMethod("keys", withArguments: [value])
         let keys = (keysValue?.toArray() as? [String]) ?? []
@@ -162,13 +165,7 @@ enum NodeUtil {
         // for-in would visit, including inherited ones, which runs their getters. Only call it
         // when there are none, so it has nothing to read. Native wrappers' prototype accessors
         // aren't enumerable, so they still get through.
-        guard
-            let ctx = unsafe value.context?.jsGlobalContextRef,
-            let object = unsafe JSValueToObject(ctx, value.jsValueRef, nil)
-        else { return nil }
-        let names = unsafe JSObjectCopyPropertyNames(ctx, object)
-        defer { unsafe JSPropertyNameArrayRelease(names) }
-        guard unsafe JSPropertyNameArrayGetCount(names) == 0 else { return nil }
+        guard value.isObject, !value.hasEnumerableKeys else { return nil }
 
         guard let native = value.toObject() as? NSObject, !(native is NSDictionary) else { return nil }
         return native.description
