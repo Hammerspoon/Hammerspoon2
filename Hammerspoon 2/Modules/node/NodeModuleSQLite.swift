@@ -949,16 +949,12 @@ private func stringArgument(_ value: JSValue, name: String, in context: JSContex
         let ctx = unsafe context.jsGlobalContextRef
         guard let objectRef = unsafe JSValueToObject(ctx, object.jsValueRef, nil) else { return [] }
         // Enumerating a proxy runs its ownKeys trap, so the statement is looked up afterwards
-        let names = unsafe JSObjectCopyPropertyNames(ctx, objectRef)
-        defer { unsafe JSPropertyNameArrayRelease(names) }
+        let keys = object.enumerableKeys
         guard let stmt = unsafe liveHandle() else { return nil }
 
         // Match every name before reading any value: no JS runs while matching
-        var matched = unsafe [(index: Int32, name: JSStringRef?)]()
-        let count = unsafe JSPropertyNameArrayGetCount(names)
-        for i in 0..<count {
-            let nameRef = unsafe JSPropertyNameArrayGetNameAtIndex(names, i)
-            let key = unsafe JSStringCopyCFString(kCFAllocatorDefault, nameRef) as String
+        var matched: [(index: Int32, key: String)] = []
+        for key in keys {
             var index = unsafe sqlite3_bind_parameter_index(stmt, key)
             if index == 0 && allowBareNamedParameters {
                 guard let bareNames = unsafe bareParameterNames(stmt, in: context) else { return nil }
@@ -971,11 +967,13 @@ private func stringArgument(_ value: JSValue, name: String, in context: JSContex
                 context.exception = NodeSQLiteError.invalidState("Unknown named parameter '\(key)'", in: context)
                 return nil
             }
-            unsafe matched.append((index, nameRef))
+            matched.append((index, key))
         }
 
         var values: [(index: Int32, value: JSValue)] = []
-        for unsafe (index, nameRef) in unsafe matched {
+        for (index, key) in matched {
+            let nameRef = unsafe JSStringCreateWithCFString(key as CFString)
+            defer { unsafe JSStringRelease(nameRef) }
             var exception: JSValueRef?
             let valueRef = unsafe JSObjectGetProperty(ctx, objectRef, nameRef, &exception)
             if let exception = unsafe exception {

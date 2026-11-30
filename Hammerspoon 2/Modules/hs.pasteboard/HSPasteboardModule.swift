@@ -717,7 +717,7 @@ nonisolated enum HSPasteboardEvent: String, HSEventName {
     private static func makePasteboardWriting(from value: JSValue, caller: String) -> (any NSPasteboardWriting)? {
         guard isItemObject(value) else { return nil }
 
-        let keys = value.ownEnumerableKeys
+        let keys = value.enumerableKeys
         if keys.count == 1, keys[0] == NSPasteboard.PasteboardType.fileURL.rawValue,
            let entry = value.forProperty(keys[0]) {
             let urlString: String?
@@ -748,7 +748,7 @@ nonisolated enum HSPasteboardEvent: String, HSEventName {
         var wroteAtLeastOne = false
         var skipped: [String] = []
 
-        for uti in value.ownEnumerableKeys {
+        for uti in value.enumerableKeys {
             guard let entry = value.forProperty(uti) else {
                 skipped.append(uti)
                 continue
