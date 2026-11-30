@@ -79,27 +79,21 @@ struct SettingsPermissionsView: View {
     @State private var refreshTimer: Timer?
     @State private var isRefreshing = true
     @State private var remainingAllowedAutoRefreshes = 100
+    @State private var listHeight: CGFloat?
 
     var body: some View {
-        HStack {
-            Spacer()
-            VStack {
-                Grid(alignment: .leading, horizontalSpacing: 12, verticalSpacing: 12) {
-                    ForEach(PermissionsType.allCases, id: \.self) { permType in
-                        PermissionRowView(
-                            permType: permType,
-                            state: permissionStates[permType] ?? .unknown
-                        )
-                    }
-                }
-                Text("Click the gear icons to open the relevant page in System Settings")
-                    .font(.caption)
-                    .padding([.top, .bottom])
-            }
-            .frame(width: 700)
-            .padding(.vertical)
-            Spacer()
+        // The Settings window sizes itself to each tab, so this shows the whole list when it fits
+        // on screen, and only scrolls when it doesn't
+        ScrollView {
+            permissionsList
         }
+        .scrollBounceBehavior(.basedOnSize)
+        .onScrollGeometryChange(for: CGFloat.self) { geometry in
+            geometry.contentSize.height
+        } action: { _, newHeight in
+            listHeight = newHeight
+        }
+        .frame(height: min(listHeight ?? maximumListHeight, maximumListHeight))
         .onAppear {
             remainingAllowedAutoRefreshes = 100
             refreshPermissions()
@@ -108,6 +102,31 @@ struct SettingsPermissionsView: View {
         .onDisappear {
             stopObserving()
         }
+    }
+
+    /// The tallest the list can be while leaving room on screen for the window's toolbar
+    private var maximumListHeight: CGFloat {
+        guard let screenHeight = NSScreen.main?.visibleFrame.height else { return 400 }
+        return max(300, screenHeight - 250)
+    }
+
+    private var permissionsList: some View {
+        VStack {
+            Grid(alignment: .leading, horizontalSpacing: 12, verticalSpacing: 12) {
+                ForEach(PermissionsType.allCases, id: \.self) { permType in
+                    PermissionRowView(
+                        permType: permType,
+                        state: permissionStates[permType] ?? .unknown
+                    )
+                }
+            }
+            Text("Click the gear icons to open the relevant page in System Settings")
+                .font(.caption)
+                .padding([.top, .bottom])
+        }
+        .frame(width: 700)
+        .padding(.vertical)
+        .frame(maxWidth: .infinity)
     }
 
     private func refreshPermissions() {

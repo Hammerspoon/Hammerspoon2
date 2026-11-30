@@ -75,7 +75,6 @@ struct SettingsConsoleView: View {
                         }
                     }
                 }
-                Spacer()
             }
             .frame(width: 700)
             .padding(.vertical)

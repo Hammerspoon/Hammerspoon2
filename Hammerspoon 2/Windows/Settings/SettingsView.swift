@@ -11,6 +11,7 @@ import SwiftUI
 struct SettingsView: View {
     @State private var settingsManager = SettingsManager.shared
     @Bindable private var appWindows = AppWindows.shared
+    @State private var windowModel = SettingsWindowModel()
     @Environment(\.dismiss) var dismiss
 
     var body: some View {
@@ -28,7 +29,13 @@ struct SettingsView: View {
                 SettingsAdvancedView()
             }
         }
-        .frame(width: 750, height: 400)
+        // No fixed height: the window sizes itself to fit each tab
+        .frame(width: 750)
+        .background(NSWindowAccessor(delegate: windowModel))
+        .onReceive(NotificationCenter.default.publisher(for: NSWindow.didResizeNotification)) { notification in
+            guard let window = notification.object as? NSWindow, window === windowModel.window else { return }
+            windowModel.keepOnScreen()
+        }
         .onKeyPress { action in
             if action.key == "w" && action.modifiers == [.command] {
                 dismiss()
