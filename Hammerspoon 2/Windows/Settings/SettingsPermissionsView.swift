@@ -80,6 +80,7 @@ struct SettingsPermissionsView: View {
     @State private var isRefreshing = true
     @State private var remainingAllowedAutoRefreshes = 100
     @State private var listHeight: CGFloat?
+    @Environment(SettingsWindowModel.self) private var windowModel: SettingsWindowModel?
 
     var body: some View {
         // The Settings window sizes itself to each tab, so this shows the whole list when it fits
@@ -106,7 +107,7 @@ struct SettingsPermissionsView: View {
 
     /// The tallest the list can be while leaving room on screen for the window's toolbar
     private var maximumListHeight: CGFloat {
-        guard let screenHeight = NSScreen.main?.visibleFrame.height else { return 400 }
+        guard let screenHeight = windowModel?.screenHeight else { return 400 }
         return max(300, screenHeight - 250)
     }
 
