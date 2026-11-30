@@ -39,10 +39,10 @@ nonisolated final class HSTaskReaper: Sendable {
         case pending
         /// Exited, or was already resolved elsewhere. No longer pending.
         case exited
-        /// Sent SIGKILL. No longer pending.
-        case killed(pid_t)
+        /// Sent SIGKILL. No longer pending. Carries the process's description for logging.
+        case killed(String)
         /// Sending SIGKILL failed. No longer pending, since retrying won't help.
-        case killFailed(pid_t, error: String)
+        case killFailed(String, error: String)
     }
 
     private let pending = Mutex<[ObjectIdentifier: Entry]>([:])
@@ -87,11 +87,11 @@ nonisolated final class HSTaskReaper: Sendable {
                     continue
                 case .exited:
                     return
-                case .killed(let pid):
-                    await AKWarning(Self.killedMessage(pid))
+                case .killed(let process):
+                    await AKWarning(Self.killedMessage(process))
                     return
-                case .killFailed(let pid, let error):
-                    await AKError(Self.killFailedMessage(pid, error))
+                case .killFailed(let process, let error):
+                    await AKError(Self.killFailedMessage(process, error))
                     return
                 }
             }
@@ -120,11 +120,11 @@ nonisolated final class HSTaskReaper: Sendable {
                 switch settle(key, at: now, forceKillAfter: drainDeadline) {
                 case .pending, .exited:
                     break
-                case .killed(let pid):
+                case .killed(let process):
                     killed += 1
-                    AKWarning(Self.killedMessage(pid))
-                case .killFailed(let pid, let error):
-                    AKError(Self.killFailedMessage(pid, error))
+                    AKWarning(Self.killedMessage(process))
+                case .killFailed(let process, let error):
+                    AKError(Self.killFailedMessage(process, error))
                 }
             }
 
@@ -158,19 +158,27 @@ nonisolated final class HSTaskReaper: Sendable {
 
             pending[key] = nil
             let pid = entry.process.processIdentifier
+            let process = Self.describe(entry.process)
             if kill(pid, SIGKILL) == 0 {
-                return .killed(pid)
+                return .killed(process)
             }
-            return .killFailed(pid, error: unsafe String(cString: strerror(errno)))
+            return .killFailed(process, error: unsafe String(cString: strerror(errno)))
         }
     }
 
-    private static func killedMessage(_ pid: pid_t) -> String {
-        "hs.task: Process \(pid) did not exit after SIGTERM, sent SIGKILL"
+    /// e.g. "Process 123 (/bin/sleep)", since a PID alone means little once the process is gone
+    private static func describe(_ process: Process) -> String {
+        let pid = process.processIdentifier
+        guard let path = process.executableURL?.path else { return "Process \(pid)" }
+        return "Process \(pid) (\(path))"
     }
 
-    private static func killFailedMessage(_ pid: pid_t, _ error: String) -> String {
-        "hs.task: Process \(pid) did not exit after SIGTERM, and SIGKILL failed: \(error)"
+    private static func killedMessage(_ process: String) -> String {
+        "hs.task: \(process) did not exit after SIGTERM, sent SIGKILL"
+    }
+
+    private static func killFailedMessage(_ process: String, _ error: String) -> String {
+        "hs.task: \(process) did not exit after SIGTERM, and SIGKILL failed: \(error)"
     }
 }
 

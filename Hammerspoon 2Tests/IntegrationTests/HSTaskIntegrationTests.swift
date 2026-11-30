@@ -52,6 +52,7 @@ import JavaScriptCore
         #expect(harness.evalTypeOf("t.interrupt") == "function")
         #expect(harness.evalTypeOf("t.pause") == "function")
         #expect(harness.evalTypeOf("t.resume") == "function")
+        #expect(harness.evalTypeOf("t.blockUntilExit") == "function")
         #expect(harness.evalTypeOf("t.waitUntilExit") == "function")
 
         // stdin/stdout methods
@@ -202,6 +203,156 @@ import JavaScriptCore
             !(harness.evalValue("task.isRunning")?.toBool() ?? true)
         }
         #expect(stopped, "Task should stop within 5 seconds after terminate()")
+    }
+
+    // MARK: - Waiting For Exit
+
+    @Test("blockUntilExit() gives up on a task that keeps running, and reports one that finished")
+    func testBlockUntilExitTimeout() async {
+        let harness = JSTestHarness()
+        harness.loadModule(HSTaskModule.self, as: "task")
+
+        harness.eval("var slow = hs.task.create('/bin/sleep', ['30'], null).start()")
+        let start = Date()
+        #expect(harness.evalBool("slow.blockUntilExit(0.2)") == false)
+        #expect(Date().timeIntervalSince(start) < 5)
+        #expect(harness.evalBool("slow.isRunning") == true)
+        harness.eval("slow.terminate()")
+        #expect(harness.evalBool("slow.blockUntilExit(5)") == true)
+
+        harness.eval("var quick = hs.task.create('/usr/bin/true', [], null).start()")
+        #expect(harness.evalBool("quick.blockUntilExit(5)") == true)
+
+        // blockUntilExit blocks the main thread, so the terminations are still to be processed
+        #expect(await harness.waitForTasksToComplete())
+    }
+
+    @Test("blockUntilExit() with no timeout waits for the task, and its exit status is set when it returns")
+    func testBlockUntilExitNoTimeout() async {
+        let harness = JSTestHarness()
+        harness.loadModule(HSTaskModule.self, as: "task")
+
+        for timeout in ["", "undefined", "null", "Infinity", "1e300"] {
+            harness.eval("var t = hs.task.create('/bin/sh', ['-c', 'sleep 0.3; exit 3'], null).start()")
+            let start = Date()
+            #expect(harness.evalBool("t.blockUntilExit(\(timeout))") == true, "blockUntilExit(\(timeout))")
+            #expect(Date().timeIntervalSince(start) >= 0.25, "blockUntilExit(\(timeout)) should wait for the task")
+            // Set by blockUntilExit itself: the termination handler can't have run yet, since it
+            // needs the main thread
+            #expect(harness.evalValue("t.terminationStatus")?.toInt32() == 3, "blockUntilExit(\(timeout))")
+            #expect(harness.evalString("t.terminationReason") == "exit", "blockUntilExit(\(timeout))")
+        }
+        #expect(!harness.hasException)
+        #expect(await harness.waitForTasksToComplete())
+    }
+
+    @Test("blockUntilExit() doesn't run other JavaScript while it waits")
+    func testBlockUntilExitDoesntReenter() async {
+        let harness = JSTestHarness()
+        harness.loadModule(HSTaskModule.self, as: "task")
+        harness.loadModule(HSTimerModule.self, as: "timer")
+
+        // Process.waitUntilExit() runs the run loop while it waits, which would fire this timer
+        // in the middle of the blockUntilExit() call
+        harness.eval("var timerRan = false; hs.timer.doAfter(0.1, () => { timerRan = true })")
+        harness.eval("var t = hs.task.create('/bin/sleep', ['0.5'], null).start()")
+        #expect(harness.evalBool("t.blockUntilExit(); timerRan") == false)
+        #expect(await harness.waitForAsync(timeout: 2) { harness.evalBool("timerRan") == true })
+        #expect(await harness.waitForTasksToComplete())
+    }
+
+    @Test("blockUntilExit() doesn't wait for a task that hasn't started, or for a timeout that isn't a positive number")
+    func testBlockUntilExitEdgeCases() async {
+        let harness = JSTestHarness()
+        harness.loadModule(HSTaskModule.self, as: "task")
+
+        harness.eval("var idle = hs.task.create('/bin/echo', ['hi'], null)")
+        #expect(harness.evalBool("idle.blockUntilExit(5)") == true)
+        #expect(harness.evalBool("idle.blockUntilExit()") == true)
+
+        harness.eval("var slow = hs.task.create('/bin/sleep', ['30'], null).start()")
+        // JavaScriptCore would convert some of these to positive numbers, but they aren't numbers
+        let start = Date()
+        for value in ["0", "-1", "NaN", "-Infinity", "true", "'60'", "[60]", "new Number(60)", "{}"] {
+            #expect(harness.evalBool("slow.blockUntilExit(\(value))") == false, "blockUntilExit(\(value))")
+        }
+        #expect(!harness.hasException)
+        #expect(Date().timeIntervalSince(start) < 1)
+
+        harness.eval("slow.terminate()")
+        #expect(await harness.waitForTasksToComplete())
+    }
+
+    @Test("waitUntilExit() resolves to true once the task has exited and its termination callback has been called")
+    func testWaitUntilExitResolves() async {
+        let harness = JSTestHarness()
+        harness.loadModule(HSTaskModule.self, as: "task")
+
+        harness.eval("""
+        var events = [];
+        var t = hs.task.create('/bin/sh', ['-c', 'echo hi; exit 2'], () => events.push('callback'), null,
+                               () => {}).start();
+        // Two waiters, to check both are resolved
+        t.waitUntilExit().then(exited => events.push('first ' + exited + ' ' + t.isRunning + ' ' + t.terminationStatus));
+        t.waitUntilExit(30).then(exited => events.push('second ' + exited));
+        """)
+
+        #expect(await harness.waitForAsync(timeout: 5) { harness.evalValue("events.length")?.toInt32() == 3 })
+        #expect(harness.evalString("events.join(',')") == "callback,first true false 2,second true")
+        #expect(await harness.waitForTasksToComplete())
+    }
+
+    @Test("waitUntilExit() resolves to false when the time runs out, without blocking")
+    func testWaitUntilExitTimeout() async {
+        let harness = JSTestHarness()
+        harness.loadModule(HSTaskModule.self, as: "task")
+
+        harness.eval("""
+        var results = [];
+        var slow = hs.task.create('/bin/sleep', ['30'], null).start();
+        slow.waitUntilExit(0.2).then(exited => results.push('timed ' + exited));
+        slow.waitUntilExit(0).then(exited => results.push('zero ' + exited));
+        slow.waitUntilExit('60').then(exited => results.push('string ' + exited));
+        slow.waitUntilExit().then(exited => results.push('unlimited ' + exited));
+        """)
+        // It returned straight away, rather than blocking
+        #expect(harness.evalValue("results.length")?.toInt32() == 0)
+
+        #expect(await harness.waitForAsync(timeout: 5) { harness.evalValue("results.length")?.toInt32() == 3 })
+        #expect(harness.evalBool("results.includes('timed false')") == true)
+        #expect(harness.evalBool("results.includes('zero false')") == true)
+        #expect(harness.evalBool("results.includes('string false')") == true)
+        #expect(harness.evalBool("slow.isRunning") == true)
+
+        // The one with no timeout is still waiting, until the task exits
+        harness.eval("slow.terminate()")
+        #expect(await harness.waitForAsync(timeout: 5) { harness.evalValue("results.length")?.toInt32() == 4 })
+        #expect(harness.evalString("results[3]") == "unlimited true")
+        #expect(await harness.waitForTasksToComplete())
+    }
+
+    @Test("waitUntilExit() resolves to true straight away for a task that isn't running")
+    func testWaitUntilExitNotRunning() async {
+        let harness = JSTestHarness()
+        harness.loadModule(HSTaskModule.self, as: "task")
+
+        harness.eval("""
+        var results = [];
+        var idle = hs.task.create('/bin/echo', ['hi'], null);
+        idle.waitUntilExit().then(exited => results.push('idle ' + exited));
+        var missing = hs.task.create('/no/such/command', [], null).start();
+        missing.waitUntilExit(5).then(exited => results.push('missing ' + exited));
+        """)
+
+        #expect(await harness.waitForAsync(timeout: 5) { harness.evalValue("results.length")?.toInt32() == 2 })
+        #expect(harness.evalBool("results.includes('idle true')") == true)
+        #expect(harness.evalBool("results.includes('missing true')") == true)
+
+        // Once finished, a new waiter resolves straight away too
+        harness.eval("missing.waitUntilExit().then(exited => results.push('finished ' + exited))")
+        #expect(await harness.waitForAsync(timeout: 5) { harness.evalValue("results.length")?.toInt32() == 3 })
+        #expect(harness.evalString("results[2]") == "finished true")
+        #expect(await harness.waitForTasksToComplete())
     }
 
     @Test("pid returns valid process ID")
