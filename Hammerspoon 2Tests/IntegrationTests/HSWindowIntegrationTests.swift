@@ -940,6 +940,42 @@ extension HSWindowIntegrationTests {
             #expect(!harness.hasException)
         }
 
+        /// On-screen, normal-layer window IDs, front to back, as the WindowServer stacks them
+        private func windowServerStackingOrder() -> [Int] {
+            let info = CGWindowListCopyWindowInfo([.optionOnScreenOnly, .excludeDesktopElements], kCGNullWindowID) as? [[String: Any]] ?? []
+            return info.compactMap { ($0[kCGWindowLayer as String] as? Int) == 0 ? $0[kCGWindowNumber as String] as? Int : nil }
+        }
+
+        /// #535: orderedWindows() used to group windows by application, frontmost app first
+        @Test("orderedWindows() lists the windows on screen in the WindowServer's stacking order")
+        func testOrderedWindowsFollowsStackingOrder() async {
+            let harness = makeHarness()
+            harness.loadModule(HSScreenModule.self, as: "screen")
+            defer { TestAppControl.closeWindows() }
+            #expect(placeSideBySide(harness))
+
+            for (front, back) in [("left", "right"), ("right", "left")] {
+                harness.eval("\(front).focus()")
+                let raised = harness.waitFor(timeout: 3) {
+                    harness.eval("""
+                        var ids = hs.window.orderedWindows().map(w => w.id);
+                        ids.indexOf(\(front).id) !== -1 && ids.indexOf(\(front).id) < ids.indexOf(\(back).id)
+                        """) as? Bool == true
+                }
+                #expect(raised, "\(front) should be listed ahead of \(back) once it's focused")
+            }
+
+            // Every window listed is in the same relative order as the WindowServer has it,
+            // whichever application owns it
+            let ordered = harness.eval("hs.window.orderedWindows().map(w => w.id)") as? [Int] ?? []
+            let stacking = windowServerStackingOrder()
+            let positions = ordered.compactMap { stacking.firstIndex(of: $0) }
+            #expect(!ordered.isEmpty)
+            #expect(positions.count == ordered.count, "orderedWindows() included windows that aren't on screen")
+            #expect(positions == positions.sorted())
+            #expect(!harness.hasException)
+        }
+
         @Test("focusWindowEast focuses the window beside this one, and returns false when there is none")
         func testFocusWindowEast() async {
             let harness = makeHarness()

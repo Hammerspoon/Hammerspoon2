@@ -29,7 +29,7 @@ import AXSwift
     /// Get the frontmost window
     ///
     /// This is the focused window or, if no window has focus (for example when the desktop is clicked, or the
-    /// active application has no windows open), the first window from `orderedWindows()`.
+    /// active application has no windows open), the window in front of all the others, from `orderedWindows()`.
     /// - Returns: The frontmost window, or nil if there are no windows
     /// - Example:
     /// ```js
@@ -111,8 +111,13 @@ import AXSwift
     /// ```
     @objc func windowAtPoint(_ point: HSPoint) -> HSWindow?
 
-    /// Get ordered windows (front to back)
-    /// - Returns: An array of windows in z-order
+    /// Get the windows on screen, ordered front to back
+    ///
+    /// The order is the WindowServer's stacking order across all displays, so the first window is
+    /// the one in front of all the others, whichever application owns it. Only windows on the
+    /// currently visible Space(s) are included: minimized windows, windows of hidden applications
+    /// and windows on other Spaces have no place in the stacking order, so use `allWindows()` for those.
+    /// - Returns: An array of windows in z-order, frontmost first
     /// - Example:
     /// ```js
     /// const wins = hs.window.orderedWindows()
@@ -413,28 +418,7 @@ import AXSwift
 
     @objc func orderedWindows() -> [HSWindow] {
         guard checkAccessibility() else { return [] }
-
-        // Get windows from apps in activation order
-        var orderedApps: [NSRunningApplication] = []
-
-        // Start with frontmost app
-        if let frontApp = NSWorkspace.shared.frontmostApplication {
-            orderedApps.append(frontApp)
-        }
-
-        // Add other apps
-        for app in candidateApplications() where !orderedApps.contains(app) {
-            orderedApps.append(app)
-        }
-
-        let windowServerIDs = WindowEnumerator.windowServerWindowIDs()
-        var windows: [HSWindow] = []
-        for app in orderedApps {
-            let appWindows = WindowEnumerator.windowElements(for: app, windowServerIDs: windowServerIDs).map { AXObjectCache.shared.window(element: $0, app: app) }
-            windows.append(contentsOf: appWindows)
-        }
-
-        return windows
+        return WindowNeighbours.onScreenWindows()
     }
 
     @objc func snapshotForID(_ id: Int, _ keepTransparency: Bool = false) -> JSPromise? {
