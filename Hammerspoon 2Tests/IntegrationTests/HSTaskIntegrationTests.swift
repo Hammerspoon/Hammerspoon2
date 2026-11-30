@@ -331,6 +331,30 @@ import JavaScriptCore
         #expect(await harness.waitForTasksToComplete())
     }
 
+    @Test("waitUntilExit()'s timeout counts from the call, even if the main thread is then busy")
+    func testWaitUntilExitTimeoutStartsAtCall() async {
+        let harness = JSTestHarness()
+        harness.loadModule(HSTaskModule.self, as: "task")
+
+        harness.eval("""
+        var result = null;
+        var slow = hs.task.create('/bin/sleep', ['30'], null).start();
+        slow.waitUntilExit(0.5).then(exited => { result = exited });
+        // Keep the main thread busy for longer than the timeout
+        hs.task.create('/bin/sleep', ['1'], null).start().blockUntilExit();
+        """)
+
+        // The timeout has already passed, so it resolves as soon as the main thread is free,
+        // not 0.5 seconds later
+        let start = Date()
+        #expect(await harness.waitForAsync(timeout: 5) { harness.evalValue("result")?.isBoolean == true })
+        #expect(Date().timeIntervalSince(start) < 0.4)
+        #expect(harness.evalBool("result") == false)
+
+        harness.eval("slow.terminate()")
+        #expect(await harness.waitForTasksToComplete())
+    }
+
     @Test("waitUntilExit() resolves to true straight away for a task that isn't running")
     func testWaitUntilExitNotRunning() async {
         let harness = JSTestHarness()

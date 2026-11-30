@@ -482,8 +482,11 @@ import JavaScriptCoreExtras
             let id = UUID()
             var timeoutTask: Task<Void, Never>?
             if case .seconds(let seconds) = limit {
+                // Measured from now, not from when the Task first runs, which may be later if the
+                // main thread is busy (e.g. in another task's blockUntilExit())
+                let deadline = ContinuousClock.now + .seconds(seconds)
                 timeoutTask = Task { @MainActor [weak self] in
-                    try? await Task.sleep(for: .seconds(seconds))
+                    try? await Task.sleep(until: deadline, clock: .continuous)
                     guard !Task.isCancelled, let self,
                           let index = self.exitWaiters.firstIndex(where: { $0.id == id }) else { return }
                     let waiter = self.exitWaiters.remove(at: index)
