@@ -5,27 +5,30 @@
 
 "use strict";
 
-// Lazily starts the native memory pressure watcher on the first listener and stops it once the
-// last listener is removed. See Engine/engine.js for LazyWatcherEmitter itself.
-hs.hostinfo._watcherEmitter = new LazyWatcherEmitter("hs.hostinfo", function() {
-    return hs.hostinfo._addWatcher((event, level) => {
-        hs.hostinfo._watcherEmitter.emit(event, level);
+// Each event has its own native watcher (a memory pressure source, an appearance observer), started
+// on that event's first listener and stopped once its last listener is removed. See
+// Engine/engine.js for KeyedLazyWatcherEmitter itself.
+hs.hostinfo._watcherEmitter = new KeyedLazyWatcherEmitter("hs.hostinfo", function(event) {
+    return hs.hostinfo._addWatcher(event, (name, value) => {
+        hs.hostinfo._watcherEmitter.emit(name, value);
     });
-}, function() {
-    hs.hostinfo._removeWatcher();
+}, function(event) {
+    hs.hostinfo._removeWatcher(event);
 }, hs.hostinfo._eventNames);
 
 /// Register a listener for host events.
 ///
-/// `"memoryPressure"` fires when the system's memory pressure level changes (see `memoryPressure()`). The listener gets the new level.
+/// - `"memoryPressure"` fires when the system's memory pressure level changes (see `memoryPressure()`). The listener gets the new level.
+/// - `"interfaceStyle"` fires when macOS switches between its light and dark appearance (see `interfaceStyle()`), including automatic switches when the appearance is set to Auto. The listener gets the new style.
 /// Parameters:
-///  - event: {"memoryPressure"} The event to listen for
-///  - listener: {(level: "normal" | "warning" | "critical") => void} Called with the new memory pressure level
+///  - event: {"memoryPressure" | "interfaceStyle"} The event to listen for
+///  - listener: {(value: "normal" | "warning" | "critical" | "light" | "dark") => void} Called with the new memory pressure level or interface style
 /// Throws: true
 /// Example:
 /// ```js
 /// try {
 ///     hs.hostinfo.on('memoryPressure', (level) => console.log("Memory pressure is now " + level))
+///     hs.hostinfo.on('interfaceStyle', (style) => console.log("Switched to " + style + " mode"))
 /// } catch (err) {
 ///     console.error(err.message)
 /// }
@@ -36,8 +39,8 @@ hs.hostinfo.on = function(event, listener) {
 
 /// Remove a previously registered host event listener.
 /// Parameters:
-///  - event: {"memoryPressure"} The event the listener was registered for
-///  - listener: {(level: "normal" | "warning" | "critical") => void} The function originally passed to `on`
+///  - event: {"memoryPressure" | "interfaceStyle"} The event the listener was registered for
+///  - listener: {(value: "normal" | "warning" | "critical" | "light" | "dark") => void} The function originally passed to `on`
 /// Example:
 /// ```js
 /// const onPressure = (level) => console.log("Memory pressure: " + level)
@@ -51,8 +54,8 @@ hs.hostinfo.off = function(event, listener) {
 
 /// Register a listener that fires at most once, the next time a host event happens. See `on()` for the events.
 /// Parameters:
-///  - event: {"memoryPressure"} The event to listen for
-///  - listener: {(level: "normal" | "warning" | "critical") => void} Called once, then automatically removed
+///  - event: {"memoryPressure" | "interfaceStyle"} The event to listen for
+///  - listener: {(value: "normal" | "warning" | "critical" | "light" | "dark") => void} Called once, then automatically removed
 /// Throws: true
 /// Example:
 /// ```js

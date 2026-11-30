@@ -3,6 +3,7 @@
 //  Hammerspoon 2Tests
 //
 
+import AppKit
 import Foundation
 import JavaScriptCore
 import Testing
@@ -189,6 +190,80 @@ struct HSHostInfoIntegrationTests {
         harness.eval("var count = 0; var f = () => count++; hs.hostinfo.on('memoryPressure', f); hs.hostinfo.off('memoryPressure', f)")
         module.deliverMemoryPressure(.warning)
         harness.expectEqual("count", 0)
+    }
+
+    // MARK: - Interface style
+
+    @Test("interfaceStyle() matches the app's effective appearance")
+    func interfaceStyle() {
+        let (harness, _) = makeHarness()
+        let expected = HSInterfaceStyle(appearance: NSApplication.shared.effectiveAppearance).rawValue
+        harness.expectEqual("hs.hostinfo.interfaceStyle()", expected)
+    }
+
+    @Test("appearances map to light or dark", arguments: [
+        (NSAppearance.Name.aqua, "light"),
+        (.darkAqua, "dark"),
+        (.accessibilityHighContrastAqua, "light"),
+        (.accessibilityHighContrastDarkAqua, "dark"),
+    ])
+    func appearanceMapping(name: NSAppearance.Name, style: String) throws {
+        let appearance = try #require(NSAppearance(named: name))
+        #expect(HSInterfaceStyle(appearance: appearance).rawValue == style)
+    }
+
+    @Test("on('interfaceStyle') delivers only real changes of style")
+    func interfaceStyleEvent() {
+        let (harness, module) = makeHarness()
+        harness.eval("var styles = []; hs.hostinfo.on('interfaceStyle', style => styles.push(style))")
+        #expect(!harness.hasException)
+        let current = HSInterfaceStyle(appearance: NSApplication.shared.effectiveAppearance)
+        let other: HSInterfaceStyle = current == .light ? .dark : .light
+        module.deliverInterfaceStyle(current)
+        module.deliverInterfaceStyle(other)
+        module.deliverInterfaceStyle(other)
+        module.deliverInterfaceStyle(current)
+        harness.expectEqual("styles.join(',')", "\(other.rawValue),\(current.rawValue)")
+    }
+
+    // Synchronous, so no other test on the main actor can see the overridden appearance
+    @Test("on('interfaceStyle') fires when the app's effective appearance changes")
+    func interfaceStyleFromAppearance() {
+        let (harness, _) = makeHarness()
+        let app = NSApplication.shared
+        let originalAppearance = app.appearance
+        defer { app.appearance = originalAppearance }
+
+        let current = HSInterfaceStyle(appearance: app.effectiveAppearance)
+        let otherName: NSAppearance.Name = current == .light ? .darkAqua : .aqua
+        harness.eval("var styles = []; hs.hostinfo.on('interfaceStyle', style => styles.push(style))")
+        app.appearance = NSAppearance(named: otherName)
+        harness.expectEqual("styles.join(',')", current == .light ? "dark" : "light")
+        harness.expectEqual("hs.hostinfo.interfaceStyle()", current == .light ? "dark" : "light")
+    }
+
+    @Test("off('interfaceStyle') stops delivery")
+    func interfaceStyleOff() {
+        let (harness, module) = makeHarness()
+        harness.eval("var count = 0; var f = () => count++; hs.hostinfo.on('interfaceStyle', f); hs.hostinfo.off('interfaceStyle', f)")
+        module.deliverInterfaceStyle(.dark)
+        module.deliverInterfaceStyle(.light)
+        harness.expectEqual("count", 0)
+    }
+
+    @Test("each event starts and stops only its own native watcher")
+    func independentWatchers() {
+        let (harness, module) = makeHarness()
+        harness.eval("var f = () => {}; hs.hostinfo.on('interfaceStyle', f)")
+        #expect(module.isWatching(.interfaceStyle))
+        #expect(!module.isWatching(.memoryPressure))
+
+        harness.eval("var g = () => {}; hs.hostinfo.on('memoryPressure', g); hs.hostinfo.off('interfaceStyle', f)")
+        #expect(!module.isWatching(.interfaceStyle))
+        #expect(module.isWatching(.memoryPressure))
+
+        module.shutdown()
+        #expect(!module.isWatching(.memoryPressure))
     }
 
     @Test("on() throws for an unknown event")
