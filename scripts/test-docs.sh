@@ -48,6 +48,11 @@ echo
 echo "Checking watcher event names..."
 node scripts/check-event-names.js
 
+# Check no example leaves out a parameter its method's docs say is required
+echo
+echo "Checking example arities..."
+node scripts/check-example-arity.js
+
 # Check modules retain their child objects only through HSObjectTracker
 echo
 echo "Checking object lifetimes..."

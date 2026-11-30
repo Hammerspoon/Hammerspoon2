@@ -130,7 +130,7 @@ import AppKit
     /// Asks VoiceOver to speak an announcement, using the user's VoiceOver voice and settings.
     /// Does nothing if VoiceOver isn't running.
     /// - Parameter text: The text to announce.
-    /// - Parameter interrupt: If `true`, the announcement interrupts whatever VoiceOver is saying. Defaults to `false`.
+    /// - Parameter interrupt?: If `true`, the announcement interrupts whatever VoiceOver is saying. Defaults to `false`.
     /// - Example:
     /// ```js
     /// hs.speech.announce("Battery at 10 percent", true)

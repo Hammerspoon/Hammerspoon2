@@ -109,7 +109,7 @@ import JavaScriptCore
     /// directories require root — if this method returns `false`, run the logged command in
     /// a terminal with `sudo`.
     ///
-    /// - Parameter directory: {string} Directory to install into. Defaults to `/usr/local/bin`.
+    /// - Parameter directory?: {string} Directory to install into. Defaults to `/usr/local/bin`.
     /// - Returns: `true` on success, `false` on error (details logged to the console).
     /// - Example:
     /// ```js
@@ -120,7 +120,7 @@ import JavaScriptCore
 
     /// Remove the `hs2` command-line tool from the given directory.
     ///
-    /// - Parameter directory: {string} Directory to remove from. Defaults to `/usr/local/bin`.
+    /// - Parameter directory?: {string} Directory to remove from. Defaults to `/usr/local/bin`.
     /// - Returns: `true` on success, `false` if not found or on error.
     /// - Example:
     /// ```js
@@ -131,7 +131,7 @@ import JavaScriptCore
 
     /// Check whether the `hs2` command-line tool exists at the given directory.
     ///
-    /// - Parameter directory: {string} Directory to check. Defaults to `/usr/local/bin`.
+    /// - Parameter directory?: {string} Directory to check. Defaults to `/usr/local/bin`.
     /// - Returns: `true` if an `hs2` binary exists at that path.
     /// - Example:
     /// ```js

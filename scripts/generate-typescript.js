@@ -16,14 +16,36 @@ const { typeWithFieldDocs, memberKey } = require('./docs-params');
 const JSON_DIR = path.join(__dirname, '..', 'docs', 'json');
 const OUTPUT_FILE = path.join(__dirname, '..', 'docs', 'hammerspoon.d.ts');
 
-// Words TypeScript reserves even as `declare namespace { function <name>() }` identifiers
-// (unlike plain JS, where e.g. `new`/`delete` are valid property names called as
-// `obj.new()`). Mirrors extract-docs.js's escapeFunctionName -- same convention (`_` prefix),
-// applied here too since this generator emits `function name(...)` declarations directly.
-const TS_RESERVED_FUNCTION_NAMES = ['new', 'delete', 'default', 'function', 'class', 'var', 'let', 'const'];
+// Names that are fine as JS properties (`hs.appinfo.arguments`, `obj.new()`) but can't be
+// declared as `function <name>` or `const <name>` inside a namespace: reserved words, the
+// words strict mode reserves, and `arguments`/`eval`, which strict mode forbids as declared
+// names (TypeScript 7 rejects `const arguments` in any .d.ts with TS1100).
+const NAMES_NOT_DECLARABLE_IN_NAMESPACE = new Set([
+    'break', 'case', 'catch', 'class', 'const', 'continue', 'debugger', 'default', 'delete',
+    'do', 'else', 'enum', 'export', 'extends', 'false', 'finally', 'for', 'function', 'if',
+    'import', 'in', 'instanceof', 'new', 'null', 'return', 'super', 'switch', 'this', 'throw',
+    'true', 'try', 'typeof', 'var', 'void', 'while', 'with',
+    'implements', 'interface', 'let', 'package', 'private', 'protected', 'public', 'static',
+    'yield', 'arguments', 'eval',
+]);
 
-function escapeTSFunctionName(name) {
-    return TS_RESERVED_FUNCTION_NAMES.includes(name) ? `_${name}` : name;
+/**
+ * Whether every member of a module can be declared in a `declare namespace` block. A module
+ * with a member that can't be is declared as an interface instead, whose members can have any
+ * name.
+ */
+function moduleFitsNamespace(moduleData) {
+    return [...(moduleData.methods || []), ...(moduleData.properties || [])]
+        .every(member => !NAMES_NOT_DECLARABLE_IN_NAMESPACE.has(member.name));
+}
+
+/**
+ * The name of the interface a module that doesn't fit a namespace is declared as, e.g.
+ * `HSAppinfoModule` for `hs.appinfo`.
+ */
+function moduleInterfaceName(moduleName) {
+    const words = moduleName.split('.').filter(word => word !== 'hs');
+    return `HS${words.map(word => word.charAt(0).toUpperCase() + word.slice(1)).join('')}Module`;
 }
 
 /**
@@ -179,25 +201,20 @@ function docCommentLines(text, indent) {
  */
 function generateModuleDefinitions(moduleData) {
     let output = '';
+    const moduleDoc = `/**\n${moduleData.description ? docCommentLines(moduleData.description, ' ') : ''} */\n`;
 
-    // Module namespace
-    output += `/**\n`;
-    if (moduleData.description) {
-        output += docCommentLines(moduleData.description, ' ');
-    }
-    output += ` */\n`;
-    output += `declare namespace ${moduleData.name} {\n`;
+    // A module is a namespace, unless one of its members can't be declared in one: then it's an
+    // interface, and the module a constant of that type in its parent namespace
+    const fitsNamespace = moduleFitsNamespace(moduleData);
+    const interfaceName = moduleInterfaceName(moduleData.name);
+    output += moduleDoc;
+    output += fitsNamespace ? `declare namespace ${moduleData.name} {\n` : `interface ${interfaceName} {\n`;
 
     // Module methods
     for (const method of moduleData.methods || []) {
-        const tsName = escapeTSFunctionName(method.name);
-
         output += `    /**\n`;
         if (method.description) {
             output += docCommentLines(method.description, '     ');
-        }
-        if (tsName !== method.name) {
-            output += `     * @remarks TypeScript-only name -- \`${method.name}\` is a reserved word in TypeScript declarations, but the actual JavaScript call is \`${moduleData.name}.${method.name}(...)\`, not \`${moduleData.name}.${tsName}(...)\`.\n`;
         }
         if (method.notes && method.notes.length > 0) {
             output += `     * @remarks ${method.notes.map(escapeDocComment).join(' ')}\n`;
@@ -226,7 +243,12 @@ function generateModuleDefinitions(moduleData) {
             ? returnDeclaration(method.returns, method.source === 'swift' ? swiftTypeToTS(method.returns.type, method.returns.promiseType) : method.returns.type, '    ')
             : 'void';
 
-        output += `    function ${tsName}(${params}): ${returnType};\n\n`;
+        // In an interface, a bare `new(...)` is a construct signature, not a method named `new`,
+        // so the names that don't fit a namespace are quoted there
+        const interfaceMethodName = NAMES_NOT_DECLARABLE_IN_NAMESPACE.has(method.name) ? `"${method.name}"` : method.name;
+        output += fitsNamespace
+            ? `    function ${method.name}(${params}): ${returnType};\n\n`
+            : `    ${interfaceMethodName}(${params}): ${returnType};\n\n`;
     }
 
     // Module properties
@@ -241,11 +263,20 @@ function generateModuleDefinitions(moduleData) {
         output += `     */\n`;
 
         const propType = prop.tsType || swiftTypeToTS(extractPropertyType(prop.signature));
-        const keyword = isWritableProperty(prop.signature) ? 'let' : 'const';
-        output += `    ${keyword} ${prop.name}: ${propType};\n\n`;
+        const writable = isWritableProperty(prop.signature);
+        const keyword = fitsNamespace ? (writable ? 'let ' : 'const ') : (writable ? '' : 'readonly ');
+        output += `    ${keyword}${prop.name}: ${propType};\n\n`;
     }
 
     output += `}\n\n`;
+
+    if (!fitsNamespace) {
+        const lastDot = moduleData.name.lastIndexOf('.');
+        const leaf = moduleData.name.slice(lastDot + 1);
+        output += lastDot === -1
+            ? `${moduleDoc}declare const ${leaf}: ${interfaceName};\n\n`
+            : `declare namespace ${moduleData.name.slice(0, lastDot)} {\n${moduleDoc.trimEnd().replace(/^/gm, '    ')}\n    const ${leaf}: ${interfaceName};\n}\n\n`;
+    }
 
     // Type definitions for this module
     for (const typeDef of moduleData.types || []) {
@@ -547,4 +578,8 @@ function main() {
     console.log(`   Size: ${(output.length / 1024).toFixed(2)} KB`);
 }
 
-main();
+if (require.main === module) {
+    main();
+}
+
+module.exports = { generateModuleDefinitions, moduleFitsNamespace };

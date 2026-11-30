@@ -117,7 +117,7 @@ import JavaScriptCoreExtras
     /// - Parameters:
     ///   - title: The notification title
     ///   - body: The notification body text
-    ///   - callback: {(response: HSNotificationResponse) => void} Optional function called when the user taps the notification.
+    ///   - callback?: {(response: HSNotificationResponse) => void} Optional function called when the user taps the notification.
     /// - Example:
     /// ```js
     /// hs.notify.show("Build complete", "Your project compiled successfully.")

@@ -158,7 +158,7 @@ private func openHIDEventDriver() -> io_connect_t {
 
     /// Returns the number of mouse devices currently attached to the system.
     ///
-    /// - Parameter includeInternal: When `true`, built-in pointing devices (e.g. the MacBook built-in trackpad) are included. Defaults to `false`.
+    /// - Parameter includeInternal?: When `true`, built-in pointing devices (e.g. the MacBook built-in trackpad) are included. Defaults to `false`.
     /// - Returns: The number of attached mouse devices.
     /// - Example:
     /// ```js
@@ -169,7 +169,7 @@ private func openHIDEventDriver() -> io_connect_t {
 
     /// Returns the product names of all mouse devices currently attached to the system.
     ///
-    /// - Parameter includeInternal: When `true`, built-in pointing devices are included. Defaults to `false`.
+    /// - Parameter includeInternal?: When `true`, built-in pointing devices are included. Defaults to `false`.
     /// - Returns: An array of product name strings.
     /// - Example:
     /// ```js

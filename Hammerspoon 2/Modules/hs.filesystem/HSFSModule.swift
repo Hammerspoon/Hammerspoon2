@@ -211,8 +211,8 @@ import UniformTypeIdentifiers
     ///
     /// - Parameters:
     ///   - path: Path to the file. `~` is expanded.
-    ///   - offset: Byte offset to start reading from. Pass `0` (or omit) to read from the beginning.
-    ///   - length: Maximum number of bytes to read. Pass `0` (or omit) to read to the end of the file.
+    ///   - offset?: Byte offset to start reading from. Pass `0` (or omit) to read from the beginning.
+    ///   - length?: Maximum number of bytes to read. Pass `0` (or omit) to read to the end of the file.
     /// - Returns: The file contents as a UTF-8 string, or `null` if the file cannot be read.
     /// - Example:
     /// ```js
@@ -692,7 +692,7 @@ import UniformTypeIdentifiers
 
     /// Return information about all currently mounted filesystem volumes.
     ///
-    /// - Parameter showHidden: Pass `true` to include hidden volumes. Defaults to `false`.
+    /// - Parameter showHidden?: Pass `true` to include hidden volumes. Defaults to `false`.
     /// - Returns: {Record<string, HSVolumeInfo> | null} The volumes, keyed by mount path, or `null` on failure.
     /// - Example:
     /// ```js

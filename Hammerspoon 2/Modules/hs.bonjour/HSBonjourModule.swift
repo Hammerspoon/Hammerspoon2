@@ -126,7 +126,7 @@ import dnssd
     /// Internally searches for `_services._dns-sd._udp.` services, collects
     /// results for up to `timeout` seconds (or until the browser signals no more
     /// results), then resolves.
-    /// - Parameter timeout: maximum seconds to wait (pass `0` to use the default 5 s)
+    /// - Parameter timeout?: maximum seconds to wait (omit or pass `0` to use the default 5 s)
     /// - Returns: {Promise<string[]>} a Promise resolving to an array of service-type strings such as `"_http._tcp."`
     /// - Example:
     /// ```js

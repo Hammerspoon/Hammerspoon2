@@ -161,7 +161,7 @@ import Carbon
     /// delivered by the OS as if a real input device generated it. When an application is
     /// provided, the event is delivered directly to that process by PID.
     ///
-    /// - Parameter app: {HSApplication | null} The application to target, or null/omit to post globally
+    /// - Parameter app?: {HSApplication | null} The application to target, or null/omit to post globally
     /// - Example:
     /// ```js
     /// const evt = hs.eventtap.makeKeyEvent("a", true)
