@@ -3,13 +3,14 @@
 //  Hammerspoon 2
 //
 
+import AppKit
 import Foundation
 import JavaScriptCore
 
 // MARK: - Declare our JavaScript API
 
-/// Information about this Mac's hardware and how busy it is: CPU and memory usage, load
-/// average, swap and memory pressure.
+/// Information about this Mac's hardware and how busy it is (CPU and memory usage, load
+/// average, swap and memory pressure), and whether it is in light or dark mode.
 ///
 /// Every reading is a single cheap system call, so to monitor something over time, read it from
 /// an `hs.timer`. The exception is CPU usage, which macOS only reports as running totals: a
@@ -131,11 +132,23 @@ import JavaScriptCore
     /// ```
     @objc func memoryPressure() -> String?
 
+    /// Whether macOS is using its light or dark appearance right now. When the appearance is set
+    /// to Auto, this is the one currently in use. To be told when it changes, use
+    /// `on("interfaceStyle", ...)`.
+    /// - Returns: {"light" | "dark"} The current interface style
+    /// - Example:
+    /// ```js
+    /// if (hs.hostinfo.interfaceStyle() === "dark") {
+    ///     console.log("Dark mode is on")
+    /// }
+    /// ```
+    @objc func interfaceStyle() -> String
+
     // NOTE: Private API consumed only by hs.hostinfo.js
     /// SKIP_DOCS
-    @objc(_addWatcher:) func _addWatcher(_ callback: JSFunction) -> Bool
+    @objc(_addWatcher::) func _addWatcher(_ event: String, _ callback: JSFunction) -> Bool
     /// SKIP_DOCS
-    @objc func _removeWatcher()
+    @objc func _removeWatcher(_ event: String)
     /// SKIP_DOCS
     @objc var _watcherEmitter: JSFunction? { get set }
 
@@ -152,9 +165,21 @@ import JavaScriptCore
     @objc var once: JSFunction? { get set }
 }
 
-/// Events emitted by hs.hostinfo's watcher
+/// Events emitted by hs.hostinfo's watchers. Each has its own native watcher.
 nonisolated enum HSHostInfoEvent: String, HSEventName {
     case memoryPressure
+    case interfaceStyle
+}
+
+/// The interface styles hs.hostinfo reports
+nonisolated enum HSInterfaceStyle: String {
+    case light
+    case dark
+
+    init(appearance: NSAppearance) {
+        // bestMatch folds the high contrast and vibrant variants into plain light or dark
+        self = appearance.bestMatch(from: [.aqua, .darkAqua]) == .darkAqua ? .dark : .light
+    }
 }
 
 /// The memory pressure levels hs.hostinfo reports
@@ -197,8 +222,12 @@ nonisolated enum HSMemoryPressureLevel: String {
     @objc var on: JSFunction?
     @objc var off: JSFunction?
     @objc var once: JSFunction?
-    private var watcherCallback: JSCallback?
+    private var watcherCallbacks: [HSHostInfoEvent: JSCallback] = [:]
     private var pressureSource: (any DispatchSourceMemoryPressure)?
+    private var appearanceObservation: NSKeyValueObservation?
+    /// The style last delivered to `interfaceStyle` listeners, so they only hear about real
+    /// changes, not about appearance changes that keep the same style (e.g. Increase Contrast)
+    private var lastInterfaceStyle: HSInterfaceStyle?
 
     /// The longest CPU measurement interval allowed, in seconds
     private static let maximumInterval: Double = 3600
@@ -219,7 +248,9 @@ nonisolated enum HSMemoryPressureLevel: String {
             measurement.cancel()
         }
         measurements.removeAll()
-        _removeWatcher()
+        for event in HSHostInfoEvent.allCases {
+            _removeWatcher(event.rawValue)
+        }
         _watcherEmitter = nil
         on = nil
         off = nil
@@ -334,40 +365,80 @@ nonisolated enum HSMemoryPressureLevel: String {
         return pressure.rawValue
     }
 
-    // MARK: - Memory pressure watcher
+    // MARK: - Interface style
 
-    @objc(_addWatcher:) func _addWatcher(_ callback: JSFunction) -> Bool {
-        guard watcherCallback == nil else {
-            AKWarning("hs.hostinfo._addWatcher: already watching — refusing second subscription")
+    @objc func interfaceStyle() -> String {
+        HSInterfaceStyle(appearance: NSApplication.shared.effectiveAppearance).rawValue
+    }
+
+    // MARK: - Watchers
+
+    @objc(_addWatcher::) func _addWatcher(_ eventName: String, _ callback: JSFunction) -> Bool {
+        guard let event = HSHostInfoEvent(rawValue: eventName) else {
+            AKError("hs.hostinfo._addWatcher: unknown event '\(eventName)'")
+            return false
+        }
+        guard watcherCallbacks[event] == nil else {
+            AKWarning("hs.hostinfo._addWatcher: already watching '\(eventName)' — refusing second subscription")
             return false
         }
 
-        let source = DispatchSource.makeMemoryPressureSource(eventMask: [.normal, .warning, .critical], queue: .main)
-        source.setEventHandler { [weak self, weak source] in
-            guard let source else { return }
-            let level = HSMemoryPressureLevel(dispatchEvent: source.data)
-            MainActor.assumeIsolated {
-                self?.deliverMemoryPressure(level)
+        switch event {
+        case .memoryPressure:
+            let source = DispatchSource.makeMemoryPressureSource(eventMask: [.normal, .warning, .critical], queue: .main)
+            source.setEventHandler { [weak self, weak source] in
+                guard let source else { return }
+                let level = HSMemoryPressureLevel(dispatchEvent: source.data)
+                MainActor.assumeIsolated {
+                    self?.deliverMemoryPressure(level)
+                }
+            }
+            source.activate()
+            pressureSource = source
+        case .interfaceStyle:
+            lastInterfaceStyle = HSInterfaceStyle(appearance: NSApplication.shared.effectiveAppearance)
+            // effectiveAppearance is KVO-compliant, and changes on the main thread
+            appearanceObservation = NSApplication.shared.observe(\.effectiveAppearance, options: [.new]) { [weak self] app, _ in
+                MainActor.assumeIsolated {
+                    self?.deliverInterfaceStyle(HSInterfaceStyle(appearance: app.effectiveAppearance))
+                }
             }
         }
-        source.activate()
-        pressureSource = source
-        watcherCallback = JSCallback(value: callback, owner: self)
-        AKDebug("hs.hostinfo._addWatcher: started")
+        watcherCallbacks[event] = JSCallback(value: callback, owner: self)
+        AKDebug("hs.hostinfo._addWatcher: started watching '\(eventName)'")
         return true
     }
 
-    @objc func _removeWatcher() {
-        guard watcherCallback != nil else { return }
-        pressureSource?.cancel()
-        pressureSource = nil
-        watcherCallback?.detach(from: self)
-        watcherCallback = nil
-        AKDebug("hs.hostinfo._removeWatcher: stopped")
+    @objc func _removeWatcher(_ eventName: String) {
+        guard let event = HSHostInfoEvent(rawValue: eventName),
+              let callback = watcherCallbacks.removeValue(forKey: event) else { return }
+        switch event {
+        case .memoryPressure:
+            pressureSource?.cancel()
+            pressureSource = nil
+        case .interfaceStyle:
+            appearanceObservation?.invalidate()
+            appearanceObservation = nil
+            lastInterfaceStyle = nil
+        }
+        callback.detach(from: self)
+        AKDebug("hs.hostinfo._removeWatcher: stopped watching '\(eventName)'")
+    }
+
+    /// Whether the native watcher for `event` is running
+    func isWatching(_ event: HSHostInfoEvent) -> Bool {
+        watcherCallbacks[event] != nil
     }
 
     /// Tells the watcher's listeners that the memory pressure level has changed
     func deliverMemoryPressure(_ level: HSMemoryPressureLevel) {
-        _ = watcherCallback?.call(withArguments: [HSHostInfoEvent.memoryPressure.rawValue, level.rawValue])
+        _ = watcherCallbacks[.memoryPressure]?.call(withArguments: [HSHostInfoEvent.memoryPressure.rawValue, level.rawValue])
+    }
+
+    /// Tells the watcher's listeners that the interface style has changed, if it really has
+    func deliverInterfaceStyle(_ style: HSInterfaceStyle) {
+        guard let callback = watcherCallbacks[.interfaceStyle], style != lastInterfaceStyle else { return }
+        lastInterfaceStyle = style
+        _ = callback.call(withArguments: [HSHostInfoEvent.interfaceStyle.rawValue, style.rawValue])
     }
 }

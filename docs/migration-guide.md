@@ -330,15 +330,14 @@ v1's `hs.host` was a grab-bag of "info about this Mac." Hardware and load inform
 | `vmStat()` | `hs.hostinfo.memoryUsage()` (in bytes, not pages), `hs.hostinfo.swapUsage()`, `hs.hostinfo.memoryPressure()` |
 | (none) | `hs.hostinfo.loadAverage()`, and `hs.hostinfo.on("memoryPressure", ...)` to be told when memory pressure changes |
 | `gpuVRAM()` | **No v2 equivalent found.** |
-| `interfaceStyle()` (light/dark mode) | **No v2 equivalent found.** |
+| `interfaceStyle()` (light/dark mode) | `hs.hostinfo.interfaceStyle()`, returning `"light"` or `"dark"` (v1 returned `"Dark"` or `nil`), and `hs.hostinfo.on("interfaceStyle", ...)` to be told when it changes |
 | `globallyUniqueString()`/`uuid()` | No dedicated method; JavaScriptCore's `crypto.randomUUID()` likely covers the practical need |
 
 v1's `cpuUsage()` took a callback; v2's returns a Promise that resolves after the sampling
 interval, so `const cpu = await hs.hostinfo.cpuUsage(1)` reads naturally. `memoryUsage()` reports
 bytes rather than v1's page counts, and adds Activity Monitor's `appMemory` and `cachedFiles`.
 
-If your config gated automations on idle time or light/dark mode, there is currently nothing in
-v2 to read that from.
+If your config gated automations on idle time, there is currently nothing in v2 to read that from.
 
 ### hs.ax (accessibility)
 
@@ -951,8 +950,8 @@ use `hs.application`/`hs.window` directly), `hs.dockicon`, `hs.expose`, `hs.hint
 `hs.layout`, `hs.tabs`, `hs.mjomatic` — see [Window management](#window-management) for what's
 salvageable from the JS enhancement layer's stub helpers.
 
-**System monitoring:** idle time, GPU VRAM, and light/dark-mode interface style (live
-CPU/memory usage is in `hs.hostinfo`) — see [hs.host](#hshost) for the full breakdown of what did and didn't find a
+**System monitoring:** idle time and GPU VRAM (live CPU/memory usage and light/dark mode are
+in `hs.hostinfo`) — see [hs.host](#hshost) for the full breakdown of what did and didn't find a
 new home.
 
 **Third-party hardware:** `hs.milight`, `hs.razer`, `hs.tangent` — niche peripherals, not
