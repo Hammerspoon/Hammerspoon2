@@ -1,5 +1,5 @@
 {
-  "originHash" : "758aa411b3f2cd2edcf9744cb0f897bf7e73a16def9967801f53c3b23eb85c68",
+  "originHash" : "3e90d2fac6f754ce1208c2899c513622ad5cc08973be8c619f67220d1c1f6411",
   "pins" : [
     {
       "identity" : "axswift",
@@ -34,7 +34,7 @@
       "location" : "https://github.com/Hammerspoon/swift-commandlinekit",
       "state" : {
         "branch" : "master",
-        "revision" : "58aa1a2285c5b8ad54e874a2bd66f790eb7e1766"
+        "revision" : "d0681f1876b37acf41810a6a26addfbb97c15bc2"
       }
     },
     {
