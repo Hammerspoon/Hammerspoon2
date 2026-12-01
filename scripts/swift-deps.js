@@ -13,13 +13,11 @@
  *
  *   fork-report [--json]
  *       Most of our packages are forks. For each of our forks in Package.resolved (those owned by
- *       this repository's owner, whether we depend on them directly or not), compares the branch
- *       (or revision) we use with its upstream's default branch, and with the root of the fork
- *       network when that's a different repository, and suggests re-syncing when upstream has
- *       moved on, or switching back to upstream when the fork has nothing of its own. Also
- *       lists newer versions of directly-referenced packages that the project's version
- *       requirement won't take, since re-resolving can't pick those up. Prints Markdown, or
- *       with --json, { actionable, body } for the workflow to put in a tracking issue.
+ *       this repository's owner, whether we depend on them directly or not), compares the fork's
+ *       branch with its upstream's default branch, and with the root of the fork network when
+ *       that's a different repository, and lists the forks that upstream has moved on from.
+ *       Prints Markdown, or with --json, { actionable, body } for the workflow to put in an
+ *       issue asking for those forks to be re-synced.
  *
  * fork-report calls the GitHub API, using GITHUB_TOKEN when it's set.
  */
@@ -30,13 +28,9 @@ const { execFileSync } = require('child_process');
 
 const ROOT = path.join(__dirname, '..');
 const RESOLVED_PATH = path.join(ROOT, 'Hammerspoon 2.xcodeproj/project.xcworkspace/xcshareddata/swiftpm/Package.resolved');
-const PBXPROJ_PATH = path.join(ROOT, 'Hammerspoon 2.xcodeproj/project.pbxproj');
 
 const REPORT_MARKER = '<!-- swift-deps-fork-report -->';
-const REPORT_TITLE = 'Swift package forks and versions need attention';
-// Tag listings are paged 100 at a time; no package we use has anywhere near this many.
-const MAX_TAG_PAGES = 10;
-
+const REPORT_TITLE = 'Swift package forks need re-syncing with upstream';
 /** "https://github.com/owner/repo(.git)" -> "owner/repo", or null for anything not on GitHub. */
 function githubRepo(location) {
     const match = /^https:\/\/github\.com\/([^/]+)\/([^/]+?)(?:\.git)?\/?$/i.exec(location || '');
@@ -54,92 +48,6 @@ function parseResolved(text) {
         revision: pin.state.revision,
         version: pin.state.version || null,
     }));
-}
-
-/**
- * The version requirements of the project's remote package references, keyed by lowercased
- * "owner/repo". Each is the pbxproj's requirement dictionary: { kind, minimumVersion, ... }.
- */
-function parseRequirements(pbxproj) {
-    const requirements = new Map();
-    const blocks = pbxproj.matchAll(/\/\* XCRemoteSwiftPackageReference "[^"]*" \*\/ = \{([\s\S]*?)\n\t\t\};/g);
-    for (const [, block] of blocks) {
-        const url = /repositoryURL = "([^"]+)";/.exec(block);
-        const body = /requirement = \{([\s\S]*?)\};/.exec(block);
-        const repo = url && githubRepo(url[1]);
-        if (!repo || !body) {
-            continue;
-        }
-        const requirement = {};
-        for (const [, key, value] of body[1].matchAll(/(\w+) = "?([^";]+)"?;/g)) {
-            requirement[key] = value;
-        }
-        requirements.set(repo.toLowerCase(), requirement);
-    }
-    return requirements;
-}
-
-/** [major, minor, patch] for a release tag like "1.2.3" or "v1.2", or null (pre-releases too). */
-function parseVersion(tag) {
-    const match = /^v?(\d+)\.(\d+)(?:\.(\d+))?$/.exec(tag || '');
-    return match ? [Number(match[1]), Number(match[2]), Number(match[3] || 0)] : null;
-}
-
-function compareVersions(a, b) {
-    for (let i = 0; i < 3; i++) {
-        if (a[i] !== b[i]) {
-            return a[i] - b[i];
-        }
-    }
-    return 0;
-}
-
-/** The highest release among some tag names, as { tag, version }, or null if none are releases. */
-function latestRelease(tags) {
-    let latest = null;
-    for (const tag of tags) {
-        const version = parseVersion(tag);
-        if (version && (!latest || compareVersions(version, latest.version) > 0)) {
-            latest = { tag, version };
-        }
-    }
-    return latest;
-}
-
-/**
- * Whether a version is allowed by an Xcode package requirement. Returns null for requirements
- * that aren't version ranges (branch, revision), where the question doesn't apply.
- */
-function versionAllowed(requirement, version) {
-    const min = parseVersion(requirement.minimumVersion);
-    switch (requirement.kind) {
-        case 'upToNextMajorVersion':
-            return compareVersions(version, min) >= 0 && version[0] === min[0];
-        case 'upToNextMinorVersion':
-            return compareVersions(version, min) >= 0 && version[0] === min[0] && version[1] === min[1];
-        case 'versionRange':
-            return compareVersions(version, min) >= 0 &&
-                compareVersions(version, parseVersion(requirement.maximumVersion)) < 0;
-        case 'exactVersion':
-            return compareVersions(version, parseVersion(requirement.version)) === 0;
-        default:
-            return null;
-    }
-}
-
-function describeRequirement(requirement) {
-    switch (requirement.kind) {
-        case 'upToNextMajorVersion':
-            return `up to next major from ${requirement.minimumVersion}`;
-        case 'upToNextMinorVersion':
-            return `up to next minor from ${requirement.minimumVersion}`;
-        case 'versionRange':
-            return `${requirement.minimumVersion} up to ${requirement.maximumVersion}`;
-        case 'exactVersion':
-            return `exactly ${requirement.version}`;
-        default:
-            return requirement.kind;
-    }
 }
 
 function shortRevision(revision) {
@@ -190,35 +98,14 @@ function renderUpdateSummary(changes) {
         return `| ${name} | ${describePin(from)} | ${describePin(to)} | ${diff} |`;
     });
     return [
-        'Re-resolved the Xcode project\'s Swift packages to the newest versions their requirements allow.',
+        'Updates Swift packages to the newest versions their requirements allow.',
         '',
         '| Package | From | To | Changes |',
         '| --- | --- | --- | --- |',
         ...rows,
         '',
-        'Packages that are forks, and newer versions the requirements won\'t take, are tracked in the ' +
-            `"${REPORT_TITLE}" issue when there's something to do.`,
-        '',
-        'This pull request was opened by the Swift dependencies workflow (`.github/workflows/swift-deps.yml`), ' +
-            'which starts the test suite itself, since pull requests opened by GitHub Actions don\'t.',
+        '<sub>Opened by `.github/workflows/swift-deps.yml`, which also starts the tests, since pull requests opened by GitHub Actions don\'t.</sub>',
     ].join('\n');
-}
-
-/**
- * What to do about a fork, from how many commits it has that upstream doesn't (ahead) and how
- * many upstream has that it doesn't (behind). Returns { actionable, text }.
- */
-function forkAdvice({ ahead, behind }) {
-    if (ahead === 0 && behind === 0) {
-        return { actionable: true, text: 'Identical to upstream; consider depending on upstream directly' };
-    }
-    if (ahead === 0) {
-        return { actionable: true, text: 'No changes of its own; consider depending on upstream directly, or fast-forward the fork' };
-    }
-    if (behind > 0) {
-        return { actionable: true, text: 'Re-sync: merge upstream into the fork' };
-    }
-    return { actionable: false, text: 'Up to date' };
 }
 
 /**
@@ -241,18 +128,6 @@ function makeAPI(token = process.env.GITHUB_TOKEN) {
     };
 }
 
-async function listTags(api, repo) {
-    const tags = [];
-    for (let page = 1; page <= MAX_TAG_PAGES; page++) {
-        const batch = await api(`/repos/${repo}/tags?per_page=100&page=${page}`);
-        tags.push(...batch.map(tag => tag.name));
-        if (batch.length < 100) {
-            break;
-        }
-    }
-    return tags;
-}
-
 /**
  * Compares a fork's ref with an upstream repository's default branch. The compare is made in
  * the fork, with upstream's branch as the base, so ahead_by counts the fork's own commits and
@@ -262,13 +137,11 @@ async function compareWithUpstream(api, fork, ref, upstream) {
     const [owner] = upstream.full_name.split('/');
     const base = `${owner}:${upstream.default_branch}`;
     const comparison = await api(`/repos/${fork}/compare/${encodeURIComponent(base)}...${encodeURIComponent(ref)}`);
-    const latest = latestRelease(await listTags(api, upstream.full_name));
     return {
         upstream: upstream.full_name,
         upstreamBranch: upstream.default_branch,
         ahead: comparison.ahead_by,
         behind: comparison.behind_by,
-        latestRelease: latest && latest.tag,
     };
 }
 
@@ -286,7 +159,8 @@ async function collectForks(api, pins, owner) {
         if (!info.fork || !info.parent) {
             continue;
         }
-        const ref = pin.branch || pin.revision;
+        // A version-pinned fork is still re-synced on its branch, so compare that.
+        const ref = pin.branch || info.default_branch;
         const upstreams = [info.parent];
         if (info.source && info.source.full_name !== info.parent.full_name) {
             upstreams.push(info.source);
@@ -303,79 +177,34 @@ async function collectForks(api, pins, owner) {
     return forks;
 }
 
-/** Version-pinned direct dependencies with a newer release than their requirement allows. */
-async function collectOutOfRange(api, pins, requirements) {
-    const outOfRange = [];
-    for (const pin of pins) {
-        const requirement = pin.repo && requirements.get(pin.repo.toLowerCase());
-        const current = parseVersion(pin.version);
-        if (!requirement || !current) {
-            continue;
-        }
-        const latest = latestRelease(await listTags(api, pin.repo));
-        if (latest && compareVersions(latest.version, current) > 0 && versionAllowed(requirement, latest.version) === false) {
-            outOfRange.push({
-                identity: pin.identity,
-                repo: pin.repo,
-                current: pin.version,
-                latest: latest.tag,
-                requirement: describeRequirement(requirement),
-            });
-        }
-    }
-    return outOfRange;
-}
-
-function renderForkReport(forks, outOfRange, { runURL } = {}) {
+/**
+ * The tracking issue's body: the forks that upstream has commits for that they don't have.
+ * Forks with nothing new upstream aren't listed, whether or not they have commits of their own.
+ * Returns { actionable, body }.
+ */
+function renderForkReport(forks, { runURL } = {}) {
+    const behind = forks.filter(fork => fork.behind > 0);
     const lines = [REPORT_MARKER];
-    let actionable = outOfRange.length > 0;
 
-    lines.push('## Forks', '');
-    if (forks.length === 0) {
-        lines.push('None of the Swift packages are our forks.');
+    if (behind.length === 0) {
+        lines.push('All of our Swift package forks are in sync with upstream.');
     } else {
         lines.push(
-            '| Package | Fork | Upstream | Fork-only commits | New upstream commits | Upstream\'s latest release | Suggestion |',
-            '| --- | --- | --- | ---: | ---: | --- | --- |'
+            'Upstream has new commits for these forks. Merge them in, and the next Swift dependencies workflow run will open a pull request that updates our pins.',
+            '',
+            '| Fork | Upstream | New upstream commits |',
+            '| --- | --- | ---: |'
         );
-        for (const fork of forks) {
-            const advice = forkAdvice(fork);
-            actionable = actionable || advice.actionable;
-            const forkLink = `[${fork.repo}@${fork.ref.length === 40 ? shortRevision(fork.ref) : fork.ref}](https://github.com/${fork.repo}/tree/${fork.ref})`;
-            const upstreamLink = `[${fork.upstream}@${fork.upstreamBranch}](https://github.com/${fork.upstream})`;
+        for (const fork of behind) {
             const [upstreamOwner] = fork.upstream.split('/');
-            // Upstream's commits that the fork doesn't have.
-            const behind = fork.behind > 0
-                ? `[${fork.behind}](https://github.com/${fork.repo}/compare/${fork.ref}...${upstreamOwner}:${fork.upstreamBranch})`
-                : '0';
-            const suggestion = advice.actionable ? `**${advice.text}**` : advice.text;
-            lines.push(`| ${fork.identity} | ${forkLink} | ${upstreamLink} | ${fork.ahead} | ${behind} | ${fork.latestRelease || 'None'} | ${suggestion} |`);
-        }
-        lines.push(
-            '',
-            'A fork that is also a fork of something else is listed against both its parent and the root of its fork network.'
-        );
-    }
-
-    lines.push('', '## Newer versions outside the requirement', '');
-    if (outOfRange.length === 0) {
-        lines.push('Every version-pinned package is on a release its requirement allows, and none have a newer one beyond it.');
-    } else {
-        lines.push(
-            'Re-resolving can\'t pick these up. Change the package\'s requirement in Xcode to try them.',
-            '',
-            '| Package | Current | Latest | Requirement |',
-            '| --- | --- | --- | --- |'
-        );
-        for (const entry of outOfRange) {
-            lines.push(`| [${entry.identity}](https://github.com/${entry.repo}/releases) | ${entry.current} | ${entry.latest} | ${entry.requirement} |`);
+            const compare = `https://github.com/${fork.repo}/compare/${fork.ref}...${upstreamOwner}:${fork.upstreamBranch}`;
+            lines.push(`| [${fork.repo}@${fork.ref}](https://github.com/${fork.repo}/tree/${fork.ref}) | [${fork.upstream}@${fork.upstreamBranch}](https://github.com/${fork.upstream}) | [${fork.behind}](${compare}) |`);
         }
     }
-
     if (runURL) {
         lines.push('', `<sub>From [this run](${runURL}) of the Swift dependencies workflow.</sub>`);
     }
-    return { actionable, body: lines.join('\n') };
+    return { actionable: behind.length > 0, body: lines.join('\n') };
 }
 
 /** The owner of this repository: from Actions' environment, or else the origin remote. */
@@ -401,10 +230,9 @@ async function main() {
     if (command === 'fork-report') {
         const api = makeAPI();
         const pins = parseResolved(fs.readFileSync(RESOLVED_PATH, 'utf8'));
-        const requirements = parseRequirements(fs.readFileSync(PBXPROJ_PATH, 'utf8'));
         const runURL = process.env.GITHUB_RUN_ID &&
             `${process.env.GITHUB_SERVER_URL}/${process.env.GITHUB_REPOSITORY}/actions/runs/${process.env.GITHUB_RUN_ID}`;
-        const report = renderForkReport(await collectForks(api, pins, repositoryOwner()), await collectOutOfRange(api, pins, requirements), { runURL });
+        const report = renderForkReport(await collectForks(api, pins, repositoryOwner()), { runURL });
         console.log(args.includes('--json') ? JSON.stringify(report) : report.body);
         return;
     }
@@ -423,15 +251,9 @@ if (require.main === module) {
 module.exports = {
     githubRepo,
     parseResolved,
-    parseRequirements,
-    parseVersion,
-    latestRelease,
-    versionAllowed,
     diffPins,
     renderUpdateSummary,
-    forkAdvice,
     collectForks,
-    collectOutOfRange,
     renderForkReport,
     REPORT_MARKER,
     REPORT_TITLE,

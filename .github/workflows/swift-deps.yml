@@ -10,8 +10,7 @@ name: Swift dependencies
 #    Actions settings.
 #
 #  - forks: most of our packages are forks. Compares each with its upstream and keeps one issue
-#    up to date suggesting which to re-sync (or drop), plus any newer releases that a package's
-#    requirement rules out. The issue is closed when there's nothing left to do.
+#    open listing the forks that need re-syncing. The issue is closed once they all are.
 
 on:
   schedule:
@@ -145,7 +144,7 @@ jobs:
               await github.rest.issues.update({ ...context.repo, issue_number: existing.number, body });
               await github.rest.issues.createComment({
                 ...context.repo, issue_number: existing.number,
-                body: 'All of our Swift package forks are up to date with upstream, and no package has a newer release than its requirement allows. Closing.',
+                body: 'All of our Swift package forks are in sync with upstream again. Closing.',
               });
               await github.rest.issues.update({ ...context.repo, issue_number: existing.number, state: 'closed', state_reason: 'completed' });
             }
