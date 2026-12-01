@@ -12,7 +12,7 @@ import UniformTypeIdentifiers
 class ConsoleViewModel: WindowAccessorDelegate {
     /// Applies `alpha` as soon as the window attaches, in case it becomes available
     /// after `alpha` has already been set (or vice versa).
-    var window: NSWindow? {
+    weak var window: NSWindow? {
         didSet {
             applyAlpha()
             AppWindows.shared.consoleWindow = window
@@ -48,7 +48,6 @@ struct ConsoleFindCommand: View {
 
 @_documentation(visibility: private)
 struct ConsoleView: View {
-    @State var logs = HammerspoonLog.shared
     @State private var settingsManager = SettingsManager.shared
 
     @State var evalString: String = ""
@@ -80,55 +79,13 @@ struct ConsoleView: View {
     // window accessor below keeps pointing at the original instance via its own @State.
     @State private var viewModel = ConsoleViewModel()
 
-    /// Bounds how many entries get laid out regardless of how much history the
-    /// per-level buffers retain, so render cost doesn't grow just because retention did.
-    private let maxRenderedEntries = 500
-
+    /// The entries the log display is showing, for Copy Logs
     private var displayedEntries: [HammerspoonLogEntry] {
-        Array(logs.entries(minimumLevel: minimumLogLevel, searchString: searchString).suffix(maxRenderedEntries))
+        ConsoleLogView.displayedEntries(minimumLevel: minimumLogLevel, searchString: searchString)
     }
 
-    /// Renders all displayed entries as a single AttributedString (rather than one `Text` per
-    /// entry) so SwiftUI's `.textSelection(.enabled)` treats the whole log as one text container —
-    /// a `LazyVStack` of separate `Text` views can't support selection spanning multiple rows.
-    ///
-    /// Cached in state and rebuilt only when `displayedEntries`, `locale`, `timeZone`, or
-    /// `calendar` changes (see `.onChange` below), rather than computed inline in `body` —
-    /// `body` re-runs on every keystroke in the eval field, and rebuilding up to
-    /// `maxRenderedEntries` lines of AttributedString each time would be wasteful.
-    @State var displayedLogText = AttributedString()
-
-    private func rebuildDisplayedLogText() {
-        var result = AttributedString()
-        let entries = displayedEntries
-        for (index, entry) in entries.enumerated() {
-            var line = AttributedString(formatEntry(entry))
-            line.foregroundColor = colorForLogType(entry.logType)
-            result += line
-            if index < entries.count - 1 {
-                result += AttributedString("\n")
-            }
-        }
-        displayedLogText = result
-    }
-
-    private func formatEntry(_ entry: HammerspoonLogEntry) -> String {
-        let date = entry.date.formatted(
-            .verbatim(
-                "\(year: .defaultDigits)-\(month: .twoDigits)-\(day: .twoDigits) \(hour: .twoDigits(clock: .twentyFourHour, hourCycle: .zeroBased)):\(minute: .twoDigits):\(second: .twoDigits)",
-                locale: locale, timeZone: timeZone, calendar: calendar
-            )
-        )
-        return "\(date) - \(entry.logType.asString): \(entry.msg)"
-    }
-
-    private func colorForLogType(_ logType: HammerspoonLogType) -> Color {
-        switch logType {
-        case .Error: return .red
-        case .Warning: return .orange
-        case .Autocomplete: return .teal
-        default: return .primary
-        }
+    private var logFormat: ConsoleLogFormat {
+        ConsoleLogFormat(locale: locale, timeZone: timeZone, calendar: calendar)
     }
 
     fileprivate func handleUpArrow() -> KeyPress.Result {
@@ -239,33 +196,7 @@ struct ConsoleView: View {
             NSWindowAccessor(delegate: viewModel)
                 .frame(width: 0, height: 0)
 
-            ScrollViewReader { proxy in
-                ScrollView {
-                    Text(displayedLogText)
-                        .multilineTextAlignment(.leading)
-                        .textSelection(.enabled)
-                        .fontDesign(.monospaced)
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                        .padding()
-
-                    Color.clear
-                        .frame(height: 0)
-                        .id("logBottom")
-                }
-                .onChange(of: displayedEntries) {
-                    rebuildDisplayedLogText()
-                    proxy.scrollTo("logBottom", anchor: .bottom)
-                }
-                // Timestamps are formatted with these, so a change while the console is open
-                // (e.g. the user changes time zone) must invalidate the cached text too —
-                // it won't happen to get rebuilt otherwise, since displayedEntries doesn't change.
-                .onChange(of: locale) { rebuildDisplayedLogText() }
-                .onChange(of: timeZone) { rebuildDisplayedLogText() }
-                .onChange(of: calendar) { rebuildDisplayedLogText() }
-                .task {
-                    rebuildDisplayedLogText()
-                }
-            }
+            ConsoleLogView(minimumLevel: minimumLogLevel, searchString: searchString)
 
             TextField(">", text: $evalString, selection: $textSelection, prompt: Text("Javascript: >"), axis: .vertical)
                 .padding()
@@ -320,9 +251,10 @@ struct ConsoleView: View {
                     savePanel.nameFieldStringValue = "hammerspoon-console-\(Date().timeIntervalSince1970).txt"
                     savePanel.begin { response in
                         if response == .OK, let url = savePanel.url {
-                            let logText = logs.entries(minimumLevel: minimumLogLevel)
+                            let format = logFormat
+                            let logText = HammerspoonLog.shared.entries(minimumLevel: minimumLogLevel)
                                 .filter { $0.logType != .Autocomplete }
-                                .map { formatEntry($0) }
+                                .map { format.line(for: $0) }
                                 .joined(separator: "\n")
                             do {
                                 // TODO: Check if `url` already exists and prompt the user to overwrite/cancel
@@ -339,8 +271,9 @@ struct ConsoleView: View {
             }
             ToolbarItem(id: "copyVisibleLogs") {
                 Button("Copy Logs", systemImage: "document.on.document") {
+                    let format = logFormat
                     let logText = displayedEntries
-                        .map { formatEntry($0) }
+                        .map { format.line(for: $0) }
                         .joined(separator: "\n")
                     NSPasteboard.general.clearContents()
                     NSPasteboard.general.setString(logText, forType: .string)
