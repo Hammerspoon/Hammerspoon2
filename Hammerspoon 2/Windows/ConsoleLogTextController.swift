@@ -11,13 +11,15 @@ import AppKit
 ///
 /// - New entries are appended and entries that are no longer displayed are deleted, rather than
 ///   the whole text being replaced, so the selection survives new log messages.
-/// - If the log is scrolled to the bottom, it follows new entries; otherwise the line at the top
-///   stays put, even as old entries are removed above it.
+/// - If the log is scrolled to the bottom, it stays there as new entries arrive and as the view is
+///   resized; otherwise the line at the top stays put, even as old entries are removed above it
+///   or the text re-wraps for a new width.
 /// - Nothing is laid out while the window is closed or hidden, and closing the window empties the
 ///   text, as SwiftUI keeps the Console's window (and so this view) alive after it's closed.
 @_documentation(visibility: private)
 final class ConsoleLogTextController: NSObject {
-    let scrollView = NSScrollView()
+    var scrollView: NSScrollView { logScrollView }
+    private let logScrollView = ConsoleLogScrollView()
     private let textView = ConsoleLogNSTextView(usingTextLayoutManager: false)
 
     /// A line of the text view's text, i.e. one entry and its trailing newline
@@ -65,6 +67,12 @@ final class ConsoleLogTextController: NSObject {
         textView.windowDidChange = { [weak self] window in
             self?.observe(window)
         }
+        let preservingScrollPosition: (() -> Void) -> Void = { [weak self] change in
+            guard let self else { return change() }
+            self.preservingScrollPosition(change)
+        }
+        logScrollView.preservingScrollPosition = preservingScrollPosition
+        textView.preservingScrollPosition = preservingScrollPosition
 
         scrollView.documentView = textView
     }
@@ -163,30 +171,24 @@ final class ConsoleLogTextController: NSObject {
         let newEntries = entries[firstNewIndex...]
         guard !deletions.isEmpty || !newEntries.isEmpty else { return true }
 
-        let followsBottom = isScrolledToBottom
-        let anchor = followsBottom ? nil : topVisibleAnchor()
         let selection = textView.selectedRanges.map(\.rangeValue)
-
         let (appended, appendedLines) = attributedLines(for: newEntries, format: format)
-        storage.beginEditing()
-        for range in deletions.reversed() {
-            storage.deleteCharacters(in: range)
-        }
-        storage.append(appended)
-        storage.endEditing()
-        rendered = rendered.filter { keptSequences.contains($0.sequence) } + appendedLines
 
-        let adjustedSelection = selection.map { range in
-            let start = Self.location(range.location, adjustedFor: deletions)
-            let end = Self.location(NSMaxRange(range), adjustedFor: deletions)
-            return NSValue(range: NSRange(location: start, length: end - start))
-        }
-        textView.selectedRanges = adjustedSelection
+        preservingScrollPosition(adjustedFor: deletions) {
+            storage.beginEditing()
+            for range in deletions.reversed() {
+                storage.deleteCharacters(in: range)
+            }
+            storage.append(appended)
+            storage.endEditing()
+            rendered = rendered.filter { keptSequences.contains($0.sequence) } + appendedLines
 
-        if followsBottom {
-            scrollToBottom()
-        } else if let anchor {
-            restore(anchor, adjustedFor: deletions)
+            let adjustedSelection = selection.map { range in
+                let start = Self.location(range.location, adjustedFor: deletions)
+                let end = Self.location(NSMaxRange(range), adjustedFor: deletions)
+                return NSValue(range: NSRange(location: start, length: end - start))
+            }
+            textView.selectedRanges = adjustedSelection
         }
         return true
     }
@@ -227,6 +229,22 @@ final class ConsoleLogTextController: NSObject {
     }
 
     // MARK: - Scrolling
+
+    /// Makes a change to the text or its layout, then scrolls so the log is still at the bottom if
+    /// it was beforehand, or otherwise so the line that was at the top still is
+    /// - Parameters:
+    ///   - deletions: The ranges of the text the change deletes, in ascending order
+    ///   - change: The change
+    private func preservingScrollPosition(adjustedFor deletions: [NSRange] = [], _ change: () -> Void) {
+        let followsBottom = isScrolledToBottom
+        let anchor = followsBottom ? nil : topVisibleAnchor()
+        change()
+        if followsBottom {
+            scrollToBottom()
+        } else if let anchor {
+            restore(anchor, adjustedFor: deletions)
+        }
+    }
 
     private var isScrolledToBottom: Bool {
         scrollView.contentView.bounds.maxY >= textView.frame.height - 1
@@ -276,12 +294,55 @@ final class ConsoleLogTextController: NSObject {
     }
 }
 
-/// Tells its controller when it moves to a window, so the controller can watch that window
+/// Tells its controller when it moves to a window, so the controller can watch that window, and
+/// re-wraps its text during live resizes
 private final class ConsoleLogNSTextView: NSTextView {
     var windowDidChange: ((NSWindow?) -> Void)?
+    /// Makes a change (by calling its argument), keeping the scroll position
+    var preservingScrollPosition: ((() -> Void) -> Void)?
 
     override func viewDidMoveToWindow() {
         super.viewDidMoveToWindow()
         windowDidChange?(window)
+    }
+
+    override func viewDidEndLiveResize() {
+        // NSTextView scrolls itself when a live resize ends (by ~1 line), which would take the log
+        // off the bottom, so it'd stop following new entries.
+        guard let preservingScrollPosition else {
+            return super.viewDidEndLiveResize()
+        }
+        preservingScrollPosition {
+            super.viewDidEndLiveResize()
+        }
+    }
+
+    override func setFrameSize(_ newSize: NSSize) {
+        super.setFrameSize(newSize)
+        // widthTracksTextView doesn't resize the text container during a live resize, only once
+        // it ends, so the text would keep its old wrapping (clipped) until the mouse is released.
+        // The log is small enough to re-wrap on every step, so track the width ourselves.
+        if inLiveResize, let textContainer, textContainer.widthTracksTextView {
+            let width = max(0, newSize.width - 2 * textContainerInset.width)
+            if textContainer.size.width != width {
+                textContainer.size = NSSize(width: width, height: textContainer.size.height)
+            }
+        }
+    }
+}
+
+/// Keeps the log's scroll position across resizes, which re-wrap the text for the new width and so
+/// change its height, whereas the clip view on its own keeps the same offset from the top
+private final class ConsoleLogScrollView: NSScrollView {
+    /// Resizes the view (by calling its argument), keeping the scroll position
+    var preservingScrollPosition: ((() -> Void) -> Void)?
+
+    override func setFrameSize(_ newSize: NSSize) {
+        guard let preservingScrollPosition else {
+            return super.setFrameSize(newSize)
+        }
+        preservingScrollPosition {
+            super.setFrameSize(newSize)
+        }
     }
 }
