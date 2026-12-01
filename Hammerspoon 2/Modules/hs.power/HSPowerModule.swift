@@ -419,11 +419,16 @@ nonisolated enum HSPowerEvent: String, HSEventName {
     func lockScreen() {
         // Use private API via dlopen. This method was copied from https://github.com/AerialScreensaver/Aerial
         if let libHandle = unsafe dlopen("/System/Library/PrivateFrameworks/login.framework/Versions/Current/login", RTLD_LAZY) {
-            let sym = unsafe dlsym(libHandle, "SACScreenSaverStartNow")
+            defer { unsafe dlclose(libHandle) }
+
+            guard let sym = unsafe dlsym(libHandle, "SACScreenSaverStartNow") else {
+                AKWarning("SACScreenSaverStartNow symbol is unavailable, the screen will not lock")
+                return
+            }
             typealias SACFunction = @convention(c) () -> Void
             let SACLockScreenImmediate = unsafe unsafeBitCast(sym, to: SACFunction.self)
             SACLockScreenImmediate()
-            unsafe dlclose(libHandle)
+
         }
     }
 
