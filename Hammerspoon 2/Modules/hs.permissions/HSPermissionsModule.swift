@@ -28,6 +28,29 @@ import AVFoundation
     /// ```
     @objc func requestAccessibility()
 
+    /// Check if the app may post synthetic keyboard and mouse events, which `hs.eventtap` needs to send keystrokes and clicks.
+    ///
+    /// macOS keeps this separate from Accessibility, so `checkAccessibility()` can return true while posted events are
+    /// silently dropped. System Settings lists it with Accessibility (System & App Protection Override on macOS 27.3
+    /// and later). macOS may not update the result until Hammerspoon 2 is restarted.
+    /// - Returns: true if permission is granted, false otherwise
+    /// - Example:
+    /// ```js
+    /// if (!hs.permissions.checkEventPosting()) {
+    ///     console.log("hs.eventtap can't send keystrokes yet")
+    /// }
+    /// ```
+    @objc func checkEventPosting() -> Bool
+
+    /// Request permission to post synthetic keyboard and mouse events (shows the system dialog if not granted).
+    ///
+    /// Once the permission is granted, restart Hammerspoon 2 so macOS applies it.
+    /// - Example:
+    /// ```js
+    /// hs.permissions.requestEventPosting()
+    /// ```
+    @objc func requestEventPosting()
+
     /// Check if the app has Screen Recording permission
     /// - Returns: true if permission is granted, false otherwise
     /// - Example:
@@ -251,6 +274,16 @@ import AVFoundation
 
     @objc func requestAccessibility() {
         PermissionsManager.shared.request(.accessibility)
+    }
+
+    // MARK: - Event Posting
+
+    @objc func checkEventPosting() -> Bool {
+        return PermissionsManager.shared.check(.eventPosting)
+    }
+
+    @objc func requestEventPosting() {
+        PermissionsManager.shared.request(.eventPosting)
     }
 
     // MARK: - Screen Recording
