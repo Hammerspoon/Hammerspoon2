@@ -272,11 +272,13 @@ import JavaScriptCore
 
     // MARK: - Utterances
 
-    private struct OptionError: Error {
+    struct OptionError: Error {
         let message: String
     }
 
-    private func makeUtterance(_ text: String, _ options: [String: Any]) throws(OptionError) -> AVSpeechUtterance {
+    /// Builds the utterance speak() queues, from the speaker's properties and the options.
+    /// Internal rather than private so tests can check which settings reach it.
+    func makeUtterance(_ text: String, _ options: [String: Any]) throws(OptionError) -> AVSpeechUtterance {
         let utterance = AVSpeechUtterance(string: text)
 
         if let voiceOption = options["voice"] {

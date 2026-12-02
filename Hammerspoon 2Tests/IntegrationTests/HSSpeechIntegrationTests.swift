@@ -168,6 +168,21 @@ struct HSSpeechTests {
             #expect(harness.evalBool("s.prefersAssistiveTechnologySettings") == false)
         }
 
+        @Test("prefersAssistiveTechnologySettings reaches the utterance, from the speaker or overridden by the options")
+        func testPrefersAssistiveTechnologySettingsReachesUtterance() throws {
+            let harness = makeHarness()
+            let speaker = try #require(harness.evalValue("var s = hs.speech.create(); s")?.toObject() as? HSSpeaker)
+
+            #expect(try speaker.makeUtterance("x", [:]).prefersAssistiveTechnologySettings == false)
+            #expect(try speaker.makeUtterance("x", ["prefersAssistiveTechnologySettings": true])
+                .prefersAssistiveTechnologySettings == true)
+
+            harness.eval("s.prefersAssistiveTechnologySettings = true")
+            #expect(try speaker.makeUtterance("x", [:]).prefersAssistiveTechnologySettings == true)
+            #expect(try speaker.makeUtterance("x", ["prefersAssistiveTechnologySettings": false])
+                .prefersAssistiveTechnologySettings == false)
+        }
+
         @Test("Personal Voices are listed only with Personal Voice permission, which hs.permissions reports")
         func testPersonalVoicePermission() {
             let harness = makeHarness()
