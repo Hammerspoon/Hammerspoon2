@@ -34,6 +34,7 @@ enum PermissionsType: Int, CaseIterable {
     case calendars
     case reminders
     case personalVoice
+    case eventPosting
 
     var displayName: String {
         switch self {
@@ -48,6 +49,7 @@ enum PermissionsType: Int, CaseIterable {
         case .calendars:      return "Calendars"
         case .reminders:      return "Reminders"
         case .personalVoice:  return "Personal Voice"
+        case .eventPosting:   return "Event Posting"
         }
     }
 
@@ -64,13 +66,16 @@ enum PermissionsType: Int, CaseIterable {
         case .calendars:      return "Allows reading calendar events"
         case .reminders:      return "Allows reading and changing reminders"
         case .personalVoice:  return "Allows speaking with the Personal Voices you have created"
+        case .eventPosting:   return "Allows sending keystrokes and mouse clicks to other applications"
         }
     }
 
     var settingsURL: URL {
         let path: String
         switch self {
-        case .accessibility:  path = "Privacy_Accessibility"
+        // Posting events has its own privacy service, but System Settings has always listed it
+        // with Accessibility (System & App Protection Override from macOS 27.3)
+        case .accessibility, .eventPosting: path = "Privacy_Accessibility"
         case .camera:         path = "Privacy_Camera"
         case .microphone:     path = "Privacy_Microphone"
         case .notifications:  return URL(string: "x-apple.systempreferences:com.apple.preference.notifications")!
@@ -190,6 +195,8 @@ class PermissionsManager: NSObject {
             case .notDetermined: return .unknown
             default:             return .notTrusted
             }
+        case .eventPosting:
+            return CGPreflightPostEventAccess() ? .trusted : .notTrusted
         }
     }
 
@@ -219,6 +226,8 @@ class PermissionsManager: NSObject {
             return EKEventStore.authorizationStatus(for: .reminder) == .fullAccess
         case .personalVoice:
             return AVSpeechSynthesizer.personalVoiceAuthorizationStatus == .authorized
+        case .eventPosting:
+            return CGPreflightPostEventAccess()
         }
     }
 
@@ -312,7 +321,29 @@ class PermissionsManager: NSObject {
             default:
                 callback?(false)
             }
+        case .eventPosting:
+            // Returns at once, before the user has answered any prompt it shows, so its result
+            // isn't worth passing on
+            CGRequestPostEventAccess()
         }
+    }
+
+    // When the last warning about not being allowed to post events was logged
+    private var lastEventPostingWarning: ContinuousClock.Instant?
+
+    /// Logs a warning if macOS says we may not post synthetic events, since events posted without
+    /// that permission are silently thrown away. Warns at most once a minute, so scripts that post
+    /// lots of events don't flood the Console.
+    /// - Parameter caller: The JavaScript API that's about to post events, e.g. "hs.eventtap.keyStroke"
+    func warnIfEventPostingDenied(_ caller: String) {
+        guard !CGPreflightPostEventAccess() else { return }
+        let now = ContinuousClock.now
+        if let lastEventPostingWarning, now - lastEventPostingWarning < .seconds(60) { return }
+        lastEventPostingWarning = now
+        AKWarning("\(caller): macOS reports that Hammerspoon 2 isn't allowed to post keyboard and mouse events, "
+                  + "so they may be silently dropped. Use hs.permissions.requestEventPosting(), or allow "
+                  + "Hammerspoon 2 in System Settings → Privacy & Security → Accessibility (System & App "
+                  + "Protection Override on macOS 27.3 and later), then restart Hammerspoon 2.")
     }
 
     /// Asks for full access to calendar events or reminders, sharing one prompt between every

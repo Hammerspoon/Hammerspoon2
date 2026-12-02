@@ -268,6 +268,7 @@ import Carbon
     }
 
     @objc func post(_ app: HSApplication?) {
+        PermissionsManager.shared.warnIfEventPostingDenied("hs.eventtap.event.post")
         guard let app = app else {
             cgEvent.post(tap: .cghidEventTap)
             return

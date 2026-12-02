@@ -49,6 +49,10 @@ import Carbon
 /// hs.eventtap.keyStroke(["cmd"], "c")
 /// hs.eventtap.leftClick(500, 300)
 /// ```
+///
+/// Sending events needs the event-posting permission, which macOS keeps separate from Accessibility.
+/// Without it, events are silently dropped and a warning is logged to the Console.
+/// Check it with `hs.permissions.checkEventPosting()`.
 @objc protocol HSEventTapModuleAPI: JSExport {
 
     // MARK: Constants
@@ -828,6 +832,7 @@ import Carbon
 
     @objc func keyStroke(_ mods: [String], _ key: Any?, _ app: HSApplication?) {
         guard let keyCode = resolveKeyCode(key, caller: "keyStroke") else { return }
+        PermissionsManager.shared.warnIfEventPostingDenied("hs.eventtap.keyStroke")
         let flags = CGEventFlags.from(modifierNames: mods)
 
         // A private-state source is used (rather than .hidSystemState) so the synthesized
@@ -869,12 +874,14 @@ import Carbon
             AKError("hs.eventtap.systemKeyStroke: Failed to create events for \(key)")
             return
         }
+        PermissionsManager.shared.warnIfEventPostingDenied("hs.eventtap.systemKeyStroke")
         downEvent.post(tap: .cghidEventTap)
         usleep(5000)
         upEvent.post(tap: .cghidEventTap)
     }
 
     @objc func keyStrokes(_ text: String) {
+        PermissionsManager.shared.warnIfEventPostingDenied("hs.eventtap.keyStrokes")
         // A private-state source (rather than .hidSystemState) means freshly created events
         // start with empty flags instead of inheriting whatever real modifier keys are
         // currently held — otherwise still-down hotkey modifiers can leak into every
@@ -906,6 +913,7 @@ import Carbon
 
     @objc func keyStrokesAsync(_ text: String) -> JSPromise? {
         guard let context = JSContext.current() else { return nil }
+        PermissionsManager.shared.warnIfEventPostingDenied("hs.eventtap.keyStrokesAsync")
         return wrapAsyncInJSPromise(in: context) { holder in
             Task {
                 let ok = await HSEventTapModule.postKeyStrokesOffMainThread(text)
@@ -983,6 +991,7 @@ import Carbon
                                   wheel2: w2,
                                   wheel3: 0) else { return }
         event.location = CGPoint(x: x, y: y)
+        PermissionsManager.shared.warnIfEventPostingDenied("hs.eventtap.scrollWheel")
         event.post(tap: .cghidEventTap)
     }
 
@@ -1047,6 +1056,8 @@ import Carbon
     private func postMouseClick(type: CGEventType, upType: CGEventType,
                                 button: CGMouseButton, x: Double, y: Double,
                                 clickState: Int64) {
+        // Every click helper (leftClick, rightClick, doubleLeftClick, middleClick) comes through here
+        PermissionsManager.shared.warnIfEventPostingDenied("hs.eventtap.click")
         // Hammerspoon coordinates match CGEvent coordinates directly.
         let point = CGPoint(x: x, y: y)
         let source = CGEventSource(stateID: .hidSystemState)

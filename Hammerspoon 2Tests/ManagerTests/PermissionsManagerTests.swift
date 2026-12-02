@@ -7,6 +7,7 @@
 
 import Testing
 import Foundation
+import CoreGraphics
 @testable import Hammerspoon_2
 
 struct PermissionsTypeMetadataTests {
@@ -15,7 +16,7 @@ struct PermissionsTypeMetadataTests {
 
     @Test("PermissionsType has all expected cases")
     func testAllCasesContents() {
-        let expected: [PermissionsType] = [.accessibility, .camera, .microphone, .notifications, .screencapture, .location, .inputMonitoring, .bluetooth, .calendars, .reminders, .personalVoice]
+        let expected: [PermissionsType] = [.accessibility, .camera, .microphone, .notifications, .screencapture, .location, .inputMonitoring, .bluetooth, .calendars, .reminders, .personalVoice, .eventPosting]
         #expect(PermissionsType.allCases == expected)
     }
 
@@ -74,6 +75,11 @@ struct PermissionsTypeMetadataTests {
     @Test("personalVoice displayName is correct")
     func testPersonalVoiceDisplayName() {
         #expect(PermissionsType.personalVoice.displayName == "Personal Voice")
+    }
+
+    @Test("eventPosting displayName is correct")
+    func testEventPostingDisplayName() {
+        #expect(PermissionsType.eventPosting.displayName == "Event Posting")
     }
 
     @Test("All permission types have non-empty displayName")
@@ -157,6 +163,19 @@ struct PermissionsTypeMetadataTests {
         #expect(desc.contains("personal voice"))
     }
 
+    @Test("eventPosting description mentions keystrokes")
+    func testEventPostingDescription() {
+        let desc = PermissionsType.eventPosting.permissionDescription.lowercased()
+        #expect(desc.contains("keystrokes"))
+    }
+
+    // MARK: - settingsURL
+
+    @Test("eventPosting opens the same System Settings pane as accessibility")
+    func testEventPostingSettingsURL() {
+        #expect(PermissionsType.eventPosting.settingsURL == PermissionsType.accessibility.settingsURL)
+    }
+
     @Test("Each permission type has a unique displayName")
     func testUniqueDisplayNames() {
         let names = PermissionsType.allCases.map { $0.displayName }
@@ -169,5 +188,16 @@ struct PermissionsTypeMetadataTests {
         let descs = PermissionsType.allCases.map { $0.permissionDescription }
         let uniqueDescs = Set(descs)
         #expect(descs.count == uniqueDescs.count, "All descriptions should be unique")
+    }
+}
+
+@MainActor
+struct EventPostingPermissionTests {
+    @Test("hs.permissions exposes the event-posting check and request")
+    func testEventPostingAPI() {
+        let harness = JSTestHarness()
+        harness.loadModule(HSPermissionsModule.self, as: "permissions")
+        #expect(harness.evalTypeOf("hs.permissions.requestEventPosting") == "function")
+        harness.expectEqual("hs.permissions.checkEventPosting()", CGPreflightPostEventAccess())
     }
 }
