@@ -18,7 +18,11 @@ enum WindowRole {
     /// An element's role, with `AXWindow` for a window that misreports it
     nonisolated static func role(of element: UIElement) -> String? {
         let role: String? = try? element.attribute(.role)
-        return role == UIElement.Role.textField.rawValue && isMisreportedWindow(element) ? UIElement.Role.window.rawValue : role
+        guard role == UIElement.Role.textField.rawValue else { return role }
+        // Only a text field is worth the extra lookups
+        let subrole: String? = try? element.attribute(.subrole)
+        let bundleID = (try? element.pid()).flatMap { NSRunningApplication(processIdentifier: $0)?.bundleIdentifier }
+        return correctedRole(role: role, subrole: subrole, bundleID: bundleID)
     }
 
     /// Whether an element is a window
@@ -26,15 +30,18 @@ enum WindowRole {
         role(of: element) == UIElement.Role.window.rawValue
     }
 
-    /// Whether an element with the `AXTextField` role is really a window of an application known
-    /// to report its windows that way
-    private nonisolated static func isMisreportedWindow(_ element: UIElement) -> Bool {
-        let subrole: String? = try? element.attribute(.subrole)
-        guard subrole == UIElement.Role.Subrole.standardWindow.rawValue || subrole == UIElement.Role.Subrole.dialog.rawValue,
-              let pid = try? element.pid(),
-              let bundleID = NSRunningApplication(processIdentifier: pid)?.bundleIdentifier else {
-            return false
+    /// The role an element really has: `AXWindow` for a text field with a window's subrole in an
+    /// application known to report its windows that way, or else the role it reports
+    /// - Parameters:
+    ///   - role: The element's reported role
+    ///   - subrole: The element's subrole
+    ///   - bundleID: The bundle ID of the element's application
+    nonisolated static func correctedRole(role: String?, subrole: String?, bundleID: String?) -> String? {
+        guard role == UIElement.Role.textField.rawValue,
+              subrole == UIElement.Role.Subrole.standardWindow.rawValue || subrole == UIElement.Role.Subrole.dialog.rawValue,
+              let bundleID, textFieldWindowBundleIDs.contains(bundleID) else {
+            return role
         }
-        return textFieldWindowBundleIDs.contains(bundleID)
+        return UIElement.Role.window.rawValue
     }
 }

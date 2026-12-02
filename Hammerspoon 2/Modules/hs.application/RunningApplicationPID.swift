@@ -63,7 +63,12 @@ nonisolated enum LostPIDResolver {
         guard let pid = allPIDs().first(where: { isProcess($0, of: app, executablePath: executablePath) }) else {
             return -1
         }
-        cache.withLock { $0[key] = pid }
+        cache.withLock { cache in
+            // Forget launches whose process has gone. Their PID is only wanted to clean up after
+            // them when they quit, which has happened by the time another launch needs looking up.
+            cache = cache.filter { isRunning($0.value) }
+            cache[key] = pid
+        }
         return pid
     }
 
@@ -75,6 +80,11 @@ nonisolated enum LostPIDResolver {
             return false
         }
         return owner === app || owner.isEqual(app) || (owner.bundleURL == app.bundleURL && owner.launchDate == app.launchDate)
+    }
+
+    /// Whether a process exists (EPERM means it does, but belongs to someone else)
+    private nonisolated static func isRunning(_ pid: pid_t) -> Bool {
+        kill(pid, 0) == 0 || errno == EPERM
     }
 
     private nonisolated static func allPIDs() -> [pid_t] {
