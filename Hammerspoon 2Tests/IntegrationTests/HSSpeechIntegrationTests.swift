@@ -171,11 +171,93 @@ struct HSSpeechTests {
             #expect(!harness.hasException)
         }
 
-        @Test("announce() doesn't throw")
-        func testAnnounce() {
-            let harness = makeHarness()
-            harness.eval("hs.speech.announce('test'); hs.speech.announce('test', true)")
+    }
+
+    // MARK: - Suite 2b: VoiceOver announcements
+
+    /// VoiceOver isn't running in CI, so these replace the module's VoiceOver check and its
+    /// AppleScript runner, and check what announce() asks VoiceOver to do.
+    @Suite("hs.speech announce tests")
+    struct HSSpeechAnnounceTests {
+        /// Records the scripts announce() runs. Each script's reply is delayed by `delays`, in the
+        /// order the scripts start, and its success comes from `results`.
+        @MainActor
+        final class FakeScriptRunner {
+            var started: [String] = []
+            var delays: [Duration] = []
+            var results: [Bool] = []
+
+            func run(_ source: String) async -> (success: Bool, message: String) {
+                let index = started.count
+                started.append(source)
+                if index < delays.count { try? await Task.sleep(for: delays[index]) }
+                let success = index < results.count ? results[index] : true
+                return (success, success ? "" : "VoiceOver got an error")
+            }
+        }
+
+        private func makeHarness(voiceOver: Bool, runner: FakeScriptRunner) -> (JSTestHarness, HSSpeechModule) {
+            let module = HSSpeechModule(engineID: UUID())
+            module.voiceOverStatus = { voiceOver }
+            module.runAppleScript = { await runner.run($0) }
+            let harness = JSTestHarness()
+            harness.loadModule(module, as: "speech")
+            return (harness, module)
+        }
+
+        @Test("announce() resolves false without running a script when VoiceOver is off")
+        func testAnnounceWithoutVoiceOver() async {
+            let runner = FakeScriptRunner()
+            let (harness, _) = makeHarness(voiceOver: false, runner: runner)
+            var result: Bool?
+            harness.registerCallback("onResult") { (value: Bool) in result = value }
+            harness.eval("hs.speech.announce('hello').then(onResult)")
+            #expect(await harness.waitForAsync { result != nil })
+            #expect(result == false)
+            #expect(runner.started.isEmpty)
+            #expect(harness.evalBool("hs.speech.isVoiceOverRunning") == false)
+        }
+
+        @Test("announce() sends announcements one at a time, in order, resolving with whether VoiceOver accepted each")
+        func testAnnounceOrder() async {
+            let runner = FakeScriptRunner()
+            // The first reply is the slowest, so a second announcement that didn't wait would overtake it
+            runner.delays = [.milliseconds(200), .zero, .zero]
+            runner.results = [true, false, true]
+            let (harness, _) = makeHarness(voiceOver: true, runner: runner)
+            var settled: [String] = []
+            harness.registerCallback("onResult") { (value: String) in settled.append(value) }
+            harness.eval("""
+                hs.speech.announce('one').then(ok => onResult('one:' + ok))
+                hs.speech.announce('two').then(ok => onResult('two:' + ok))
+                hs.speech.announce('three').then(ok => onResult('three:' + ok))
+                """)
+            #expect(runner.started.isEmpty, "Scripts run asynchronously, after announce() returns")
+            #expect(await harness.waitForAsync { settled.count == 3 })
+            #expect(settled == ["one:true", "two:false", "three:true"])
+            #expect(runner.started == ["one", "two", "three"].map(HSSpeechModule.announcementScript(for:)))
             #expect(!harness.hasException)
+        }
+
+        @Test("shutdown() drops announcements that haven't been sent yet")
+        func testShutdownDropsQueuedAnnouncements() async {
+            let runner = FakeScriptRunner()
+            runner.delays = [.milliseconds(100)]
+            let (harness, module) = makeHarness(voiceOver: true, runner: runner)
+            var settled = 0
+            harness.registerCallback("onResult") { (_: Bool) in settled += 1 }
+            harness.eval("hs.speech.announce('one').then(onResult); hs.speech.announce('two').then(onResult)")
+            #expect(await harness.waitForAsync { runner.started.count == 1 })
+            module.shutdown()
+            try? await Task.sleep(for: .milliseconds(300))
+            #expect(runner.started.count == 1)
+            #expect(settled == 0)
+        }
+
+        @Test("The announcement script quotes the text as an AppleScript string")
+        func testAnnouncementScriptEscaping() {
+            let script = HSSpeechModule.announcementScript(for: #"Say "hi" \ bye"#)
+            #expect(script.contains(#"tell application "VoiceOver" to output "Say \"hi\" \\ bye""#))
         }
     }
 

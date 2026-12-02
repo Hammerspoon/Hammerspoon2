@@ -34,6 +34,7 @@ import AppKit
 /// hs.speech.speak("Urgent message")
 ///
 /// // If VoiceOver is running, have it speak in the user's VoiceOver voice
+/// // (see announce() for the VoiceOver settings this needs)
 /// if (hs.speech.isVoiceOverRunning) hs.speech.announce("Build finished")
 /// ```
 ///
@@ -129,13 +130,25 @@ import AppKit
 
     /// Asks VoiceOver to speak an announcement, using the user's VoiceOver voice and settings.
     /// Does nothing if VoiceOver isn't running.
+    ///
+    /// Announcements are sent with VoiceOver's AppleScript support, which works while another app
+    /// is in front. Two things must be allowed first:
+    /// - **"Allow VoiceOver to be controlled with AppleScript"** must be turned on in VoiceOver Utility's
+    ///   General settings.
+    /// - Hammerspoon 2 must be allowed to control VoiceOver. macOS asks the first time an announcement
+    ///   is made; afterwards it's in **System Settings → Privacy & Security → Automation**.
+    ///
+    /// If either is missing, the Promise resolves to `false` and a warning is logged to the Console.
+    /// Announcements are passed to VoiceOver one at a time, in the order they were made.
     /// - Parameter text: The text to announce.
-    /// - Parameter interrupt?: If `true`, the announcement interrupts whatever VoiceOver is saying. Defaults to `false`.
+    /// - Returns: {Promise<boolean>} Resolves to `true` once VoiceOver has accepted the announcement, or `false` if VoiceOver isn't running or refused it
     /// - Example:
     /// ```js
-    /// hs.speech.announce("Battery at 10 percent", true)
+    /// hs.speech.announce("Battery at 10 percent").then(announced => {
+    ///     if (!announced) hs.speech.speak("Battery at 10 percent")
+    /// })
     /// ```
-    @objc func announce(_ text: String, _ interrupt: Bool)
+    @objc func announce(_ text: String) -> JSPromise?
 }
 
 // MARK: - Implementation
@@ -151,8 +164,33 @@ import AppKit
     /// Owned by the module, and also tracked, so shutdown() destroys it with the others.
     private var sharedSpeaker: HSSpeaker?
 
+    /// Runs announce()'s AppleScript in the OSA helper, since VoiceOver ignores accessibility
+    /// announcements from apps that aren't frontmost (#545)
+    private let scriptRunner = HSOSAScriptRunner()
+
+    /// The most recent announcement, which the next one waits for, so the helper (which runs
+    /// scripts concurrently) delivers them to VoiceOver in the order announce() was called
+    private var lastAnnouncement: Task<Void, Never>?
+    private var isShutDown = false
+
+    /// Whether VoiceOver is on. Replaceable, so tests can exercise announce() without VoiceOver.
+    var voiceOverStatus: @MainActor () -> Bool = { NSWorkspace.shared.isVoiceOverEnabled }
+
+    /// Runs an AppleScript and returns whether it succeeded, and its error message if not.
+    /// Replaceable, so tests can exercise announce() without VoiceOver.
+    var runAppleScript: @MainActor (String) async -> (success: Bool, message: String)
+
     required init(engineID: UUID) {
         self.engineID = engineID
+        let runner = scriptRunner
+        runAppleScript = { source in
+            do {
+                let (success, _, raw) = try await runner.run(source: source, language: "AppleScript")
+                return (success, raw)
+            } catch {
+                return (false, "XPC error: \(error.localizedDescription)")
+            }
+        }
         super.init()
         AKGarbage("Init of \(moduleName): \(engineID)")
     }
@@ -160,6 +198,12 @@ import AppKit
     func shutdown() {
         speakers.shutdown()
         sharedSpeaker = nil
+        // Queued announcements are dropped, and their Promises left unsettled, as the JSContext
+        // may be going away
+        isShutDown = true
+        lastAnnouncement?.cancel()
+        lastAnnouncement = nil
+        scriptRunner.shutdown()
     }
 
     isolated deinit {
@@ -212,16 +256,48 @@ import AppKit
         AVSpeechSynthesisVoice(language: Self.normalized(language)).map(Self.describe)
     }
 
-    @objc var isVoiceOverRunning: Bool { NSWorkspace.shared.isVoiceOverEnabled }
+    @objc var isVoiceOverRunning: Bool { voiceOverStatus() }
 
-    @objc func announce(_ text: String, _ interrupt: Bool) {
-        let priority: NSAccessibilityPriorityLevel = interrupt ? .high : .medium
-        NSAccessibility.post(element: NSApp as Any,
-                             notification: .announcementRequested,
-                             userInfo: [.announcement: text, .priority: priority.rawValue])
+    @objc func announce(_ text: String) -> JSPromise? {
+        guard let context = JSContext.current() else {
+            AKError("hs.speech.announce: called outside a JS context")
+            return nil
+        }
+        // Checked first: telling VoiceOver anything when it's off would launch it, turning it on
+        guard !isShutDown, voiceOverStatus() else {
+            return context.createResolvedPromise(with: false)
+        }
+
+        let source = Self.announcementScript(for: text)
+        let previous = lastAnnouncement
+        return wrapAsyncInJSPromise(in: context) { [self] holder in
+            lastAnnouncement = Task { [weak self] in
+                await previous?.value
+                guard let self, !self.isShutDown, !Task.isCancelled else { return }
+                let (success, message) = await self.runAppleScript(source)
+                guard !self.isShutDown else { return }
+                if !success {
+                    AKWarning("hs.speech.announce: VoiceOver didn't accept the announcement (\(message)). Check that \"Allow VoiceOver to be controlled with AppleScript\" is on in VoiceOver Utility, and that Hammerspoon 2 may control VoiceOver in System Settings → Privacy & Security → Automation.")
+                }
+                holder.resolveWith(success)
+            }
+        }
     }
 
     // MARK: - Helpers
+
+    /// The AppleScript that has VoiceOver speak `text`. The timeout keeps an unresponsive
+    /// VoiceOver from holding up the announcements queued behind this one for the default 2 minutes.
+    nonisolated static func announcementScript(for text: String) -> String {
+        let escaped = text
+            .replacingOccurrences(of: "\\", with: "\\\\")
+            .replacingOccurrences(of: "\"", with: "\\\"")
+        return """
+            with timeout of 10 seconds
+                tell application "VoiceOver" to output "\(escaped)"
+            end timeout
+            """
+    }
 
     /// An omitted trailing String? argument arrives from JS as the literal "undefined"
     nonisolated static func normalized(_ string: String?) -> String? {
