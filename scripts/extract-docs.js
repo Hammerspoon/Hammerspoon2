@@ -61,6 +61,12 @@ function recordSkippedMember(protocolName, name) {
 }
 
 /**
+ * Members every module (HSModuleAPI) or type (HSTypeAPI) has. They're internal-facing
+ * introspection, so they're kept out of the docs even when a protocol redeclares them.
+ */
+const BASE_PROTOCOL_MEMBERS = new Set(['typeName', 'moduleName']);
+
+/**
  * Check if documentation contains SKIP_DOCS marker
  */
 function shouldSkipDocs(docLines) {
@@ -397,8 +403,8 @@ function parseSwiftFile(filePath, repoRoot) {
 
                     const rawDoc = propCurrentDoc.join('\n');
 
-                    // Skip this property if it has SKIP_DOCS marker
-                    if (shouldSkipDocs(currentDoc)) {
+                    // Skip this property if it has SKIP_DOCS marker, or is a base protocol member
+                    if (shouldSkipDocs(currentDoc) || BASE_PROTOCOL_MEMBERS.has(propName)) {
                         recordSkippedMember(protocolName, propName);
                     } else {
                         protocol.properties.push({

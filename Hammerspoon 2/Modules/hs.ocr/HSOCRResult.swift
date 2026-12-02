@@ -24,15 +24,6 @@ import JavaScriptCore
 /// ```
 @objc protocol HSOCRResultAPI: HSTypeAPI, JSExport {
 
-    /// The Swift type name, for JavaScript introspection.
-    ///
-    /// - Example:
-    /// ```js
-    /// hs.ocr.recognizeText('/tmp/image.png')
-    ///     .then(result => console.log(result.typeName)) // "HSOCRResult"
-    /// ```
-    @objc var typeName: String { get }
-
     /// The full recognized text from the image, with each observation's text
     /// joined by newlines in the order Vision returned them.
     ///

@@ -16,9 +16,6 @@ import Carbon
 /// via the factory methods on hs.eventtap. Properties can be inspected and modified before
 /// the event is passed through or posted back to the system.
 @objc protocol HSEventTapEventAPI: HSTypeAPI, JSExport {
-    /// Type name for introspection
-    @objc var typeName: String { get }
-
     /// The numeric code of the kind of event this is, matching a value in hs.eventtap.eventTypes
     /// - Example:
     /// ```js

@@ -71,9 +71,6 @@ private func pathToString(_ path: NWPath) -> String {
 /// An active or inactive network reachability monitor. Create with `hs.network.reachability*()`.
 @objc protocol HSNetworkReachabilityAPI: HSTypeAPI, JSExport {
 
-    /// Always `"HSNetworkReachability"`.
-    @objc var typeName: String { get }
-
     /// Returns the current reachability flags as a numeric bitmask.
     ///
     /// Compare against constants in `hs.network.reachabilityFlags`. Returns `0` if the

@@ -33,9 +33,6 @@ private nonisolated func scConfigWatcherCallback(
 /// A watcher for System Configuration dynamic store key changes. Create with `hs.network.configurationWatcher()`.
 @objc protocol HSNetworkConfigurationWatcherAPI: HSTypeAPI, JSExport {
 
-    /// Always `"HSNetworkConfigurationWatcher"`.
-    @objc var typeName: String { get }
-
     /// Specifies which dynamic store keys (or key patterns) to watch for changes.
     ///
     /// Must be called before `start()`. Each element of `keys` is treated as a string literal

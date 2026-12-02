@@ -33,9 +33,6 @@ import IOBluetooth
 ///   - right?: {number} The right earbud's battery
 ///   - case?: {number} The case's battery
 @objc protocol HSBluetoothDeviceAPI: HSTypeAPI, JSExport {
-    /// The type name for JavaScript introspection. Always `"HSBluetoothDevice"`.
-    @objc var typeName: String { get }
-
     /// The device's name, or `null` if it hasn't reported one.
     /// - Example:
     /// ```js
