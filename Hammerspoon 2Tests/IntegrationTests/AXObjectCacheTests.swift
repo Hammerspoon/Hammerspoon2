@@ -50,6 +50,27 @@ struct AXObjectCacheTests {
         #expect(CFEqual(window.element.element, replacement.element))
     }
 
+    /// Uses a real window of the test app, since the guard depends on an element reporting a window ID
+    @Suite("with a real window", .serialized,
+           .disabled(if: !AXIsProcessTrusted(), "Accessibility permission not granted"),
+           .testApp)
+    struct RealWindow {
+        @Test("an element with no window ID doesn't replace one that has one")
+        func testDeadElementDoesNotReplaceLiveOne() throws {
+            let pid = try #require(TestAppControl.pid)
+            let app = try #require(NSRunningApplication(processIdentifier: pid))
+            let live = try #require(try Application(app)?.windows()?.first)
+            let id = Int(WindowEnumerator.windowID(of: live))
+            try #require(id > 0)
+            let noID = UIElement(AXUIElementCreateApplication(pid))
+            #expect(WindowEnumerator.windowID(of: noID) == 0)
+
+            let window = AXObjectCache.shared.window(element: live, app: app, id: id)
+            #expect(AXObjectCache.shared.window(element: noID, app: app, id: id) === window)
+            #expect(CFEqual(window.element.element, live.element))
+        }
+    }
+
     @Test("windows whose IDs can't be read aren't shared")
     func testUnknownIDsAreNotShared() {
         let first = AXObjectCache.shared.window(element: element, app: .current, id: 0)
