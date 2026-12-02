@@ -64,7 +64,9 @@ struct SettingsAdvancedView: View {
                     }
 
                     GridRow {
-                        Spacer()
+                        Color.clear
+                            .frame(height: 8)
+                            .gridCellUnsizedAxes(.horizontal)
                     }
                     GridRow {
                         Divider()
@@ -77,7 +79,6 @@ struct SettingsAdvancedView: View {
                         .gridCellColumns(2)
                     }
                 }
-                Spacer()
             }
             .frame(width: 700)
             .padding(.vertical)

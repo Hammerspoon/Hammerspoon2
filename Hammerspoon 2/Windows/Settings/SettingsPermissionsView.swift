@@ -81,33 +81,34 @@ struct SettingsPermissionsView: View {
     @State private var remainingAllowedAutoRefreshes = 100
 
     var body: some View {
-        HStack {
-            Spacer()
-            VStack {
-                Grid(alignment: .leading, horizontalSpacing: 12, verticalSpacing: 12) {
-                    ForEach(PermissionsType.allCases, id: \.self) { permType in
-                        PermissionRowView(
-                            permType: permType,
-                            state: permissionStates[permType] ?? .unknown
-                        )
-                    }
-                }
-                Text("Click the gear icons to open the relevant page in System Settings")
-                    .font(.caption)
-                    .padding([.top, .bottom])
+        permissionsList
+            .onAppear {
+                remainingAllowedAutoRefreshes = 100
+                refreshPermissions()
+                startObserving()
             }
-            .frame(width: 700)
-            .padding(.vertical)
-            Spacer()
+            .onDisappear {
+                stopObserving()
+            }
+    }
+
+    private var permissionsList: some View {
+        VStack {
+            Grid(alignment: .leading, horizontalSpacing: 12, verticalSpacing: 12) {
+                ForEach(PermissionsType.allCases, id: \.self) { permType in
+                    PermissionRowView(
+                        permType: permType,
+                        state: permissionStates[permType] ?? .unknown
+                    )
+                }
+            }
+            Text("Click the gear icons to open the relevant page in System Settings")
+                .font(.caption)
+                .padding([.top, .bottom])
         }
-        .onAppear {
-            remainingAllowedAutoRefreshes = 100
-            refreshPermissions()
-            startObserving()
-        }
-        .onDisappear {
-            stopObserving()
-        }
+        .frame(width: 700)
+        .padding(.vertical)
+        .frame(maxWidth: .infinity)
     }
 
     private func refreshPermissions() {
