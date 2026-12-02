@@ -153,6 +153,10 @@ import JavaScriptCoreExtras
     /// callbacks it starts never complete. An exception it throws is logged, and doesn't stop
     /// the teardown. Calling `hs.reload()` from it does nothing.
     ///
+    /// Processes started with `hs.task` are terminated straight after this callback and the
+    /// Spoons' `shutdown()` return. To run a command to completion, wait for it with
+    /// `task.blockUntilExit(seconds)`, which gives up after the time you give it.
+    ///
     /// This replaces Hammerspoon 1's `hs.shutdownCallback`.
     /// - Example:
     /// ```js

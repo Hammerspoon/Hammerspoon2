@@ -16,7 +16,7 @@ import JavaScriptCoreExtras
     /// - Returns: The task object for chaining
     /// - Example:
     /// ```js
-    /// const t = hs.task.new("/bin/echo", ["hi"])
+    /// const t = hs.task.create("/bin/echo", ["hi"])
     /// t.start()
     /// ```
     @objc func start() -> HSTask
@@ -24,7 +24,7 @@ import JavaScriptCoreExtras
     /// Terminate the task (send SIGTERM)
     /// - Example:
     /// ```js
-    /// const t = hs.task.new("/bin/sleep", ["60"]).start()
+    /// const t = hs.task.create("/bin/sleep", ["60"]).start()
     /// t.terminate()
     /// ```
     @objc func terminate()
@@ -32,7 +32,7 @@ import JavaScriptCoreExtras
     /// Terminate the task with extreme prejudice (send SIGKILL)
     /// - Example:
     /// ```js
-    /// const t = hs.task.new("/bin/sleep", ["60"]).start()
+    /// const t = hs.task.create("/bin/sleep", ["60"]).start()
     /// t.kill9()
     /// ```
     @objc func kill9()
@@ -40,7 +40,7 @@ import JavaScriptCoreExtras
     /// Interrupt the task (send SIGINT)
     /// - Example:
     /// ```js
-    /// const t = hs.task.new("/bin/sleep", ["60"]).start()
+    /// const t = hs.task.create("/bin/sleep", ["60"]).start()
     /// t.interrupt()
     /// ```
     @objc func interrupt()
@@ -48,7 +48,7 @@ import JavaScriptCoreExtras
     /// Pause the task (send SIGSTOP)
     /// - Example:
     /// ```js
-    /// const t = hs.task.new("/bin/sleep", ["60"]).start()
+    /// const t = hs.task.create("/bin/sleep", ["60"]).start()
     /// t.pause()
     /// ```
     @objc func pause()
@@ -56,25 +56,48 @@ import JavaScriptCoreExtras
     /// Resume the task (send SIGCONT)
     /// - Example:
     /// ```js
-    /// const t = hs.task.new("/bin/sleep", ["60"]).start()
+    /// const t = hs.task.create("/bin/sleep", ["60"]).start()
     /// t.pause(); t.resume()
     /// ```
     @objc func resume()
 
-    /// Wait for the task to complete (blocking)
+    /// Wait for the task to exit, blocking Hammerspoon until it does
+    /// - Parameter timeout?: {number} The most time to wait, in seconds. Leave it out (or pass `null` or `Infinity`) to wait for as long as the task runs. `0` or a negative number doesn't wait.
+    /// - Returns: `true` if the task isn't running, `false` if it was still running when the time ran out
+    /// - Note: Nothing else in your configuration runs while this waits: timers, hotkeys and other callbacks are delayed until it returns. Use `waitUntilExit()` to wait without blocking. A task that never finishes blocks Hammerspoon forever unless you give a timeout, so always give one where that would be a problem, e.g. in `hs.onShutdown`.
     /// - Example:
     /// ```js
-    /// const t = hs.task.new("/bin/echo", ["hi"]).start()
-    /// t.waitUntilExit()
+    /// const t = hs.task.create("/bin/echo", ["hi"]).start()
+    /// t.blockUntilExit()
+    ///
+    /// const slow = hs.task.create("/bin/sleep", ["60"]).start()
+    /// if (!slow.blockUntilExit(2)) {
+    ///     slow.terminate()
+    /// }
     /// ```
-    @objc func waitUntilExit()
+    @objc func blockUntilExit(_ timeout: JSValue) -> Bool
+
+    /// Wait for the task to exit, without blocking Hammerspoon
+    /// - Parameter timeout?: {number} The most time to wait, in seconds. Leave it out (or pass `null` or `Infinity`) to wait for as long as the task runs. `0` or a negative number doesn't wait.
+    /// - Returns: {Promise<boolean>} A Promise that resolves to `true` once the task isn't running (after its termination callback has been called, so all its output has been delivered), or to `false` if it was still running when the time ran out
+    /// - Example:
+    /// ```js
+    /// const t = hs.task.create("/bin/echo", ["hi"]).start()
+    /// t.waitUntilExit().then(() => console.log("Exit status: " + t.terminationStatus))
+    ///
+    /// const slow = hs.task.create("/bin/sleep", ["60"]).start()
+    /// slow.waitUntilExit(2).then(exited => {
+    ///     if (!exited) slow.terminate()
+    /// })
+    /// ```
+    @objc func waitUntilExit(_ timeout: JSValue) -> JSPromise?
 
     /// Write data to the task's stdin
     /// - Parameter data: The string data to write
     /// - Note: The data is written in the background, in the order `sendInput()` was called, so a large write doesn't block Hammerspoon while the task reads it. It has no effect before the task has started, after it has finished, or after `closeInput()`.
     /// - Example:
     /// ```js
-    /// const t = hs.task.new("/usr/bin/cat", []).start()
+    /// const t = hs.task.create("/usr/bin/cat", []).start()
     /// t.sendInput("hello\n")
     /// ```
     @objc func sendInput(_ data: String)
@@ -83,7 +106,7 @@ import JavaScriptCoreExtras
     /// - Note: Any data passed to `sendInput()` is still written before stdin is closed.
     /// - Example:
     /// ```js
-    /// const t = hs.task.new("/usr/bin/cat", []).start()
+    /// const t = hs.task.create("/usr/bin/cat", []).start()
     /// t.sendInput("hello\n")
     /// t.closeInput()
     /// ```
@@ -93,7 +116,7 @@ import JavaScriptCoreExtras
     /// - Note: true if the task is running, false otherwise
     /// - Example:
     /// ```js
-    /// const t = hs.task.new("/bin/sleep", ["10"]).start()
+    /// const t = hs.task.create("/bin/sleep", ["10"]).start()
     /// console.log(t.isRunning)
     /// ```
     @objc var isRunning: Bool { get }
@@ -102,7 +125,7 @@ import JavaScriptCoreExtras
     /// - Note: The value will be -1 if the task is not running
     /// - Example:
     /// ```js
-    /// const t = hs.task.new("/bin/sleep", ["10"]).start()
+    /// const t = hs.task.create("/bin/sleep", ["10"]).start()
     /// console.log(t.pid)
     /// ```
     @objc var pid: Int { get }
@@ -111,7 +134,7 @@ import JavaScriptCoreExtras
     /// - Note: Can only be modified before calling start()
     /// - Example:
     /// ```js
-    /// const t = hs.task.new("/usr/bin/env", [])
+    /// const t = hs.task.create("/usr/bin/env", [])
     /// t.environment = { FOO: "bar" }
     /// t.start()
     /// ```
@@ -121,7 +144,7 @@ import JavaScriptCoreExtras
     /// - Note: Can only be modified before calling start()
     /// - Example:
     /// ```js
-    /// const t = hs.task.new("/bin/pwd", [])
+    /// const t = hs.task.create("/bin/pwd", [])
     /// t.workingDirectory = "/tmp"
     /// t.start()
     /// ```
@@ -131,7 +154,7 @@ import JavaScriptCoreExtras
     /// - Note: Returns the exit code, or nil if the task hasn't terminated
     /// - Example:
     /// ```js
-    /// const t = hs.task.new("/bin/echo", ["hi"], () => {
+    /// const t = hs.task.create("/bin/echo", ["hi"], () => {
     ///     console.log(t.terminationStatus)
     /// }).start()
     /// ```
@@ -141,7 +164,7 @@ import JavaScriptCoreExtras
     /// - Note: Returns a string describing why the task terminated, or nil if still running: "exit" if the task exited, "uncaughtSignal" if a signal killed it, or "launchFailed" if its program could not be started
     /// - Example:
     /// ```js
-    /// const t = hs.task.new("/bin/echo", ["hi"], () => {
+    /// const t = hs.task.create("/bin/echo", ["hi"], () => {
     ///     console.log(t.terminationReason)
     /// }).start()
     /// ```
@@ -203,6 +226,20 @@ import JavaScriptCoreExtras
     private var stdoutEOF = true
     private var stderrEOF = true
 
+    // Entered by start() and left once the process has exited (or failed to launch), so
+    // blockUntilExit() can wait for that without polling. Process calls its terminationHandler
+    // off the main thread, which is what makes this work while blockUntilExit() blocks it.
+    private let exitGroup = DispatchGroup()
+
+    // The promises returned by waitUntilExit() that haven't settled yet, in the order they were
+    // made. They're resolved with the termination callback, or by their timeout.
+    private struct ExitWaiter {
+        let id: UUID
+        let promise: JSPromiseHolder
+        let timeout: Task<Void, Never>?
+    }
+    private var exitWaiters: [ExitWaiter] = []
+
     private weak var tracker: HSObjectTracker<HSTask>?
 
     /// The environment variables for the task
@@ -258,6 +295,13 @@ import JavaScriptCoreExtras
         onOutput?.detach(from: self)
         onOutput = nil
         state = .finished
+
+        // Their promises never settle, since the JSContext they belong to is going away (a task
+        // that's garbage collected has none, because a running task can't be collected)
+        for waiter in exitWaiters {
+            waiter.timeout?.cancel()
+        }
+        exitWaiters = []
 
         // This is called when HS is reloading/exiting, or when this HSTask is garbage collected.
         // A running task cannot be garbage collected (see `state`), so the latter only
@@ -315,7 +359,12 @@ import JavaScriptCoreExtras
         // fires via callTerminationCallbackIfReady() once both pipes also signal EOF.
         // This prevents the race where the termination callback resolves the JS
         // Promise with empty stdout because streaming Tasks haven't run yet.
+        let exitGroup = self.exitGroup
+        exitGroup.enter()
         process.terminationHandler = { [weak self] process in
+            // Called on a background thread, so this wakes blockUntilExit() even though it's
+            // blocking the main thread
+            exitGroup.leave()
             guard let self = self else { return }
 
             let exitCode = process.terminationStatus
@@ -362,6 +411,9 @@ import JavaScriptCoreExtras
         stdoutEOF = true
         stderrEOF = true
 
+        // There's no process whose terminationHandler would leave it
+        exitGroup.leave()
+
         // Called after start() returns, as it is for a task that runs, so the caller isn't
         // re-entered from start(). The task stays alive until then because it's still running.
         Task { @MainActor [weak self] in
@@ -392,8 +444,57 @@ import JavaScriptCoreExtras
         kill(process.processIdentifier, SIGKILL)
     }
 
-    @objc func waitUntilExit() {
-        process?.waitUntilExit()
+    // The timeout is a JSValue rather than a Double or NSNumber?, because JavaScriptCore converts
+    // any argument to those (a missing one to NaN, null to 0, "60" to 60), so a missing timeout
+    // couldn't be told apart from a bad one.
+    @objc func blockUntilExit(_ timeout: JSValue) -> Bool {
+        // Not started, or failed to launch
+        guard let process else { return true }
+
+        let deadline: DispatchTime = switch Self.exitWaitLimit(timeout, caller: "blockUntilExit") {
+        case .unlimited: .distantFuture
+        case .seconds(let seconds): .now() + seconds
+        }
+        // Not Process.waitUntilExit(), which runs the run loop while it waits, so timers and other
+        // callbacks would run JavaScript in the middle of this call
+        guard exitGroup.wait(timeout: deadline) == .success else { return false }
+
+        // The terminationHandler sets these on the main thread, which this call is blocking, so
+        // set them now, so terminationStatus and terminationReason are right as soon as this returns
+        if exitCode == nil {
+            exitCode = process.terminationStatus
+            exitReason = getTerminationReasonString(process.terminationReason)
+        }
+        return true
+    }
+
+    @objc func waitUntilExit(_ timeout: JSValue) -> JSPromise? {
+        guard let context = JSContext.current() else { return nil }
+        let limit = Self.exitWaitLimit(timeout, caller: "waitUntilExit")
+
+        // Not started, or its termination has already been delivered
+        guard state == .running else {
+            return context.createResolvedPromise(with: true)
+        }
+
+        return wrapAsyncInJSPromise(in: context) { [weak self] holder in
+            guard let self else { return }
+            let id = UUID()
+            var timeoutTask: Task<Void, Never>?
+            if case .seconds(let seconds) = limit {
+                // Measured from now, not from when the Task first runs, which may be later if the
+                // main thread is busy (e.g. in another task's blockUntilExit())
+                let deadline = ContinuousClock.now + .seconds(seconds)
+                timeoutTask = Task { @MainActor [weak self] in
+                    try? await Task.sleep(until: deadline, clock: .continuous)
+                    guard !Task.isCancelled, let self,
+                          let index = self.exitWaiters.firstIndex(where: { $0.id == id }) else { return }
+                    let waiter = self.exitWaiters.remove(at: index)
+                    waiter.promise.resolveWith(false)
+                }
+            }
+            self.exitWaiters.append(ExitWaiter(id: id, promise: holder, timeout: timeoutTask))
+        }
     }
 
     @objc func sendInput(_ data: String) {
@@ -508,7 +609,12 @@ import JavaScriptCoreExtras
 
     private func callTerminationCallbackIfReady() {
         guard state == .running, processExited && stdoutEOF && stderrEOF else { return }
-        defer { state = .finished }
+        defer {
+            state = .finished
+            // After the termination callback, so the output it's given has all been delivered,
+            // and after the task is finished, so it reads as not running to the promises' handlers
+            resolveExitWaiters()
+        }
 
         if let cb = onTermination?.value, cb.isFunction, !cb.isUndefined {
             guard let context = cb.context else { return }
@@ -522,6 +628,46 @@ import JavaScriptCoreExtras
                 context.exception = nil
             }
         }
+    }
+
+    private func resolveExitWaiters() {
+        let waiters = exitWaiters
+        exitWaiters = []
+        for waiter in waiters {
+            waiter.timeout?.cancel()
+            waiter.promise.resolveWith(true)
+        }
+    }
+
+    /// How long `blockUntilExit()` and `waitUntilExit()` wait for the task to exit
+    private enum ExitWaitLimit {
+        case unlimited
+        case seconds(Double)
+    }
+
+    // Longer than this counts as unlimited, which also keeps it within the range of a Duration
+    // and a DispatchTime
+    private static let longestExitWait: Double = 1e9
+
+    /// Interpret a timeout passed to `blockUntilExit()` or `waitUntilExit()`.
+    ///
+    /// `undefined`, `null` and `Infinity` (or anything longer than `longestExitWait`) mean no
+    /// timeout. Anything else that isn't a number, or is `NaN`, is logged and doesn't wait, rather
+    /// than being converted to a number. JavaScriptCore converts some of those (e.g. `true` and
+    /// `"60"`) to positive numbers, which could block for a long time.
+    private static func exitWaitLimit(_ timeout: JSValue, caller: String) -> ExitWaitLimit {
+        if timeout.isUndefined || timeout.isNull {
+            return .unlimited
+        }
+        guard timeout.isNumber, !timeout.toDouble().isNaN else {
+            AKWarning("hs.task:\(caller)(): The timeout must be a number of seconds, so not waiting")
+            return .seconds(0)
+        }
+        let seconds = timeout.toDouble()
+        if seconds > longestExitWait {
+            return .unlimited
+        }
+        return .seconds(max(0, seconds))
     }
 
     private func getTerminationReasonString(_ reason: Process.TerminationReason) -> String {
