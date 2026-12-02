@@ -8,8 +8,9 @@ import AppKit
 import AXSwift
 @testable import Hammerspoon_2
 
-/// The cache doesn't look at a window's element beyond its ID, so these use this process's own
-/// application element, with made-up window IDs far beyond any real window's
+/// The cache only looks at a window's element for its ID, and to hand a window a newer element, so
+/// these use this process's own application element, with made-up window IDs far beyond any real
+/// window's
 @MainActor
 @Suite("AXObjectCache")
 struct AXObjectCacheTests {
@@ -38,6 +39,15 @@ struct AXObjectCacheTests {
             #expect(AXObjectCache.shared.window(element: element, app: .current, id: id) === held)
         }
         #expect(window == nil)
+    }
+
+    @Test("a window found again under a different element switches to it")
+    func testWindowAdoptsNewElement() {
+        let id = unusedWindowID()
+        let replacement = UIElement(AXUIElementCreateSystemWide())
+        let window = AXObjectCache.shared.window(element: element, app: .current, id: id)
+        #expect(AXObjectCache.shared.window(element: replacement, app: .current, id: id) === window)
+        #expect(CFEqual(window.element.element, replacement.element))
     }
 
     @Test("windows whose IDs can't be read aren't shared")
