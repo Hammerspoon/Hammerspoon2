@@ -44,6 +44,7 @@ struct HSSpeechTests {
             #expect(harness.evalDouble("s.rate") == 0.5)
             #expect(harness.evalDouble("s.pitch") == 1.0)
             #expect(harness.evalDouble("s.volume") == 1.0)
+            #expect(harness.evalBool("s.prefersAssistiveTechnologySettings") == false)
             #expect(harness.evalBool("s.isSpeaking") == false)
             #expect(harness.evalBool("s.isPaused") == false)
             for name in ["speak", "stop", "pause", "resume"] {
@@ -143,6 +144,7 @@ struct HSSpeechTests {
             "{ pitch: 'high' }",
             "{ volume: true }",
             "{ preDelay: -1 }",
+            "{ prefersAssistiveTechnologySettings: 1 }",
         ])
         func testInvalidOptionsReject(options: String) {
             let harness = makeHarness()
@@ -155,6 +157,30 @@ struct HSSpeechTests {
             #expect(harness.waitFor(timeout: 1.0) { rejection != nil })
             #expect(rejection != nil && rejection != "resolved", "rejection: \(rejection ?? "none")")
             #expect(harness.evalBool("s.isSpeaking") == false)
+        }
+
+        @Test("prefersAssistiveTechnologySettings can be set on a speaker")
+        func testPrefersAssistiveTechnologySettingsProperty() {
+            let harness = makeHarness()
+            harness.eval("var s = hs.speech.create(); s.prefersAssistiveTechnologySettings = true")
+            #expect(harness.evalBool("s.prefersAssistiveTechnologySettings") == true)
+            harness.eval("s.prefersAssistiveTechnologySettings = false")
+            #expect(harness.evalBool("s.prefersAssistiveTechnologySettings") == false)
+        }
+
+        @Test("prefersAssistiveTechnologySettings reaches the utterance, from the speaker or overridden by the options")
+        func testPrefersAssistiveTechnologySettingsReachesUtterance() throws {
+            let harness = makeHarness()
+            let speaker = try #require(harness.evalValue("var s = hs.speech.create(); s")?.toObject() as? HSSpeaker)
+
+            #expect(try speaker.makeUtterance("x", [:]).prefersAssistiveTechnologySettings == false)
+            #expect(try speaker.makeUtterance("x", ["prefersAssistiveTechnologySettings": true])
+                .prefersAssistiveTechnologySettings == true)
+
+            harness.eval("s.prefersAssistiveTechnologySettings = true")
+            #expect(try speaker.makeUtterance("x", [:]).prefersAssistiveTechnologySettings == true)
+            #expect(try speaker.makeUtterance("x", ["prefersAssistiveTechnologySettings": false])
+                .prefersAssistiveTechnologySettings == false)
         }
 
         @Test("Personal Voices are listed only with Personal Voice permission, which hs.permissions reports")
@@ -187,6 +213,23 @@ struct HSSpeechTests {
             let harness = JSTestHarness()
             harness.loadModule(HSSpeechModule.self, as: "speech")
             return harness
+        }
+
+        @Test("speak() accepts the prefersAssistiveTechnologySettings option, from a speaker or the options")
+        func testSpeakPrefersAssistiveTechnologySettings() async {
+            let harness = makeHarness()
+            var order: [String] = []
+            harness.registerCallback("onDone") { (what: String) in order.append(what) }
+            harness.eval("""
+                var s = hs.speech.create()
+                s.volume = 0
+                s.prefersAssistiveTechnologySettings = true
+                s.speak('one').then(ok => onDone('one:' + ok), e => onDone('one:' + e))
+                s.speak('two', { prefersAssistiveTechnologySettings: false }).then(ok => onDone('two:' + ok), e => onDone('two:' + e))
+                """)
+            #expect(await harness.waitForAsync(timeout: 10) { order.count == 2 })
+            #expect(order == ["one:true", "two:true"])
+            #expect(!harness.hasException)
         }
 
         @Test("speak() resolves true once the text has been spoken, in queue order")

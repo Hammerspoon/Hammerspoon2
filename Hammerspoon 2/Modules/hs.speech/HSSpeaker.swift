@@ -10,7 +10,7 @@ import JavaScriptCore
 /// A text-to-speech speaker, with its own queue of speech. Create one with `hs.speech.create()`.
 ///
 /// Text passed to `speak()` is queued, and spoken after anything already queued. The `voice`,
-/// `rate`, `pitch` and `volume` properties apply to speech queued after they are set, and can be
+/// `rate`, `pitch`, `volume` and `prefersAssistiveTechnologySettings` properties apply to speech queued after they are set, and can be
 /// overridden for a single utterance with `speak()`'s options.
 @objc protocol HSSpeakerAPI: HSTypeAPI, JSExport {
     /// A unique identifier for this speaker.
@@ -53,6 +53,16 @@ import JavaScriptCore
     /// s.volume = 0.5
     /// ```
     @objc var volume: Double { get set }
+
+    /// Whether to speak with the settings of a running assistive technology, such as VoiceOver's voice and rate, instead of this speaker's `voice`, `rate`, `pitch` and `volume`. Defaults to `false`.
+    /// Has no effect when no assistive technology is running.
+    /// - Example:
+    /// ```js
+    /// const s = hs.speech.create()
+    /// s.prefersAssistiveTechnologySettings = true
+    /// s.speak("Spoken like VoiceOver, if it's running")
+    /// ```
+    @objc var prefersAssistiveTechnologySettings: Bool { get set }
 
     /// Whether this speaker is speaking, paused or has speech queued.
     /// - Example:
@@ -123,6 +133,7 @@ import JavaScriptCore
     private var _rate = Double(AVSpeechUtteranceDefaultSpeechRate)
     private var _pitch = 1.0
     private var _volume = 1.0
+    @objc var prefersAssistiveTechnologySettings = false
 
     /// An utterance that has been queued and not yet finished or cancelled, with the Promise
     /// that speak() returned for it
@@ -261,11 +272,13 @@ import JavaScriptCore
 
     // MARK: - Utterances
 
-    private struct OptionError: Error {
+    struct OptionError: Error {
         let message: String
     }
 
-    private func makeUtterance(_ text: String, _ options: [String: Any]) throws(OptionError) -> AVSpeechUtterance {
+    /// Builds the utterance speak() queues, from the speaker's properties and the options.
+    /// Internal rather than private so tests can check which settings reach it.
+    func makeUtterance(_ text: String, _ options: [String: Any]) throws(OptionError) -> AVSpeechUtterance {
         let utterance = AVSpeechUtterance(string: text)
 
         if let voiceOption = options["voice"] {
@@ -290,6 +303,8 @@ import JavaScriptCore
         utterance.volume = Float(try number(options, "volume", default: _volume, in: 0.0...1.0))
         utterance.preUtteranceDelay = try number(options, "preDelay", default: 0, in: 0...Double.greatestFiniteMagnitude)
         utterance.postUtteranceDelay = try number(options, "postDelay", default: 0, in: 0...Double.greatestFiniteMagnitude)
+        utterance.prefersAssistiveTechnologySettings = try bool(options, "prefersAssistiveTechnologySettings",
+                                                                default: prefersAssistiveTechnologySettings)
         return utterance
     }
 
@@ -304,6 +319,14 @@ import JavaScriptCore
             throw OptionError(message: "\(key) must be between \(range.lowerBound) and \(range.upperBound), not \(double)")
         }
         return double
+    }
+
+    private func bool(_ options: [String: Any], _ key: String, default fallback: Bool) throws(OptionError) -> Bool {
+        guard let value = options[key] else { return fallback }
+        guard let number = value as? NSNumber, CFGetTypeID(number) == CFBooleanGetTypeID() else {
+            throw OptionError(message: "\(key) must be a boolean")
+        }
+        return number.boolValue
     }
 
     private static func clamp(_ value: Double, _ lower: Double, _ upper: Double) -> Double {
