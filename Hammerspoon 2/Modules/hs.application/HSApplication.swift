@@ -318,14 +318,14 @@ import AXSwift
 
     init(runningApplication: NSRunningApplication) {
         self.runningApplication = runningApplication
-        self.axUIElement = Application(runningApplication)
+        self.axUIElement = Application(resolving: runningApplication)
     }
 
     deinit {
 //        AKGarbage("deinit of \(self): \(self.runningApplication.localizedName ?? "UNKNOWN")")
     }
 
-    @objc var pid: Int { Int(self.runningApplication.processIdentifier) }
+    @objc var pid: Int { Int(self.runningApplication.resolvedPID) }
     @objc var bundleID: String? { self.runningApplication.bundleIdentifier }
     @objc var name: String? { self.runningApplication.localizedName }
     @objc var bundlePath: String? { self.runningApplication.bundleURL?.path(percentEncoded: false) }
@@ -370,7 +370,7 @@ import AXSwift
     }
 
     @objc func axElement() -> HSAXElement? {
-        guard let axApp = Application(self.runningApplication) else {
+        guard let axApp = Application(resolving: self.runningApplication) else {
             AKError("hs.application.axElement(): Failed to create AXElement for \(self.name ?? "unknown")")
             return nil
         }
@@ -567,8 +567,8 @@ extension NSRunningApplication {
     /// - Parameter allWindows: Whether to raise all of the application's windows.
     /// - Returns: true if the application was made frontmost.
     func setFrontmost(allWindows: Bool) -> Bool {
-        guard hs_SetFrontProcess(processIdentifier, allWindows) else {
-            AKError("Failed to make \(localizedName ?? "pid \(processIdentifier)") frontmost")
+        guard hs_SetFrontProcess(resolvedPID, allWindows) else {
+            AKError("Failed to make \(localizedName ?? "pid \(resolvedPID)") frontmost")
             return false
         }
         return true

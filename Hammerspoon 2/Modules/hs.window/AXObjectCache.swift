@@ -54,7 +54,7 @@ final class AXObjectCache {
         let id = id ?? Int(WindowEnumerator.windowID(of: element))
         // A window whose ID can't be read can't be told apart from others
         guard id > 0 else { return HSWindow(element: element, app: app, id: id) }
-        if let existing = windows[id]?.window, existing.app.processIdentifier == app.processIdentifier {
+        if let existing = windows[id]?.window, existing.app.resolvedPID == app.resolvedPID {
             return existing
         }
         let window = HSWindow(element: element, app: app, id: id)
@@ -65,7 +65,7 @@ final class AXObjectCache {
 
     /// The application for a running application, made the first time it's asked for
     func application(for app: NSRunningApplication) -> HSApplication {
-        let pid = app.processIdentifier
+        let pid = app.resolvedPID
         if let existing = applications[pid]?.application, Self.isSameProcess(existing.runningApplication, app) {
             return existing
         }
@@ -78,7 +78,7 @@ final class AXObjectCache {
     /// Whether two running applications are the same process, rather than one that has quit and
     /// another that was given its PID since
     nonisolated static func isSameProcess(_ lhs: NSRunningApplication, _ rhs: NSRunningApplication) -> Bool {
-        lhs === rhs || (lhs.processIdentifier == rhs.processIdentifier
+        lhs === rhs || (lhs.resolvedPID == rhs.resolvedPID
                         && lhs.launchDate == rhs.launchDate
                         && lhs.executableURL == rhs.executableURL)
     }

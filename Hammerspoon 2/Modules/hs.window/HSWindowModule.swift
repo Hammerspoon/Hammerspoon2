@@ -293,7 +293,7 @@ import AXSwift
     @objc func focusedWindow() -> HSWindow? {
         guard checkAccessibility() else { return nil }
 
-        guard let frontApp = keyboardFocusedApplication(), let axApp = Application(frontApp) else {
+        guard let frontApp = keyboardFocusedApplication(), let axApp = Application(resolving: frontApp) else {
             return nil
         }
 
@@ -398,10 +398,10 @@ import AXSwift
             // Walk up the hierarchy to find the window
             var current: UIElement? = element
             while let elem = current {
-                if let role = try? elem.role(), role == .window {
+                if WindowRole.isWindow(elem) {
                     // Find the app for this window
                     let pid = try? elem.pid()
-                    if let app = NSWorkspace.shared.runningApplications.first(where: { $0.processIdentifier == pid }) {
+                    if let app = NSWorkspace.shared.runningApplications.first(where: { $0.resolvedPID == pid }) {
                         return AXObjectCache.shared.window(element: elem, app: app)
                     }
                 }

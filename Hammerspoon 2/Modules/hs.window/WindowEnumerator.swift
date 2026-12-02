@@ -89,7 +89,7 @@ enum WindowEnumerator {
     ///   - app: The application
     ///   - windowServerIDs: The result of `windowServerWindowIDs()`, if the caller has already fetched it
     static func windowElements(for app: NSRunningApplication, windowServerIDs: [pid_t: Set<CGWindowID>]? = nil) -> [UIElement] {
-        guard let axApp = Application(app) else {
+        guard let axApp = Application(resolving: app) else {
             return []
         }
 
@@ -116,12 +116,12 @@ enum WindowEnumerator {
 
         for attribute in [UIElement.Attribute.mainWindow, UIElement.Attribute.focusedWindow] {
             if let element: UIElement = try? axApp.attribute(attribute),
-               (try? element.role()) == .window {
+               WindowRole.isWindow(element) {
                 add(element)
             }
         }
 
-        let pid = app.processIdentifier
+        let pid = app.resolvedPID
         let serverIDs = (windowServerIDs ?? windowServerWindowIDs())[pid] ?? []
 
         // Windows found before, which are still around but weren't reported this time. Elements of
@@ -247,7 +247,7 @@ enum WindowEnumerator {
             if let axElement = unsafe createWithRemoteToken(token as CFData)?.takeRetainedValue() {
                 let element = UIElement(axElement)
                 let id = windowID(of: element)
-                if id != 0, remaining.contains(id), (try? element.role()) == .window {
+                if id != 0, remaining.contains(id), WindowRole.isWindow(element) {
                     remaining.remove(id)
                     found.append(element)
                     if remaining.isEmpty { return (found, true) }

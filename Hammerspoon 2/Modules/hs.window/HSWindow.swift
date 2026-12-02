@@ -136,7 +136,8 @@ func captureWindowSnapshot(windowID: CGWindowID, keepTransparency: Bool) -> JSPr
     /// ```
     @objc var isStandard: Bool { get }
 
-    /// The window's accessibility role, usually `"AXWindow"`, or null if it can't be read
+    /// The window's accessibility role, usually `"AXWindow"`, or null if it can't be read. GNU
+    /// Emacs's windows report `"AXTextField"`, but are given `"AXWindow"` here.
     /// - Example:
     /// ```js
     /// const win = hs.window.focusedWindow()
@@ -568,8 +569,8 @@ func captureWindowSnapshot(windowID: CGWindowID, keepTransparency: Bool) -> JSPr
     }
 
     @objc var isFocused: Bool {
-        guard keyboardFocusedApplication()?.processIdentifier == app.processIdentifier,
-              let axApp = Application(app),
+        guard keyboardFocusedApplication()?.resolvedPID == app.resolvedPID,
+              let axApp = Application(resolving: app),
               let focused: UIElement = try? axApp.attribute(.focusedWindow) else {
             return false
         }
@@ -614,7 +615,7 @@ func captureWindowSnapshot(windowID: CGWindowID, keepTransparency: Bool) -> JSPr
     }
 
     @objc var role: String? {
-        try? element.attribute(.role)
+        WindowRole.role(of: element)
     }
 
     @objc var subrole: String? {
@@ -703,7 +704,7 @@ func captureWindowSnapshot(windowID: CGWindowID, keepTransparency: Bool) -> JSPr
     /// frame changes, apply them slowly, or end up at the wrong size. Hammerspoon 1 used the same
     /// workaround: https://github.com/Hammerspoon/hammerspoon/issues/3224
     private func withEnhancedUserInterfaceDisabled(_ body: () throws -> Void) rethrows {
-        let appElement = UIElement(AXUIElementCreateApplication(app.processIdentifier))
+        let appElement = UIElement(AXUIElementCreateApplication(app.resolvedPID))
         let enhanced: Bool? = try? appElement.attribute(.enhancedUserInterface)
         let wasEnhanced = enhanced ?? false
 
@@ -715,7 +716,7 @@ func captureWindowSnapshot(windowID: CGWindowID, keepTransparency: Bool) -> JSPr
                 do {
                     try appElement.setAttribute(.enhancedUserInterface, value: true)
                 } catch {
-                    AKError("Failed to restore AXEnhancedUserInterface for \(app.localizedName ?? "pid \(app.processIdentifier)"): \(error.localizedDescription)")
+                    AKError("Failed to restore AXEnhancedUserInterface for \(app.localizedName ?? "pid \(app.resolvedPID)"): \(error.localizedDescription)")
                 }
             }
         }
@@ -795,7 +796,7 @@ func captureWindowSnapshot(windowID: CGWindowID, keepTransparency: Bool) -> JSPr
             // or to an earlier focus()'s events, so post them again. Not to a background app,
             // which the user has since left.
             if self.id > 0, self.app.isActive {
-                _ = HSWindowMakeKey(self.app.processIdentifier, CGWindowID(self.id))
+                _ = HSWindowMakeKey(self.app.resolvedPID, CGWindowID(self.id))
             }
         }
         _ = becomeMain()
@@ -808,11 +809,11 @@ func captureWindowSnapshot(windowID: CGWindowID, keepTransparency: Bool) -> JSPr
         // SkyLight activates the application through this window. SetFrontProcessWithOptions can't
         // be told which window to bring forward and picks the application's last used one, which
         // can be on another display (#488).
-        if id > 0, HSWindowBringToFront(app.processIdentifier, CGWindowID(id)) {
+        if id > 0, HSWindowBringToFront(app.resolvedPID, CGWindowID(id)) {
             // Activating the app through the window doesn't make it key: Google Chrome keeps its
             // last used window key (#510), and making the window main through AX doesn't change
             // that. AltTab and yabai post these events too.
-            if !HSWindowMakeKey(app.processIdentifier, CGWindowID(id)) {
+            if !HSWindowMakeKey(app.resolvedPID, CGWindowID(id)) {
                 AKDebug("HSWindow.focus(): couldn't post the key-window events")
             }
             _ = raise()
