@@ -241,6 +241,28 @@ hs.windw.focusedWindow()
 hs.window.focusedWindow() // Correct — and autocompleted for you.
 ```
 
+## Event name types
+
+Every module that emits events through `on()`, `off()` and `once()` declares its event names as a
+named type, e.g. `HSPowerEvent` for `hs.power` or `HSWindowFilterEvent` for a window filter. Each
+module's API reference lists them under **Event Types**. They're plain unions of strings, so you can
+use them in your own types, such as a table of handlers keyed by event:
+
+```typescript
+const powerHandlers: Partial<Record<HSPowerEvent, () => void>> = {
+    systemWillSleep: () => console.log("Going to sleep"),
+    systemDidWake: () => console.log("Woke up"),
+    sessionDidResignActive: () => console.log("Switched user"),
+};
+
+// Object.keys() always returns string[] in TypeScript, so name the key type once here
+for (const event of Object.keys(powerHandlers) as HSPowerEvent[]) {
+    hs.power.on(event, powerHandlers[event]!);
+}
+```
+
+A misspelt key (`systemWillSlep`) is a compile error instead of a handler that never fires.
+
 ## Learn more
 
 - [TypeScript Handbook](https://www.typescriptlang.org/docs/handbook/intro.html)

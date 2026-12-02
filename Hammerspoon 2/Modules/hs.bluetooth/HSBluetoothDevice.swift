@@ -183,7 +183,7 @@ import IOBluetooth
     ///
     /// Listeners for `"connected"` and `"disconnected"` are called with no arguments whenever macOS connects or disconnects the device. A device with listeners keeps working after you drop your reference to it.
     /// - Parameters:
-    ///   - event: {"connected" | "disconnected"} The event to listen for
+    ///   - event: {HSBluetoothDeviceEvent} The event to listen for
     ///   - listener: {() => void} Called when the event occurs
     /// - Throws: true
     /// - Example:
@@ -198,7 +198,7 @@ import IOBluetooth
 
     /// Remove a previously registered listener for this device's events.
     /// - Parameters:
-    ///   - event: {"connected" | "disconnected"} The event the listener was registered for
+    ///   - event: {HSBluetoothDeviceEvent} The event the listener was registered for
     ///   - listener: The function originally passed to `on`
     /// - Example:
     /// ```js
@@ -208,7 +208,7 @@ import IOBluetooth
 
     /// Register a listener that fires at most once for one of this device's events.
     /// - Parameters:
-    ///   - event: {"connected" | "disconnected"} The event to listen for
+    ///   - event: {HSBluetoothDeviceEvent} The event to listen for
     ///   - listener: {() => void} Called once, then automatically removed
     /// - Throws: true
     /// - Example:

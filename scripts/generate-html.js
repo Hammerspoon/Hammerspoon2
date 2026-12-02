@@ -478,7 +478,7 @@ function buildSearchIndex(allModuleData, allTypeEntries) {
     }
 
     for (const moduleData of allModuleData) {
-        for (const typedef of moduleData.typedefs || []) {
+        for (const typedef of [...(moduleData.typedefs || []), ...(moduleData.eventTypes || [])]) {
             entries.push({
                 fullName: typedef.name,
                 description: firstParagraph(typedef.description),
@@ -645,7 +645,7 @@ function main() {
             const typeName = typeDef.name.replace(/API$/, '');
             TYPE_URLS.set(typeName, `${typeName}.html`);
         }
-        for (const typedef of moduleData.typedefs || []) {
+        for (const typedef of [...(moduleData.typedefs || []), ...(moduleData.eventTypes || [])]) {
             TYPE_URLS.set(typedef.name, `${moduleData.name}.html#${typedef.name}`);
         }
     }

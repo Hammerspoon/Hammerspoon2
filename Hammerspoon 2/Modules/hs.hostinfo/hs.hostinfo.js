@@ -21,7 +21,7 @@ hs.hostinfo._watcherEmitter = new KeyedLazyWatcherEmitter("hs.hostinfo", functio
 /// - `"memoryPressure"` fires when the system's memory pressure level changes (see `memoryPressure()`). The listener gets the new level.
 /// - `"interfaceStyle"` fires when macOS switches between its light and dark appearance (see `interfaceStyle()`), including automatic switches when the appearance is set to Auto. The listener gets the new style.
 /// Parameters:
-///  - event: {"memoryPressure" | "interfaceStyle"} The event to listen for
+///  - event: {HSHostInfoEvent} The event to listen for
 ///  - listener: {(value: "normal" | "warning" | "critical" | "light" | "dark") => void} Called with the new memory pressure level or interface style
 /// Throws: true
 /// Example:
@@ -39,7 +39,7 @@ hs.hostinfo.on = function(event, listener) {
 
 /// Remove a previously registered host event listener.
 /// Parameters:
-///  - event: {"memoryPressure" | "interfaceStyle"} The event the listener was registered for
+///  - event: {HSHostInfoEvent} The event the listener was registered for
 ///  - listener: {(value: "normal" | "warning" | "critical" | "light" | "dark") => void} The function originally passed to `on`
 /// Example:
 /// ```js
@@ -54,7 +54,7 @@ hs.hostinfo.off = function(event, listener) {
 
 /// Register a listener that fires at most once, the next time a host event happens. See `on()` for the events.
 /// Parameters:
-///  - event: {"memoryPressure" | "interfaceStyle"} The event to listen for
+///  - event: {HSHostInfoEvent} The event to listen for
 ///  - listener: {(value: "normal" | "warning" | "critical" | "light" | "dark") => void} Called once, then automatically removed
 /// Throws: true
 /// Example:

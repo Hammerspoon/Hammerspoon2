@@ -288,6 +288,24 @@ function generateModuleDefinitions(moduleData) {
         output += generateInterface(typedef);
     }
 
+    // Event names its on()/off()/once() take, from the module's HSEventName enums
+    for (const eventType of moduleData.eventTypes || []) {
+        output += generateEventType(eventType);
+    }
+
+    return output;
+}
+
+/**
+ * Generate a named union of string literals for a watcher's event names, so scripts can use them
+ * as a type of their own (e.g. `Record<HSPowerEvent, () => void>`). Like interfaces, it's global.
+ */
+function generateEventType(eventType) {
+    let output = '';
+    if (eventType.description) {
+        output += `/**\n${docCommentLines(eventType.description, ' ')} */\n`;
+    }
+    output += `type ${eventType.name} = ${eventType.tsType};\n\n`;
     return output;
 }
 

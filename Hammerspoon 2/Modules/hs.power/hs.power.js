@@ -39,7 +39,7 @@ function hsPowerEmitterFor(event) {
 
 /// Register a listener for system power/session events, or battery state changes.
 /// Parameters:
-///  - event: {"screensDidSleep" | "screensDidWake" | "screensDidLock" | "screensDidUnlock" | "screensaverDidStart" | "screensaverDidStop" | "screensaverWillStop" | "systemWillSleep" | "systemDidWake" | "systemWillPowerOff" | "sessionDidBecomeActive" | "sessionDidResignActive" | "change"} The event to listen for. `"change"` fires whenever battery state changes; the rest are system power/session events.
+///  - event: {HSPowerEvent} The event to listen for. `"change"` fires whenever battery state changes; the rest are system power/session events.
 ///  - listener: {() => void} Called with no arguments when the event occurs; call batteryInfo() inside a "change" listener to inspect the new battery state
 /// Throws: true
 /// Example:
@@ -58,7 +58,7 @@ hs.power.on = function(event, listener) {
 
 /// Remove a previously registered hs.power listener.
 /// Parameters:
-///  - event: {"screensDidSleep" | "screensDidWake" | "screensDidLock" | "screensDidUnlock" | "screensaverDidStart" | "screensaverDidStop" | "screensaverWillStop" | "systemWillSleep" | "systemDidWake" | "systemWillPowerOff" | "sessionDidBecomeActive" | "sessionDidResignActive" | "change"} The event the listener was registered for
+///  - event: {HSPowerEvent} The event the listener was registered for
 ///  - listener: {() => void} The function originally passed to `on`
 /// Example:
 /// ```js
@@ -73,7 +73,7 @@ hs.power.off = function(event, listener) {
 
 /// Register a listener that fires at most once for the given hs.power event.
 /// Parameters:
-///  - event: {"screensDidSleep" | "screensDidWake" | "screensDidLock" | "screensDidUnlock" | "screensaverDidStart" | "screensaverDidStop" | "screensaverWillStop" | "systemWillSleep" | "systemDidWake" | "systemWillPowerOff" | "sessionDidBecomeActive" | "sessionDidResignActive" | "change"} The event to listen for
+///  - event: {HSPowerEvent} The event to listen for
 ///  - listener: {() => void} Called once, then automatically removed
 /// Throws: true
 /// Example:

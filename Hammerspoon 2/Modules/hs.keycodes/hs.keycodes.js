@@ -21,7 +21,7 @@ hs.keycodes._watcherEmitter = new LazyWatcherEmitter("hs.keycodes", function() {
 /// Read `currentLayout()`, `currentSourceID()`, or `map` inside the listener to inspect the new
 /// state.
 /// Parameters:
-///  - event: {"change"} The event to listen for (the only event this module emits)
+///  - event: {HSKeycodesEvent} The event to listen for (the only event this module emits)
 ///  - listener: {() => void} Called with no arguments when the input source changes
 /// Throws: true
 /// Example:
@@ -38,7 +38,7 @@ hs.keycodes.on = function(event, listener) {
 
 /// Remove a previously registered input source change listener.
 /// Parameters:
-///  - event: {"change"} The event the listener was registered for
+///  - event: {HSKeycodesEvent} The event the listener was registered for
 ///  - listener: {() => void} The function originally passed to `on`
 /// Example:
 /// ```js
@@ -53,7 +53,7 @@ hs.keycodes.off = function(event, listener) {
 
 /// Register a listener that fires at most once, the next time the keyboard input source changes.
 /// Parameters:
-///  - event: {"change"} The event to listen for
+///  - event: {HSKeycodesEvent} The event to listen for
 ///  - listener: {() => void} Called once, then automatically removed
 /// Throws: true
 /// Example:

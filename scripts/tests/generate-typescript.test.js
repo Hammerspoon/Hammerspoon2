@@ -44,3 +44,17 @@ test('a module with a member strict mode won\'t let a namespace declare is an in
     assert.match(output, /^ {4}level: number;$/m);
     assert.match(output, /^declare namespace hs \{\n {4}\/\*\*\n {5}\* Foo things\n {5}\*\/\n {4}const foo: HSFooModule;\n\}$/m);
 });
+
+test('a module\'s event types are declared as named unions its on/off/once refer to', () => {
+    const moduleData = {
+        name: 'hs.foo',
+        description: 'Foo things',
+        methods: [{ name: 'on', source: 'js', params: [{ name: 'event', tsType: 'HSFooEvent' }, { name: 'listener', tsType: '() => void' }], returns: { type: 'void' } }],
+        properties: [],
+        eventTypes: [{ name: 'HSFooEvent', description: 'An event name for `hs.foo.on()`', tsType: '"added" | "removed"' }],
+    };
+    const output = generateModuleDefinitions(moduleData);
+    assert.match(output, /^type HSFooEvent = "added" \| "removed";$/m);
+    assert.match(output, /\/\*\*\n \* An event name for `hs\.foo\.on\(\)`\n \*\/\ntype HSFooEvent/);
+    assert.match(output, /function on\(event: HSFooEvent, listener: \(\) => void\): void;/);
+});

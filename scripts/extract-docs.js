@@ -16,6 +16,7 @@ const fs = require('fs');
 const path = require('path');
 const { THROWS_DESCRIPTION } = require('./docs-strings');
 const { parseParamDescription, extractParamDescriptions, extractReturnDetails, separateTypedefs, substituteObjectType, locateObjectType, objectTypeFromFields } = require('./docs-params');
+const { parseSwiftEventEnums, eventUnionType, eventMethodsOf } = require('./docs-event-names');
 
 const REPO_ROOT = path.join(__dirname, '..');
 const MODULES_DIR = path.join(__dirname, '..', 'Hammerspoon 2', 'Modules');
@@ -1165,6 +1166,7 @@ function processModule(moduleName, modulePath) {
     }
     const moduleData = dataForNamespace(moduleName);
     moduleData.typedefs = [];
+    moduleData.eventTypes = [];
 
     // Helper to recursively find all Swift and JS files
     function findFilesRecursive(dir) {
@@ -1194,6 +1196,17 @@ function processModule(moduleName, modulePath) {
 
         if (file.endsWith('.swift')) {
             const { protocols, moduleDocumentation } = parseSwiftFile(filePath, REPO_ROOT);
+
+            // Event names its watchers emit, which on()/off()/once() docs refer to by enum name
+            for (const { name, values, lineNumber } of parseSwiftEventEnums(fs.readFileSync(filePath, 'utf8'))) {
+                moduleData.eventTypes.push({
+                    name,
+                    values: [...values],
+                    tsType: eventUnionType(values),
+                    filePath: path.relative(REPO_ROOT, filePath),
+                    lineNumber
+                });
+            }
 
             // Collect module-level documentation (prefer from Module.swift files)
             if (moduleDocumentation && !collectedModuleDoc) {
@@ -1237,6 +1250,8 @@ function processModule(moduleName, modulePath) {
         }
     }
 
+    describeEventTypes(moduleData);
+
     // Add module-level documentation if we found any
     if (collectedModuleDoc) {
         moduleData.description = collectedModuleDoc.description;
@@ -1244,6 +1259,25 @@ function processModule(moduleName, modulePath) {
     }
 
     return Array.from(namespaces.values());
+}
+
+/**
+ * Describe each of a module's event types by the on()/off()/once() methods that take it, e.g.
+ * "An event name for `hs.power.on()`, `hs.power.off()` and `hs.power.once()`".
+ */
+function describeEventTypes(moduleData) {
+    const methods = eventMethodsOf(moduleData);
+    for (const eventType of moduleData.eventTypes) {
+        const users = methods
+            .filter(({ param }) => param && param.tsType === eventType.name)
+            .map(({ owner, method }) => `\`${owner}.${method.name}()\``);
+        const list = users.length > 1
+            ? `${users.slice(0, -1).join(', ')} and ${users[users.length - 1]}`
+            : users[0];
+        eventType.description = list
+            ? `An event name for ${list}`
+            : 'An event name';
+    }
 }
 
 /**
@@ -1408,6 +1442,11 @@ function generateCombinedJSDoc(moduleData) {
         }
 
         output += ` */\n\n`;
+    }
+
+    // Event names the module's on()/off()/once() take
+    for (const eventType of moduleData.eventTypes || []) {
+        output += `/**\n * ${eventType.description}\n * @typedef {${eventType.tsType}} ${eventType.name}\n */\n\n`;
     }
 
     // Add all module methods (both Swift and JavaScript)

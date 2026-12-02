@@ -20,7 +20,7 @@ hs.pasteboard._watcherEmitter = new LazyWatcherEmitter("hs.pasteboard", function
 /// Because macOS provides no pasteboard change notification API, this is implemented by
 /// polling `changeCount` at the interval specified by `watcherInterval`.
 /// Parameters:
-///  - event: {"change"} The event to listen for (the only event this module emits)
+///  - event: {HSPasteboardEvent} The event to listen for (the only event this module emits)
 ///  - listener: {(changeCount: number) => void} Called with the new changeCount whenever the pasteboard changes
 /// Throws: true
 /// Example:
@@ -37,7 +37,7 @@ hs.pasteboard.on = function(event, listener) {
 
 /// Remove a previously registered pasteboard change listener.
 /// Parameters:
-///  - event: {"change"} The event the listener was registered for
+///  - event: {HSPasteboardEvent} The event the listener was registered for
 ///  - listener: {(changeCount: number) => void} The function originally passed to `on`
 /// Example:
 /// ```js
@@ -52,7 +52,7 @@ hs.pasteboard.off = function(event, listener) {
 
 /// Register a listener that fires at most once, the next time the pasteboard contents change.
 /// Parameters:
-///  - event: {"change"} The event to listen for
+///  - event: {HSPasteboardEvent} The event to listen for
 ///  - listener: {(changeCount: number) => void} Called once, then automatically removed
 /// Throws: true
 /// Example:

@@ -32,7 +32,7 @@ hs.windowfilter._watcherEmitter = new LazyWatcherEmitter("hs.windowfilter", func
 /// listener is registered; `hs.windowfilter.inaccessibleApplications()` lists the ones already
 /// known.
 /// Parameters:
-///  - event: {"inaccessibleApplication"} The event to listen for
+///  - event: {HSWindowFilterModuleEvent} The event to listen for
 ///  - listener: {(app: HSApplication) => void} Called with the application
 /// Throws: true
 /// Example:
@@ -49,7 +49,7 @@ hs.windowfilter.on = function(event, listener) {
 
 /// Remove a previously registered window filter module event listener.
 /// Parameters:
-///  - event: {"inaccessibleApplication"} The event the listener was registered for
+///  - event: {HSWindowFilterModuleEvent} The event the listener was registered for
 ///  - listener: {(app: HSApplication) => void} The function originally passed to `on`
 /// Example:
 /// ```js
@@ -64,7 +64,7 @@ hs.windowfilter.off = function(event, listener) {
 
 /// Register a listener that fires at most once, the next time a window filter module event happens. See `on()` for the events.
 /// Parameters:
-///  - event: {"inaccessibleApplication"} The event to listen for
+///  - event: {HSWindowFilterModuleEvent} The event to listen for
 ///  - listener: {(app: HSApplication) => void} Called once, then automatically removed
 /// Throws: true
 /// Example:

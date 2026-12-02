@@ -18,7 +18,7 @@ hs.audiodevice._watcherEmitter = new LazyWatcherEmitter("hs.audiodevice", functi
 
 /// Register a listener for a named system-level audio configuration event.
 /// Parameters:
-///  - event: {"dOut" | "dIn" | "dSErr" | "dev+" | "dev-"} The event to listen for
+///  - event: {HSAudioDeviceEvent} The event to listen for
 ///  - listener: {(device: HSAudioDevice | {id: number, uid: string, name: string} | null) => void} Called when the event occurs. For `"dOut"`, `"dIn"` and `"dSErr"` it is passed the new default device (or `null` if there is none), for `"dev+"` the device that was added, and for `"dev-"` an `{id, uid, name}` object describing the device that was removed (it can no longer be used)
 /// Throws: true
 /// Example:
@@ -37,7 +37,7 @@ hs.audiodevice.on = function(event, listener) {
 
 /// Remove a previously registered system-level audio event listener.
 /// Parameters:
-///  - event: {"dOut" | "dIn" | "dSErr" | "dev+" | "dev-"} The event the listener was registered for
+///  - event: {HSAudioDeviceEvent} The event the listener was registered for
 ///  - listener: {(device: HSAudioDevice | {id: number, uid: string, name: string} | null) => void} The function originally passed to `on`
 /// Example:
 /// ```js
@@ -52,7 +52,7 @@ hs.audiodevice.off = function(event, listener) {
 
 /// Register a listener that fires at most once for a system-level audio configuration event.
 /// Parameters:
-///  - event: {"dOut" | "dIn" | "dSErr" | "dev+" | "dev-"} The event to listen for
+///  - event: {HSAudioDeviceEvent} The event to listen for
 ///  - listener: {(device: HSAudioDevice | {id: number, uid: string, name: string} | null) => void} Called the next time a matching event occurs, then automatically removed. Passed the same value as for `on()`
 /// Throws: true
 /// Example:

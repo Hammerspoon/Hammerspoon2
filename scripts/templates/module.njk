@@ -54,6 +54,23 @@
 {% endfor %}
 {% endif %}
 
+{% if module.eventTypes and module.eventTypes.length > 0 %}
+<h2 class="section-heading">Event Types</h2>
+<p style="color: var(--text-secondary); font-size: 0.9375rem; margin-bottom: 0.75rem;">The event names this module's watchers emit. In TypeScript, each is a union of string literals you can use as a type of its own:</p>
+{% for eventType in module.eventTypes %}
+<div class="property object-type" id="{{ eventType.name }}">
+    <h3><a href="#{{ eventType.name }}">{{ eventType.name }}</a></h3>
+    <div class="prop-type">{{ eventType.tsType }}</div>
+    <div class="description">{{ eventType.description | markdown | safe }}</div>
+    {% if eventType | githubSourceUrl %}
+    <div class="source-link">
+        <a href="{{ eventType | githubSourceUrl }}" target="_blank" rel="noopener noreferrer">{{ eventType.filePath }}:{{ eventType.lineNumber }}</a>
+    </div>
+    {% endif %}
+</div>
+{% endfor %}
+{% endif %}
+
 <h2 class="section-heading">Properties</h2>
 {% if module.properties and module.properties.length > 0 %}
     {% for prop in module.properties %}

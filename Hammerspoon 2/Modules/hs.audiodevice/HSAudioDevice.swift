@@ -487,7 +487,7 @@ private func caDataSourceName(_ objectID: AudioObjectID,
     /// report it, as ``isInUse`` and ``jackConnected`` do.
     ///
     /// - Parameters:
-    ///   - event: {"vmout" | "vmin" | "mout" | "min" | "rate" | "dsout" | "dsin" | "balance" | "inUse" | "jack" | "config"} The event to listen for
+    ///   - event: {HSAudioDevicePropertyEvent} The event to listen for
     ///   - listener: {(value?: number | boolean | {id: number, name: string} | null) => void} Called when the event occurs, with the new value of the property that changed (see above); for `"config"` it is passed nothing
     /// - Throws: true
     /// - Example:
@@ -507,7 +507,7 @@ private func caDataSourceName(_ objectID: AudioObjectID,
 
     /// Remove a previously registered per-device event listener.
     /// - Parameters:
-    ///   - event: {"vmout" | "vmin" | "mout" | "min" | "rate" | "dsout" | "dsin" | "balance" | "inUse" | "jack" | "config"} The event the listener was registered for
+    ///   - event: {HSAudioDevicePropertyEvent} The event the listener was registered for
     ///   - listener: The function originally passed to `on`
     /// - Example:
     /// ```js
@@ -517,7 +517,7 @@ private func caDataSourceName(_ objectID: AudioObjectID,
 
     /// Register a listener that fires at most once for a per-device event.
     /// - Parameters:
-    ///   - event: {"vmout" | "vmin" | "mout" | "min" | "rate" | "dsout" | "dsin" | "balance" | "inUse" | "jack" | "config"} The event to listen for
+    ///   - event: {HSAudioDevicePropertyEvent} The event to listen for
     ///   - listener: {(value?: number | boolean | {id: number, name: string} | null) => void} Called once, then automatically removed. Passed the new value, as for `on()`
     /// - Throws: true
     /// - Example:

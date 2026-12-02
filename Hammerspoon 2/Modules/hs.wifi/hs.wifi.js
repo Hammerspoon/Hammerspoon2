@@ -23,7 +23,7 @@ hs.wifi._watcherEmitter = new KeyedLazyWatcherEmitter("hs.wifi", function(event)
 ///  - `"ssidChange"`, `"bssidChange"`, `"countryCodeChange"`, `"linkChange"`, `"modeChange"`, `"powerChange"`, `"scanCacheUpdated"`: `interface: string`
 ///  - `"linkQualityChange"`: `interface: string`, `rssi: number`, `transmitRate: number`
 /// Parameters:
-///  - event: {"ssidChange" | "bssidChange" | "countryCodeChange" | "linkChange" | "linkQualityChange" | "modeChange" | "powerChange" | "scanCacheUpdated"} The event to listen for
+///  - event: {HSWifiEvent} The event to listen for
 ///  - listener: {(info: {interface: string, rssi?: number, transmitRate?: number}) => void} Called with an info object describing the event; see the keys listed above
 /// Throws: true
 /// Example:
@@ -41,7 +41,7 @@ hs.wifi.on = function(event, listener) {
 
 /// Remove a previously registered Wi-Fi event listener.
 /// Parameters:
-///  - event: {"ssidChange" | "bssidChange" | "countryCodeChange" | "linkChange" | "linkQualityChange" | "modeChange" | "powerChange" | "scanCacheUpdated"} The event the listener was registered for
+///  - event: {HSWifiEvent} The event the listener was registered for
 ///  - listener: {(info: {interface: string, rssi?: number, transmitRate?: number}) => void} The function originally passed to `on`
 /// Example:
 /// ```js
@@ -56,7 +56,7 @@ hs.wifi.off = function(event, listener) {
 
 /// Register a listener that fires at most once for a Wi-Fi interface event.
 /// Parameters:
-///  - event: {"ssidChange" | "bssidChange" | "countryCodeChange" | "linkChange" | "linkQualityChange" | "modeChange" | "powerChange" | "scanCacheUpdated"} The event to listen for
+///  - event: {HSWifiEvent} The event to listen for
 ///  - listener: {(info: {interface: string, rssi?: number, transmitRate?: number}) => void} Called once, then automatically removed
 /// Throws: true
 /// Example:

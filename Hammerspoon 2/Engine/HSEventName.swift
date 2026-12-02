@@ -14,9 +14,11 @@ import Foundation
 /// registering a listener that can never fire (issue #253).
 ///
 /// Because emission goes through the enum, the compiler guarantees every name the module can
-/// actually emit is in the list. `scripts/check-event-names.js` (run by `npm run docs:test`)
-/// separately checks that the event unions in the module's `on`/`off`/`once` docstrings match
-/// these enums, which it finds by looking for conformances to this protocol.
+/// actually emit is in the list. The docs pipeline (`scripts/docs-event-names.js`) finds these
+/// enums by their conformance to this protocol and declares each as a TypeScript union of its
+/// raw values under the enum's own name, which the module's `on`/`off`/`once` docstrings refer to
+/// (`- event: {HSPowerEvent}`). `scripts/check-event-names.js` (run by `npm run docs:test`) checks
+/// that they do.
 nonisolated protocol HSEventName: RawRepresentable, CaseIterable, Sendable where RawValue == String {}
 
 nonisolated extension HSEventName {

@@ -20,7 +20,7 @@ hs.locale._watcherEmitter = new LazyWatcherEmitter("hs.locale", function() {
 /// Register a listener that fires whenever any of the user's locale settings change.
 /// Read `current()` or `details()` inside the listener to inspect the new state.
 /// Parameters:
-///  - event: {"change"} The event to listen for (the only event this module emits)
+///  - event: {HSLocaleEvent} The event to listen for (the only event this module emits)
 ///  - listener: {() => void} Called with no arguments when locale settings change
 /// Throws: true
 /// Example:
@@ -37,7 +37,7 @@ hs.locale.on = function(event, listener) {
 
 /// Remove a previously registered locale change listener.
 /// Parameters:
-///  - event: {"change"} The event the listener was registered for
+///  - event: {HSLocaleEvent} The event the listener was registered for
 ///  - listener: {() => void} The function originally passed to `on`
 /// Example:
 /// ```js
@@ -52,7 +52,7 @@ hs.locale.off = function(event, listener) {
 
 /// Register a listener that fires at most once, the next time locale settings change.
 /// Parameters:
-///  - event: {"change"} The event to listen for
+///  - event: {HSLocaleEvent} The event to listen for
 ///  - listener: {() => void} Called once, then automatically removed
 /// Throws: true
 /// Example:

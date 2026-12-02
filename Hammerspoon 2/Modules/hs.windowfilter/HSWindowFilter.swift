@@ -196,7 +196,7 @@ final class WindowFilterSettings {
     /// Registers a listener for an event about this filter's windows. A filter with listeners
     /// keeps working after you drop your reference to it, until its listeners are removed or it's
     /// paused.
-    /// - Parameter event: {"windowCreated" | "windowDestroyed" | "windowMoved" | "windowFullscreened" | "windowUnfullscreened" | "windowMinimized" | "windowUnminimized" | "windowHidden" | "windowUnhidden" | "windowVisible" | "windowNotVisible" | "windowOnScreen" | "windowNotOnScreen" | "windowInCurrentSpace" | "windowNotInCurrentSpace" | "windowFocused" | "windowUnfocused" | "windowTitleChanged" | "windowAllowed" | "windowRejected" | "hasWindow" | "hasNoWindows" | "windowsChanged"} The event to listen for
+    /// - Parameter event: {HSWindowFilterEvent} The event to listen for
     /// - Parameter listener: {(window: HSWindow | null, appName: string | null, event: string) => void} Called with the window, its application's name, and the event's name. Only `windowsChanged` passes `null`s, when there are no windows left
     /// - Throws: true
     /// - Example:
@@ -212,7 +212,7 @@ final class WindowFilterSettings {
     @objc func on(_ event: String, _ listener: JSFunction)
 
     /// Removes a listener registered with `on()` or `once()`
-    /// - Parameter event: {"windowCreated" | "windowDestroyed" | "windowMoved" | "windowFullscreened" | "windowUnfullscreened" | "windowMinimized" | "windowUnminimized" | "windowHidden" | "windowUnhidden" | "windowVisible" | "windowNotVisible" | "windowOnScreen" | "windowNotOnScreen" | "windowInCurrentSpace" | "windowNotInCurrentSpace" | "windowFocused" | "windowUnfocused" | "windowTitleChanged" | "windowAllowed" | "windowRejected" | "hasWindow" | "hasNoWindows" | "windowsChanged"} The event it was registered for
+    /// - Parameter event: {HSWindowFilterEvent} The event it was registered for
     /// - Parameter listener: {(window: HSWindow | null, appName: string | null, event: string) => void} The function originally registered
     /// - Example:
     /// ```js
@@ -224,7 +224,7 @@ final class WindowFilterSettings {
     @objc func off(_ event: String, _ listener: JSFunction)
 
     /// Registers a listener that's called once, the next time the event happens, then removed
-    /// - Parameter event: {"windowCreated" | "windowDestroyed" | "windowMoved" | "windowFullscreened" | "windowUnfullscreened" | "windowMinimized" | "windowUnminimized" | "windowHidden" | "windowUnhidden" | "windowVisible" | "windowNotVisible" | "windowOnScreen" | "windowNotOnScreen" | "windowInCurrentSpace" | "windowNotInCurrentSpace" | "windowFocused" | "windowUnfocused" | "windowTitleChanged" | "windowAllowed" | "windowRejected" | "hasWindow" | "hasNoWindows" | "windowsChanged"} The event to listen for
+    /// - Parameter event: {HSWindowFilterEvent} The event to listen for
     /// - Parameter listener: {(window: HSWindow | null, appName: string | null, event: string) => void} Called once
     /// - Throws: true
     /// - Example:
