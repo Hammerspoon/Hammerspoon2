@@ -69,14 +69,14 @@ final class HammerspoonLog {
         sequenceCounter += 1
         latestSequence = sequenceCounter
 
-        var levelBuffer = buffers[level] ?? []
-        levelBuffer.append(HammerspoonLogEntry(sequence: sequenceCounter, logType: level, msg: msg))
+        // Mutated in place through the dictionary's default subscript, rather than copied out and
+        // written back, which would copy the whole buffer on every call.
+        buffers[level, default: []].append(HammerspoonLogEntry(sequence: sequenceCounter, logType: level, msg: msg))
 
         let cap = capacity(for: level)
-        if levelBuffer.count > cap {
-            levelBuffer.removeFirst(levelBuffer.count - cap)
+        if let count = buffers[level]?.count, count > cap {
+            buffers[level]?.removeFirst(count - cap)
         }
-        buffers[level] = levelBuffer
     }
 
     /// The merged, chronological view across every per-level buffer at or above
