@@ -19,6 +19,8 @@ import AppKit
 @_documentation(visibility: private)
 final class ConsoleLogTextController: NSObject {
     var scrollView: NSScrollView { logScrollView }
+    /// The text view showing the log, for tests
+    var logTextView: NSTextView { textView }
     private let logScrollView = ConsoleLogScrollView()
     private let textView = ConsoleLogNSTextView(usingTextLayoutManager: false)
 
@@ -127,7 +129,9 @@ final class ConsoleLogTextController: NSObject {
 
     // MARK: - Rendering
 
-    private func render() {
+    /// Brings the text up to date now, whether or not the window is visible (`update` only does
+    /// this when it is); internal so tests can drive rendering without a window
+    func render() {
         guard let format, let storage = textView.textStorage else { return }
         if renderedFormat != format || !renderIncrementally(storage: storage, format: format) {
             renderFromScratch(storage: storage, format: format)
