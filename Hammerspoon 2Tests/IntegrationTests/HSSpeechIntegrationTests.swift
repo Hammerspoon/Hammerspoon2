@@ -265,6 +265,24 @@ struct HSSpeechTests {
             #expect(!harness.hasException)
         }
 
+        @Test("A queued announcement isn't sent if VoiceOver is turned off while it waits")
+        func testVoiceOverTurnedOffWhileQueued() async {
+            let runner = FakeScriptRunner()
+            runner.delays = [.milliseconds(200)]
+            let (harness, module) = makeHarness(voiceOver: true, runner: runner)
+            var settled: [String] = []
+            harness.registerCallback("onResult") { (value: String) in settled.append(value) }
+            harness.eval("""
+                hs.speech.announce('one').then(ok => onResult('one:' + ok))
+                hs.speech.announce('two').then(ok => onResult('two:' + ok))
+                """)
+            #expect(await harness.waitForAsync { runner.started.count == 1 })
+            module.voiceOverStatus = { false }
+            #expect(await harness.waitForAsync { settled.count == 2 })
+            #expect(settled == ["one:true", "two:false"])
+            #expect(runner.started.count == 1, "Telling VoiceOver anything would launch it")
+        }
+
         @Test("shutdown() drops announcements that haven't been sent yet")
         func testShutdownDropsQueuedAnnouncements() async {
             let runner = FakeScriptRunner()

@@ -275,6 +275,11 @@ import AppKit
             lastAnnouncement = Task { [weak self] in
                 await previous?.value
                 guard let self, !self.isShutDown, !Task.isCancelled else { return }
+                // Checked again, since VoiceOver may have been turned off while this waited
+                guard self.voiceOverStatus() else {
+                    holder.resolveWith(false)
+                    return
+                }
                 let (success, message) = await self.runAppleScript(source)
                 guard !self.isShutDown else { return }
                 if !success {
