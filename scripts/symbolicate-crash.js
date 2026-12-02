@@ -162,6 +162,41 @@ function defaultAtos({ file, arch, loadAddress, addresses }) {
 
 const hex = value => `0x${value.toString(16)}`;
 
+const JIT_IMAGE_NAME = '<JIT>';
+const JIT_SYMBOL = 'JavaScript compiled at run time by JavaScriptCore';
+
+/**
+ * Labels the frames in JavaScriptCore's JIT-compiled code, which would otherwise show as `???`.
+ * That code lives in memory JavaScriptCore allocates at run time rather than in any binary, so
+ * macOS attributes its frames to a nameless "absolute" image (base 0, size 0) and no dSYM or atos
+ * can name them. The report doesn't say which memory is JIT memory, so a run of frames in a
+ * nameless image counts as JIT code when a JavaScriptCore frame is directly above or below it:
+ * JavaScriptCore always calls into JIT code and JIT code calls back into JavaScriptCore.
+ */
+function labelJITFrames(frames) {
+    const unnamed = frame => !frame.image.name && !frame.image.path;
+    const isJSC = frame => frame !== undefined && frame.imageName === 'JavaScriptCore';
+    for (let start = 0; start < frames.length; ) {
+        if (!unnamed(frames[start])) {
+            start++;
+            continue;
+        }
+        let end = start;
+        while (end < frames.length && unnamed(frames[end])) {
+            end++;
+        }
+        if (isJSC(frames[start - 1]) || isJSC(frames[end])) {
+            for (const frame of frames.slice(start, end)) {
+                frame.imageName = JIT_IMAGE_NAME;
+                frame.symbol = JIT_SYMBOL;
+                frame.jit = true;
+            }
+        }
+        start = end;
+    }
+    return frames;
+}
+
 /**
  * Every backtrace in the report, as `{ title, crashed, frames }`. Each frame has the image name,
  * its absolute address, and whatever symbol macOS already found (system libraries have them;
@@ -187,10 +222,11 @@ function backtraces(report) {
                     : null,
             };
         });
+    const toLabelledFrames = rawFrames => labelJITFrames(toFrames(rawFrames));
 
     const result = [];
     if (Array.isArray(body.lastExceptionBacktrace) && body.lastExceptionBacktrace.length) {
-        result.push({ title: 'Last Exception Backtrace', crashed: true, frames: toFrames(body.lastExceptionBacktrace) });
+        result.push({ title: 'Last Exception Backtrace', crashed: true, frames: toLabelledFrames(body.lastExceptionBacktrace) });
     }
     const threads = body.threads || [];
     const faulting = Number.isInteger(body.faultingThread)
@@ -202,7 +238,7 @@ function backtraces(report) {
         const name = thread.name || thread.queue;
         const crashed = position === faulting;
         const title = `${crashed ? 'Crashed Thread' : 'Thread'} ${number}${name ? ` (${name})` : ''}`;
-        const frames = toFrames(thread.frames);
+        const frames = toLabelledFrames(thread.frames);
         const note = thread.omittedFrames ? `${thread.omittedFrames} more frames weren't included in the report` : null;
         result.push({ title, crashed, frames, note });
     });
@@ -361,6 +397,13 @@ function buildComment({ report, version, dsymsDirectory, releaseNote, dwarfdump,
         }
         symbolicated = traces.flatMap(trace => trace.frames).filter(frame => frame.symbolicated).length;
         notes.push('', `Symbolicated ${symbolicated} frame${symbolicated === 1 ? '' : 's'}.`);
+    }
+    if (traces.some(trace => trace.frames.some(frame => frame.jit))) {
+        notes.push(
+            '',
+            `Frames in \`${JIT_IMAGE_NAME}\` are JavaScript that JavaScriptCore compiled while the app ran. ` +
+                "That code isn't in any binary, so it can't be symbolicated."
+        );
     }
     return { body: renderComment({ report, traces, version, notes }), symbolicated };
 }

@@ -335,7 +335,7 @@ import AXSwift
     /// const el2 = hs.ax.focusedElement()
     /// console.log(el1.isEqualToElement(el2)) // true, assuming focus hasn't changed
     /// ```
-    @objc func isEqualToElement(_ other: HSAXElement) -> Bool
+    @objc func isEqualToElement(_ other: HSAXElement?) -> Bool
 }
 
 @_documentation(visibility: private)
@@ -623,7 +623,8 @@ import AXSwift
         return pid ?? -1
     }
 
-    @objc func isEqualToElement(_ other: HSAXElement) -> Bool {
+    @objc func isEqualToElement(_ other: HSAXElement?) -> Bool {
+        guard let other else { return false }
         return element == other.element
     }
 

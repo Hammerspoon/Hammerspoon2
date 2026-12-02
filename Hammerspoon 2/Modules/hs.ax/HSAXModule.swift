@@ -101,7 +101,7 @@ import AXSwift
 
     /// Register a listener for AX events on a specific element
     /// - Parameters:
-    ///   - element: An HSAXElement to watch. Passing an application's element causes matching notifications to bubble up from anywhere in that application's hierarchy (e.g. AXWindowCreated for any window in the app, not just one); passing a specific descendant element scopes the notification to just that element
+    ///   - element: {HSAXElement} An HSAXElement to watch. Passing an application's element causes matching notifications to bubble up from anywhere in that application's hierarchy (e.g. AXWindowCreated for any window in the app, not just one); passing a specific descendant element scopes the notification to just that element
     ///   - notification: {string | string[]} An event name, or an array of event names, to watch for with the same listener
     ///   - listener: {(notification: string, element: HSAXElement) => void} A function called with the notification name and the accessibility element it applies to
     /// - Throws: true
@@ -124,13 +124,13 @@ import AXSwift
     ///     console.error(err.message, err.code)
     /// }
     /// ```
-    @objc func on(_ element: HSAXElement, _ notification: JSValue, _ listener: JSFunction)
+    @objc func on(_ element: HSAXElement?, _ notification: JSValue, _ listener: JSFunction)
 
     /// Remove a previously registered listener for AX events on a specific element
     ///
     /// Listeners for an element that has been destroyed, or whose application has quit, are removed automatically, so this is only needed to stop watching an element that still exists.
     /// - Parameters:
-    ///   - element: The HSAXElement that was passed to `on`
+    ///   - element: {HSAXElement} The HSAXElement that was passed to `on`
     ///   - notification: {string | string[]} The event name, or array of event names, to stop watching
     ///   - listener: The function/lambda provided when adding the watcher
     /// - Example:
@@ -138,11 +138,11 @@ import AXSwift
     /// const app = hs.application.frontmost()
     /// hs.ax.off(app.axElement(), hs.ax.notificationTypes.windowCreated, myHandler)
     /// ```
-    @objc func off(_ element: HSAXElement, _ notification: JSValue, _ listener: JSFunction)
+    @objc func off(_ element: HSAXElement?, _ notification: JSValue, _ listener: JSFunction)
 
     /// Register a listener that fires at most once for AX events on a specific element
     /// - Parameters:
-    ///   - element: An HSAXElement to watch - see `on` for the application-vs-descendant bubbling behavior
+    ///   - element: {HSAXElement} An HSAXElement to watch - see `on` for the application-vs-descendant bubbling behavior
     ///   - notification: {string | string[]} An event name, or an array of event names, to watch for with the same listener
     ///   - listener: {(notification: string, element: HSAXElement) => void} Called once (per registered notification name), then automatically removed
     /// - Throws: true
@@ -158,7 +158,7 @@ import AXSwift
     ///     console.error(err.message)
     /// }
     /// ```
-    @objc func once(_ element: HSAXElement, _ notification: JSValue, _ listener: JSFunction)
+    @objc func once(_ element: HSAXElement?, _ notification: JSValue, _ listener: JSFunction)
 
     /// Fetch the focused UI element
     /// - Returns: An HSAXElement representing the focused UI element, or nil if none was found
@@ -172,26 +172,28 @@ import AXSwift
     /// Find AX elements matching a given role
     /// - Parameters:
     ///   - role: The role name to search for (e.g. "AXButton", or hs.ax.roles.button)
-    ///   - parent: An HSAXElement to search within
+    ///   - parent: {HSAXElement} An HSAXElement to search within
+    /// - Throws: true
     /// - Returns: An array of matching HSAXElement objects
     /// - Example:
     /// ```js
     /// const app = hs.application.frontmost()
     /// const buttons = hs.ax.findByRole(hs.ax.roles.button, app.axElement())
     /// ```
-    @objc func findByRole(_ role: String, _ parent: HSAXElement) -> [HSAXElement]
+    @objc func findByRole(_ role: String, _ parent: HSAXElement?) -> [HSAXElement]
 
     /// Find AX elements whose title contains a given string
     /// - Parameters:
     ///   - title: The string to search for within element titles
-    ///   - parent: An HSAXElement to search within
+    ///   - parent: {HSAXElement} An HSAXElement to search within
+    /// - Throws: true
     /// - Returns: An array of matching HSAXElement objects
     /// - Example:
     /// ```js
     /// const app = hs.application.frontmost()
     /// const matches = hs.ax.findByTitle("OK", app.axElement())
     /// ```
-    @objc func findByTitle(_ title: String, _ parent: HSAXElement) -> [HSAXElement]
+    @objc func findByTitle(_ title: String, _ parent: HSAXElement?) -> [HSAXElement]
 
     /// Print the accessibility hierarchy of an element to the Console
     /// - Parameters:
@@ -206,9 +208,9 @@ import AXSwift
 
     // NOTE: These are private API for the companion JS file only
     /// SKIP_DOCS
-    @objc(_addWatcher:::) func _addWatcher(_ element: HSAXElement, notification: String, listener: JSFunction) -> [String: String]?
+    @objc(_addWatcher:::) func _addWatcher(_ element: HSAXElement?, notification: String, listener: JSFunction) -> [String: String]?
     /// SKIP_DOCS
-    @objc(_removeWatcher::) func _removeWatcher(_ element: HSAXElement, notification: String)
+    @objc(_removeWatcher::) func _removeWatcher(_ element: HSAXElement?, notification: String)
 
     /// Swift-retained storage for the JS AXModuleWatcherEmitter instance
     /// SKIP_DOCS
@@ -426,8 +428,9 @@ import AXSwift
 
     // MARK: - Watcher Management
 
-    @objc func on(_ element: HSAXElement, _ notification: JSValue, _ listener: JSFunction) {
+    @objc func on(_ element: HSAXElement?, _ notification: JSValue, _ listener: JSFunction) {
         guard let ctx = JSContext.current() else { return }
+        guard let element = Self.requireElement(element, "hs.ax.on()", in: ctx) else { return }
         guard let notifications = Self.notificationStrings(from: notification), !notifications.isEmpty else {
             ctx.exception = JSValue(newErrorFromMessage: "hs.ax.on(): notification must be a string or a non-empty array of strings", in: ctx)
             return
@@ -443,7 +446,12 @@ import AXSwift
         _ = ctx.callCapturingException { emitter.invokeMethod("onEach", withArguments: [element, notifications, listener]) }
     }
 
-    @objc func off(_ element: HSAXElement, _ notification: JSValue, _ listener: JSFunction) {
+    @objc func off(_ element: HSAXElement?, _ notification: JSValue, _ listener: JSFunction) {
+        // Nothing can have been registered for a missing element, so there's nothing to remove
+        guard let element else {
+            AKError("hs.ax.off(): element must be an HSAXElement")
+            return
+        }
         guard let notifications = Self.notificationStrings(from: notification) else {
             AKError("hs.ax.off(): notification must be a string or an array of strings")
             return
@@ -453,8 +461,9 @@ import AXSwift
         }
     }
 
-    @objc func once(_ element: HSAXElement, _ notification: JSValue, _ listener: JSFunction) {
+    @objc func once(_ element: HSAXElement?, _ notification: JSValue, _ listener: JSFunction) {
         guard let ctx = JSContext.current() else { return }
+        guard let element = Self.requireElement(element, "hs.ax.once()", in: ctx) else { return }
         guard let notifications = Self.notificationStrings(from: notification), !notifications.isEmpty else {
             ctx.exception = JSValue(newErrorFromMessage: "hs.ax.once(): notification must be a string or a non-empty array of strings", in: ctx)
             return
@@ -464,6 +473,17 @@ import AXSwift
             return
         }
         _ = ctx.callCapturingException { emitter.invokeMethod("onceEach", withArguments: [element, notifications, listener]) }
+    }
+
+    /// JavaScriptCore passes nil for a JS `null` or `undefined` argument, even to a non-optional
+    /// parameter, so every method taking an element declares it optional and checks it (issue #551:
+    /// dereferencing it crashed the app). Throws a JS error naming `caller` if it's nil.
+    private static func requireElement(_ element: HSAXElement?, _ caller: String, in ctx: JSContext) -> HSAXElement? {
+        guard let element else {
+            ctx.exception = JSValue(newErrorFromMessage: "\(caller): element must be an HSAXElement", in: ctx)
+            return nil
+        }
+        return element
     }
 
     /// Accepts either a single notification name string, or an array of them
@@ -478,7 +498,10 @@ import AXSwift
     }
 
     /// - Returns: nil if the watcher was registered (or already was), otherwise why it couldn't be: a `reason`, and the Accessibility error's name as `code` when there was one. The JS companion file throws these as the Error from on()/once(), and doesn't retain its listener bucket.
-    @objc(_addWatcher:::) func _addWatcher(_ element: HSAXElement, notification: String, listener: JSFunction) -> [String: String]? {
+    @objc(_addWatcher:::) func _addWatcher(_ element: HSAXElement?, notification: String, listener: JSFunction) -> [String: String]? {
+        guard let element else {
+            return watcherFailure("element must be an HSAXElement")
+        }
         guard isAccessibilityEnabled() else {
             return watcherFailure("Hammerspoon does not have Accessibility permission")
         }
@@ -548,7 +571,8 @@ import AXSwift
         return failure
     }
 
-    @objc(_removeWatcher::) func _removeWatcher(_ element: HSAXElement, notification: String) {
+    @objc(_removeWatcher::) func _removeWatcher(_ element: HSAXElement?, notification: String) {
+        guard let element else { return }
         let key = WatcherKey(element: element.element, notification: notification)
 
         guard let watcherObject = watchers[key] else {
@@ -678,7 +702,8 @@ import AXSwift
         return HSAXElement(element: element)
     }
 
-    @objc func findByRole(_ role: String, _ parent: HSAXElement) -> [HSAXElement] {
+    @objc func findByRole(_ role: String, _ parent: HSAXElement?) -> [HSAXElement] {
+        guard let ctx = JSContext.current(), let parent = Self.requireElement(parent, "hs.ax.findByRole()", in: ctx) else { return [] }
         var results: [HSAXElement] = []
         var stack = [parent]
 
@@ -693,7 +718,8 @@ import AXSwift
         return results
     }
 
-    @objc func findByTitle(_ title: String, _ parent: HSAXElement) -> [HSAXElement] {
+    @objc func findByTitle(_ title: String, _ parent: HSAXElement?) -> [HSAXElement] {
+        guard let ctx = JSContext.current(), let parent = Self.requireElement(parent, "hs.ax.findByTitle()", in: ctx) else { return [] }
         var results: [HSAXElement] = []
         var stack = [parent]
 

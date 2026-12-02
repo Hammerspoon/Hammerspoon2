@@ -1331,6 +1331,82 @@ struct HSAXTests {
             #expect(harness.hasException)
             #expect(harness.evalInt("added.length") == 0)
         }
+
+        // JavaScriptCore passes nil for these even to a non-optional HSAXElement parameter, which
+        // used to crash the app (issue #551), e.g. hs.ax.on(app.axElement(), ...) once the app quit.
+        // (Other wrong values, like {} or 42, make JavaScriptCore throw before the call.)
+        nonisolated static let nonElements = ["null", "undefined"]
+
+        @Test("on()/once() throw, rather than crashing, when the element isn't an HSAXElement",
+              arguments: ["on", "once"], nonElements)
+        func testOnThrowsForNonElement(method: String, element: String) {
+            let harness = makeHarness()
+            // A watcher already registered, so on() would compare against its bucket's element
+            harness.eval("hs.ax.on(sys, 'AXTitleChanged', function() {})")
+            harness.eval("""
+            var err = null;
+            try { hs.ax.\(method)(\(element), 'AXTitleChanged', function() {}); } catch (e) { err = e; }
+            """)
+            #expect(!harness.hasException)
+            #expect(harness.evalString("err && err.message") == "hs.ax.\(method)(): element must be an HSAXElement")
+            #expect(harness.evalInt("added.length") == 1)
+        }
+
+        @Test("off() ignores an element that isn't an HSAXElement", arguments: nonElements)
+        func testOffIgnoresNonElement(element: String) {
+            let harness = makeHarness()
+            harness.eval("""
+            var fn = function() {};
+            hs.ax.on(sys, 'AXTitleChanged', fn);
+            hs.ax.off(\(element), 'AXTitleChanged', fn);
+            """)
+            #expect(!harness.hasException)
+            #expect(harness.evalInt("removed.length") == 0)
+        }
+    }
+
+    // MARK: - Suite 3b: Element arguments that aren't HSAXElements (issue #551)
+
+    /// Doesn't need Accessibility permission: every call here is rejected before it reaches the
+    /// Accessibility API.
+    @Suite("hs.ax non-element argument tests")
+    struct HSAXNonElementArgumentTests {
+
+        private func makeHarness() -> JSTestHarness {
+            let harness = JSTestHarness()
+            harness.loadModule(HSAXModule.self, as: "ax")
+            let element = HSAXElement(element: SystemWideElement(AXUIElementCreateSystemWide()))
+            harness.context.setObject(element, forKeyedSubscript: "sys" as NSString)
+            return harness
+        }
+
+        @Test("isEqualToElement is false for something that isn't an HSAXElement",
+              arguments: HSAXWatcherFailureTests.nonElements)
+        func testIsEqualToElementWithNonElement(element: String) {
+            let harness = makeHarness()
+            #expect(harness.evalBool("sys.isEqualToElement(\(element))") == false)
+            #expect(!harness.hasException)
+        }
+
+        @Test("findByRole()/findByTitle() throw when the parent isn't an HSAXElement",
+              arguments: ["findByRole", "findByTitle"], HSAXWatcherFailureTests.nonElements)
+        func testFindThrowsForNonElement(method: String, parent: String) {
+            let harness = makeHarness()
+            harness.eval("""
+            var err = null;
+            try { hs.ax.\(method)('AXButton', \(parent)); } catch (e) { err = e; }
+            """)
+            #expect(!harness.hasException)
+            #expect(harness.evalString("err && err.message") == "hs.ax.\(method)(): element must be an HSAXElement")
+        }
+
+        @Test("the native watcher calls reject a missing element")
+        func testNativeWatcherCallsRejectNil() {
+            let harness = makeHarness()
+            #expect(harness.evalString("hs.ax._addWatcher(null, 'AXTitleChanged', function() {}).reason") == "element must be an HSAXElement")
+            harness.eval("hs.ax._removeWatcher(null, 'AXTitleChanged')")
+            #expect(!harness.hasException)
+        }
     }
 
     // MARK: - Suite 4: Watcher lifecycle (requires accessibility permissions)

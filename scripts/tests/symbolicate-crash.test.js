@@ -156,6 +156,54 @@ test('looks up the byte before return addresses, and leaves frames atos can\'t f
     assert.equal(traces[0].frames[4].symbolicated, undefined);
 });
 
+/**
+ * A report whose crashed thread runs through JIT-compiled JavaScript, laid out the way macOS
+ * records it (issue #551): JIT frames point at a nameless "absolute" image with base 0, so their
+ * offsets are absolute addresses.
+ */
+function jitReport() {
+    const jsc = { arch: 'arm64e', base: 7178555392, name: 'JavaScriptCore', path: '/System/Library/Frameworks/JavaScriptCore.framework/Versions/A/JavaScriptCore', size: 1, source: 'P', uuid: '11111111-1111-1111-1111-111111111111' };
+    const absolute = { base: 0, size: 0, source: 'A', uuid: '00000000-0000-0000-0000-000000000000' };
+    return {
+        header: { app_name: 'Hammerspoon 2' },
+        body: {
+            procName: 'Hammerspoon 2',
+            usedImages: [jsc, absolute],
+            faultingThread: 0,
+            threads: [
+                {
+                    frames: [
+                        { imageIndex: 0, imageOffset: 100, symbol: 'JSC::callObjCCallbackFunction', symbolLocation: 208 },
+                        { imageIndex: 1, imageOffset: 5089887160 },
+                        { imageIndex: 1, imageOffset: 5089837064 },
+                        { imageIndex: 0, imageOffset: 200, symbol: 'JSC::Interpreter::executeCall', symbolLocation: 388 },
+                    ],
+                },
+                // Not next to JavaScriptCore, so there's no telling what this is.
+                { frames: [{ imageIndex: 1, imageOffset: 4096 }] },
+            ],
+        },
+    };
+}
+
+test('labels frames in JavaScriptCore JIT code, and leaves other nameless frames alone', () => {
+    const [crashed, other] = backtraces(jitReport());
+    const lines = crashed.frames.map(frame => frame.imageName);
+    assert.deepEqual(lines, ['JavaScriptCore', '<JIT>', '<JIT>', 'JavaScriptCore']);
+    assert.match(
+        renderComment({ report: jitReport(), traces: [crashed], version: '0.1.0', notes: [] }),
+        /<JIT>\s+0x000000012f6183b8 JavaScript compiled at run time by JavaScriptCore/
+    );
+    assert.equal(other.frames[0].imageName, '???');
+    assert.equal(other.frames[0].symbol, null);
+});
+
+test('explains JIT frames in the comment only when there are some', () => {
+    const note = /can't be symbolicated/;
+    assert.match(buildComment({ report: jitReport(), version: '0.1.0', releaseNote: 'x' }).body, note);
+    assert.doesNotMatch(buildComment({ report: parseIPS(abortText), version: '0.1.0', releaseNote: 'x' }).body, note);
+});
+
 test('keeps issue text from breaking out of its code block', () => {
     assert.equal(codeBlock('a ``` b'), '````text\na ``` b\n````');
 });
