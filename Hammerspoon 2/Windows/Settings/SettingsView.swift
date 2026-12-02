@@ -15,7 +15,9 @@ struct SettingsView: View {
     @Environment(\.dismiss) var dismiss
 
     var body: some View {
-        TabView(selection: $appWindows.settingsTab) {
+        // Animating the selection makes SwiftUI animate the window resizing to fit the new tab,
+        // as Apple's own Settings windows do
+        TabView(selection: $appWindows.settingsTab.animation()) {
             Tab("Configuration", systemImage: "gearshape", value: .configuration) {
                 SettingsConfigView()
             }
@@ -31,6 +33,7 @@ struct SettingsView: View {
         }
         // No fixed height: the window sizes itself to fit each tab
         .frame(width: 750)
+        .windowResizeAnchor(.top)
         .background(NSWindowAccessor(delegate: windowModel))
         .onReceive(NotificationCenter.default.publisher(for: NSWindow.didResizeNotification)) { notification in
             guard let window = notification.object as? NSWindow, window === windowModel.window else { return }
