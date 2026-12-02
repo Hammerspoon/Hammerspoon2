@@ -31,15 +31,6 @@ import JavaScriptCore
 /// ```
 @objc protocol HSOCRObservationAPI: HSTypeAPI, JSExport {
 
-    /// The Swift type name, for JavaScript introspection.
-    ///
-    /// - Example:
-    /// ```js
-    /// hs.ocr.recognizeText('/tmp/image.png')
-    ///     .then(result => console.log(result.observations[0].typeName)) // "HSOCRObservation"
-    /// ```
-    @objc var typeName: String { get }
-
     /// The recognized text string for this observation.
     ///
     /// - Example:

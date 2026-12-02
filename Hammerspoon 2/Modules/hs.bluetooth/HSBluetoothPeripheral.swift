@@ -38,9 +38,6 @@ import CoreBluetooth
 ///   - manufacturerData: {Uint8Array | null} Its manufacturer-specific data
 ///   - serviceData: {Record<string, Uint8Array>} Its service data, keyed by service UUID
 @objc protocol HSBluetoothPeripheralAPI: HSTypeAPI, JSExport {
-    /// The type name for JavaScript introspection. Always `"HSBluetoothPeripheral"`.
-    @objc var typeName: String { get }
-
     /// The peripheral's identifier, a UUID that macOS assigns in place of its Bluetooth address, which it doesn't reveal. It is stable on this Mac, but differs between Macs.
     /// - Example:
     /// ```js

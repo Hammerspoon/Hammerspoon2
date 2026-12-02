@@ -66,9 +66,6 @@ import SwiftUI
 ///   - [key]: {any} Any other fields, such as an `id`, which are passed back to `onContextMenuSelect` unchanged
 @objc protocol HSChooserAPI: HSTypeAPI, JSExport {
 
-    /// Read-only type identifier.
-    @objc var typeName: String { get }
-
     /// Stable UUID string for this chooser instance.
     @objc var identifier: String { get }
 

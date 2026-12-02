@@ -84,9 +84,6 @@ private class CameraCaptureDelegate: NSObject, AVCapturePhotoCaptureDelegate {
 /// ```
 @objc protocol HSCameraAPI: HSTypeAPI, JSExport {
 
-    /// The type name for JavaScript introspection. Always `"HSCamera"`.
-    @objc var typeName: String { get }
-
     /// The persistent unique identifier for this camera.
     /// - Example:
     /// ```js

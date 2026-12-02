@@ -9,15 +9,6 @@ import JavaScriptCore
 
 /// JavaScript-visible API for a translation session bound to a specific language pair.
 @objc protocol HSTranslationSessionAPI: HSTypeAPI, JSExport {
-    /// The Swift type name, for JavaScript introspection.
-    ///
-    /// - Example:
-    /// ```js
-    /// const session = hs.translation.session("en", "fr")
-    /// console.log(session.typeName) // "HSTranslationSession"
-    /// ```
-    @objc var typeName: String { get }
-
     /// BCP-47 identifier of the source language (e.g. `"en"`).
     ///
     /// - Example:

@@ -115,9 +115,6 @@ private func readICMPReply(fd: Int32, family: Int32,
 /// Create instances with `hs.network.ping()`.
 @objc protocol HSNetworkPingAPI: HSTypeAPI, JSExport {
 
-    /// Always `"HSNetworkPing"`.
-    @objc var typeName: String { get }
-
     /// The resolved IP address of the target, or `"<unresolved address>"` if DNS has not yet completed.
     /// - Example:
     /// ```js
