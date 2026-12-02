@@ -39,11 +39,6 @@ struct SettingsView: View {
             guard let window = notification.object as? NSWindow, window === windowModel.window else { return }
             windowModel.keepOnScreen()
         }
-        .onReceive(NotificationCenter.default.publisher(for: NSWindow.didChangeScreenNotification)) { notification in
-            guard let window = notification.object as? NSWindow, window === windowModel.window else { return }
-            windowModel.screenChanged()
-        }
-        .environment(windowModel)
         .onKeyPress { action in
             if action.key == "w" && action.modifiers == [.command] {
                 dismiss()
