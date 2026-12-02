@@ -45,6 +45,7 @@ import AppKit
 ///   - volume?: {number} The volume, from `0.0` (silent) to `1.0` (full volume)
 ///   - preDelay?: {number} Seconds to wait before speaking this utterance
 ///   - postDelay?: {number} Seconds to wait after speaking this utterance, before the next one
+///   - prefersAssistiveTechnologySettings?: {boolean} Whether to speak with the settings of a running assistive technology, such as VoiceOver's voice and rate, instead of the other options. Has no effect when no assistive technology is running
 /// - Typedef HSSpeechVoice: A text-to-speech voice installed on this Mac
 ///   - identifier: {string} The voice's unique identifier, which can be passed as the `voice` option
 ///   - name: {string} The voice's display name, e.g. `"Samantha"`
