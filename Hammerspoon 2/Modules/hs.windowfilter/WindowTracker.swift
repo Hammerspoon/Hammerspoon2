@@ -99,7 +99,8 @@ final class WindowTracker {
     }
 
     private struct TrackedWindow {
-        let element: UIElement
+        /// Can change while the window lives on: see `replaceElement(ofWindowWithID:with:)`
+        var element: UIElement
         let window: HSWindow
         var state: WindowState
         let createdAt: Double
@@ -509,8 +510,13 @@ final class WindowTracker {
             }
             return
         }
-        guard windows[id] == nil,
-              let state = Self.readState(of: element, app: app.app, id: id, currentSpaces: Self.currentSpaceIDs(),
+        if let tracked = windows[id] {
+            if tracked.state.pid == pid {
+                replaceElement(ofWindowWithID: id, with: element)
+            }
+            return
+        }
+        guard let state = Self.readState(of: element, app: app.app, id: id, currentSpaces: Self.currentSpaceIDs(),
                                          focusedWindowID: focusedWindowID, activePID: activePID) else { return }
 
         let now = Date().timeIntervalSince1970
@@ -530,7 +536,14 @@ final class WindowTracker {
 
     /// Records a window and registers for its notifications, without reporting it
     private func track(_ element: UIElement, state: WindowState, createdAt: Double, focusedAt: Double) {
-        guard let axClient, let app = apps[state.pid] else { return }
+        guard axClient != nil, let app = apps[state.pid] else { return }
+        listen(to: element, of: state)
+        windows[state.id] = TrackedWindow(element: element, window: AXObjectCache.shared.window(element: element, app: app.app, id: state.id), state: state, createdAt: createdAt, focusedAt: focusedAt, subroleFreshness: state.isVisible ? .fresh : .stale)
+        windowIDs[element] = state.id
+    }
+
+    private func listen(to element: UIElement, of state: WindowState) {
+        guard let axClient else { return }
         for notification in Self.windowNotifications {
             do {
                 try axClient.add(notification, element: element, pid: state.pid)
@@ -538,8 +551,27 @@ final class WindowTracker {
                 AKDebug("WindowTracker: \(state.appName) window \(state.id) doesn't support \(notification.rawValue): \(error)")
             }
         }
-        windows[state.id] = TrackedWindow(element: element, window: AXObjectCache.shared.window(element: element, app: app.app, id: state.id), state: state, createdAt: createdAt, focusedAt: focusedAt, subroleFreshness: state.isVisible ? .fresh : .stale)
-        windowIDs[element] = state.id
+    }
+
+    /// Moves a tracked window to a new element, keeping it tracked. Some applications replace a
+    /// window's element while keeping the window and its ID (Zoom does when a meeting starts), and
+    /// the new element's AXWindowCreated can arrive before the old one's AXUIElementDestroyed.
+    /// That would otherwise be ignored as a window already tracked, leaving the old element's
+    /// destruction to remove the window altogether (#563). Once moved, the old element's
+    /// notifications, its destruction included, are no longer listened to.
+    private func replaceElement(ofWindowWithID id: Int, with element: UIElement) {
+        guard var tracked = windows[id], let app = apps[tracked.state.pid] else { return }
+        AKDebug("WindowTracker: \(tracked.state.appName) window \(id) has a new accessibility element")
+        axClient?.removeAll(element: tracked.element)
+        windowIDs.removeValue(forKey: tracked.element)
+        listen(to: element, of: tracked.state)
+        tracked.element = element
+        windows[id] = tracked
+        windowIDs[element] = id
+        // Hands the window's HSWindow the new element too
+        _ = AXObjectCache.shared.window(element: element, app: app.app, id: id)
+        // The new element may differ from the old one (e.g. in its title)
+        settle(id)
     }
 
     private func windowDisappeared(_ id: Int) {
@@ -738,6 +770,24 @@ final class WindowTracker {
     func stopListening(toWindowWithID id: Int) {
         guard let tracked = windows[id] else { return }
         axClient?.removeAll(element: tracked.element)
+    }
+
+    /// Makes a tracked window's element `standIn` instead, no longer listening to the real one, as
+    /// if its application had since replaced the real element with a new one. For tests of
+    /// `replaceElement(ofWindowWithID:with:)`, with the real element playing the new one.
+    func substituteElement(ofWindowWithID id: Int, with standIn: UIElement) {
+        guard var tracked = windows[id] else { return }
+        axClient?.removeAll(element: tracked.element)
+        windowIDs.removeValue(forKey: tracked.element)
+        tracked.element = standIn
+        windows[id] = tracked
+        windowIDs[standIn] = id
+    }
+
+    /// Handles a notification as if the Accessibility API had delivered it, so tests can choose
+    /// the order notifications arrive in
+    func receive(_ notification: String, element: UIElement, pid: pid_t) {
+        handle(UIElement.AXNotification(rawValue: notification), element: element, pid: pid)
     }
 
     // MARK: - Reading state

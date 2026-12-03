@@ -926,6 +926,61 @@ struct HSWindowFilterIntegrationTests {
             harness.eval("wf.off('windowCreated', record); wf.off('windowDestroyed', record)")
         }
 
+        /// Some applications replace a window's element while keeping the window and its ID (Zoom
+        /// does when a meeting starts, #563). These make the tracker hold a stand-in element for a
+        /// real window, playing the element that's replaced, with the real one playing the new one,
+        /// and deliver the two notifications in each order they can arrive in.
+        private func trackUnderStandIn(_ harness: JSTestHarness) async throws -> (id: Int, real: UIElement, standIn: UIElement, pid: pid_t) {
+            listen(harness, to: ["windowCreated", "windowDestroyed", "windowTitleChanged"])
+            TestAppControl.openWindow()
+            let id = try #require(await createdWindowID(harness))
+            let pid = try #require(TestAppControl.pid)
+            let real = try #require(WindowTracker.shared.window(withID: id)?.element)
+            let standIn: UIElement = try #require(try real.attribute(.closeButton))
+            WindowTracker.shared.substituteElement(ofWindowWithID: id, with: standIn)
+            harness.eval("events = []")
+            return (id, real, standIn, pid)
+        }
+
+        @Test("a window whose new element is announced before its old one is destroyed stays tracked")
+        func testElementReplacedBeforeDestroyed() async throws {
+            let harness = makeHarness()
+            defer { TestAppControl.closeWindows() }
+            let (id, real, standIn, pid) = try await trackUnderStandIn(harness)
+
+            WindowTracker.shared.receive(kAXWindowCreatedNotification as String, element: real, pid: pid)
+            WindowTracker.shared.receive(kAXUIElementDestroyedNotification as String, element: standIn, pid: pid)
+            harness.expectTrue("wf.windows().some(w => w.id === \(id))")
+            harness.expectTrue("events.length === 0")
+
+            // Listening to the new element: its title change is reported. (After the refresh that
+            // replacing the element schedules, which would report it whether or not it was heard.)
+            try await Task.sleep(for: .seconds(1))
+            TestAppControl.retitleWindows(to: "Replaced")
+            #expect(await harness.waitForAsync(timeout: 3) {
+                harness.eval("events.includes('windowTitleChanged:\(id)')") as? Bool == true
+            })
+            harness.expectTrue("wf.windows().find(w => w.id === \(id)).title === 'Replaced'")
+            harness.eval("wf.off('windowCreated', record); wf.off('windowDestroyed', record); wf.off('windowTitleChanged', record)")
+            #expect(!harness.hasException)
+        }
+
+        @Test("a window whose old element is destroyed before its new one is announced is tracked again")
+        func testElementDestroyedBeforeReplaced() async throws {
+            let harness = makeHarness()
+            defer { TestAppControl.closeWindows() }
+            let (id, real, standIn, pid) = try await trackUnderStandIn(harness)
+
+            WindowTracker.shared.receive(kAXUIElementDestroyedNotification as String, element: standIn, pid: pid)
+            harness.expectTrue("events.includes('windowDestroyed:\(id)')")
+            harness.expectFalse("wf.windows().some(w => w.id === \(id))")
+            WindowTracker.shared.receive(kAXWindowCreatedNotification as String, element: real, pid: pid)
+            harness.expectTrue("events.includes('windowCreated:\(id)')")
+            harness.expectTrue("wf.windows().some(w => w.id === \(id))")
+            harness.eval("wf.off('windowCreated', record); wf.off('windowDestroyed', record); wf.off('windowTitleChanged', record)")
+            #expect(!harness.hasException)
+        }
+
         @Test("a filter with listeners keeps working after it's dropped and garbage is collected")
         func testUnreferencedFilterKeepsWorking() async {
             let harness = makeHarness()
