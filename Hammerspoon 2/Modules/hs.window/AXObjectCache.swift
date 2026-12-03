@@ -55,6 +55,7 @@ final class AXObjectCache {
         // A window whose ID can't be read can't be told apart from others
         guard id > 0 else { return HSWindow(element: element, app: app, id: id) }
         if let existing = windows[id]?.window, existing.app.resolvedPID == app.resolvedPID {
+            existing.adoptElement(element)
             return existing
         }
         let window = HSWindow(element: element, app: app, id: id)

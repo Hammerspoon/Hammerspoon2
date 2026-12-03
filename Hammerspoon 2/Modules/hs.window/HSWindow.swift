@@ -507,7 +507,9 @@ func captureWindowSnapshot(windowID: CGWindowID, keepTransparency: Bool) -> JSPr
         ]
     }
 
-    let element: UIElement
+    /// The window's accessibility element. Some apps (e.g. Qt ones, like Zoom) replace a window's
+    /// element while the window lives on, so `AXObjectCache` hands a window the newest one it finds
+    private(set) var element: UIElement
     let app: NSRunningApplication
     var id: Int = -1
 
@@ -533,10 +535,27 @@ func captureWindowSnapshot(windowID: CGWindowID, keepTransparency: Bool) -> JSPr
         AKGarbage("deinit of HSWindow: \(self.title ?? "unknown")")
     }
 
+    /// Switches to a newer element found for this window, if it's a different one. A newer
+    /// element that no longer reports a window ID (e.g. one held since before the app replaced
+    /// it) doesn't replace one that still does.
+    func adoptElement(_ newElement: UIElement) {
+        guard !CFEqual(newElement.element, element.element) else { return }
+        if WindowEnumerator.windowID(of: newElement) == 0, WindowEnumerator.windowID(of: element) != 0 {
+            return
+        }
+        AKDebug("HSWindow: window \(id) of \(app.localizedName ?? "unknown") has a new accessibility element")
+        element = newElement
+    }
+
     // MARK: - Basic Properties
 
     @objc var title: String? {
-        return try? element.attribute(.title)
+        do {
+            return try element.attribute(.title)
+        } catch {
+            AKDebug("HSWindow: couldn't read the title of window \(id) of \(app.localizedName ?? "unknown"): \(error)")
+            return nil
+        }
     }
 
     @objc var application: HSApplication? {
