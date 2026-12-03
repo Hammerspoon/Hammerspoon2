@@ -212,20 +212,20 @@ final class WindowTracker {
                 NSWorkspace.shared.runningApplications.filter { Self.isCandidate($0) && Self.refusesAccessibility($0) }
             }
         }
-        return apps.sorted { $0.processIdentifier < $1.processIdentifier }
+        return apps.sorted { $0.resolvedPID < $1.resolvedPID }
     }
 
     /// Whether an application refuses Accessibility requests outright
     private static func refusesAccessibility(_ app: NSRunningApplication) -> Bool {
         var value: CFTypeRef?
-        let error = unsafe AXUIElementCopyAttributeValue(AXUIElementCreateApplication(app.processIdentifier),
+        let error = unsafe AXUIElementCopyAttributeValue(AXUIElementCreateApplication(app.resolvedPID),
                                                          kAXWindowsAttribute as CFString, &value)
         return error == .apiDisabled
     }
 
     /// Remembers that an application has turned Accessibility off, telling subscribers if `announce`
     private func applicationRefused(_ app: NSRunningApplication, announce: Bool) {
-        let pid = app.processIdentifier
+        let pid = app.resolvedPID
         guard inaccessibleApps[pid] == nil else { return }
         inaccessibleApps[pid] = app
         AKDebug("WindowTracker: \(app.localizedName ?? "PID \(pid)") has turned Accessibility off; not asking again until it quits")
@@ -263,7 +263,7 @@ final class WindowTracker {
         return withShortTimeout {
             Self.readState(of: window.element, app: window.app, id: window.id,
                            currentSpaces: Self.currentSpaceIDs(), focusedWindowID: focusedID,
-                           activePID: frontmost?.processIdentifier)
+                           activePID: frontmost?.resolvedPID)
         }
     }
 
@@ -285,7 +285,7 @@ final class WindowTracker {
         func observe(_ name: Notification.Name, _ action: @escaping @MainActor (WindowTracker, NSRunningApplication) -> Void) {
             workspaceObservers.append(center.addObserver(forName: name, object: nil, queue: .main) { [weak self] notification in
                 guard let app = notification.userInfo?[NSWorkspace.applicationUserInfoKey] as? NSRunningApplication else { return }
-                let pid = app.processIdentifier
+                let pid = app.resolvedPID
                 MainActor.assumeIsolated {
                     // An application that has quit may no longer be found by its PID; one that's
                     // tracked, or remembered as refusing, still has to be cleaned up
@@ -297,10 +297,10 @@ final class WindowTracker {
             })
         }
         observe(NSWorkspace.didLaunchApplicationNotification) { $0.watch($1, attempt: 0, announce: true) }
-        observe(NSWorkspace.didTerminateApplicationNotification) { $0.applicationTerminated($1.processIdentifier) }
+        observe(NSWorkspace.didTerminateApplicationNotification) { $0.applicationTerminated($1.resolvedPID) }
         observe(NSWorkspace.didActivateApplicationNotification) { $0.applicationActivated($1) }
-        observe(NSWorkspace.didHideApplicationNotification) { $0.applicationHiddenChanged($1.processIdentifier, hidden: true) }
-        observe(NSWorkspace.didUnhideApplicationNotification) { $0.applicationHiddenChanged($1.processIdentifier, hidden: false) }
+        observe(NSWorkspace.didHideApplicationNotification) { $0.applicationHiddenChanged($1.resolvedPID, hidden: true) }
+        observe(NSWorkspace.didUnhideApplicationNotification) { $0.applicationHiddenChanged($1.resolvedPID, hidden: false) }
         workspaceObservers.append(center.addObserver(forName: NSWorkspace.activeSpaceDidChangeNotification, object: nil, queue: .main) { [weak self] _ in
             MainActor.assumeIsolated { self?.scheduleRefresh() }
         })
@@ -369,7 +369,7 @@ final class WindowTracker {
     /// windows to `start()`, which already has them. An application that has turned
     /// Accessibility off isn't asked again until it quits; with `announce`, that's reported too.
     private func watch(_ app: NSRunningApplication, attempt: Int, announce: Bool) {
-        let pid = app.processIdentifier
+        let pid = app.resolvedPID
         guard let axClient, apps[pid] == nil, inaccessibleApps[pid] == nil, Self.isCandidate(app) else { return }
         retryTasks.removeValue(forKey: pid)?.cancel()
 
@@ -415,7 +415,7 @@ final class WindowTracker {
     private func syncFocusedWindow(of app: NSRunningApplication) {
         let focused = withShortTimeout { Self.focusedWindowID(of: app) }
         if let focused, windows[focused] == nil, let element = Self.focusedWindowElement(of: app) {
-            windowAppeared(element, pid: app.processIdentifier)
+            windowAppeared(element, pid: app.resolvedPID)
         }
         setFocusedWindow(focused)
     }
@@ -434,7 +434,7 @@ final class WindowTracker {
     }
 
     private func applicationActivated(_ app: NSRunningApplication) {
-        let pid = app.processIdentifier
+        let pid = app.resolvedPID
         let previous = activePID
         activePID = pid
         if apps[pid] == nil {
@@ -499,7 +499,7 @@ final class WindowTracker {
     /// moment it's created, so this retries a few times, as Hammerspoon 1 did.
     private func windowAppeared(_ element: UIElement, pid: pid_t, announce: Bool = true, attempt: Int = 0) {
         guard windowIDs[element] == nil, let app = apps[pid] else { return }
-        guard (try? element.role()) == .window else { return }
+        guard WindowRole.isWindow(element) else { return }
 
         let id = Int(WindowEnumerator.windowID(of: element))
         guard id > 0 else {
@@ -804,7 +804,7 @@ final class WindowTracker {
     }
 
     static func focusedWindowElement(of app: NSRunningApplication) -> UIElement? {
-        guard let axApp = Application(app) else { return nil }
+        guard let axApp = Application(resolving: app) else { return nil }
         return try? axApp.attribute(.focusedWindow)
     }
 
@@ -817,7 +817,7 @@ final class WindowTracker {
     /// Reads everything about a window. Nil if it can't be read at all, e.g. because it's gone.
     static func readState(of element: UIElement, app: NSRunningApplication, id: Int, currentSpaces: Set<Int>?,
                           focusedWindowID: Int?, activePID: pid_t?) -> WindowState? {
-        guard let role = try? element.role(), role == .window else { return nil }
+        guard WindowRole.isWindow(element) else { return nil }
 
         let frame: CGRect = (try? element.attribute(.frame)) ?? .zero
         let screen = HSWindow.screen(containing: frame)
@@ -833,7 +833,7 @@ final class WindowTracker {
 
         return WindowState(
             id: id,
-            pid: app.processIdentifier,
+            pid: app.resolvedPID,
             appName: app.localizedName ?? "",
             bundleID: app.bundleIdentifier,
             title: (try? element.attribute(.title)) ?? "",
@@ -847,7 +847,7 @@ final class WindowTracker {
             hasTitlebar: zoomButton != nil,
             isOnCurrentSpace: isOnCurrentSpace,
             isFocused: id == focusedWindowID,
-            isAppActive: app.processIdentifier == activePID
+            isAppActive: app.resolvedPID == activePID
         )
     }
 
@@ -875,7 +875,7 @@ final class WindowTracker {
         @MainActor
         init() {
             let frontmost = NSWorkspace.shared.frontmostApplication
-            activePID = frontmost?.processIdentifier
+            activePID = frontmost?.resolvedPID
             focusedWindowID = frontmost.flatMap { WindowTracker.focusedWindowID(of: $0) }
             apps = NSWorkspace.shared.runningApplications.filter(WindowTracker.isCandidate)
 

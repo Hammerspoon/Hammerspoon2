@@ -141,7 +141,7 @@ enum HSMissionControl {
         for bundleID in ownerBundleIDs {
             guard let app = NSRunningApplication.runningApplications(withBundleIdentifier: bundleID).first else { continue }
             var groups: [AXUIElement] = []
-            for child in children(of: AXUIElementCreateApplication(app.processIdentifier)) {
+            for child in children(of: AXUIElementCreateApplication(app.resolvedPID)) {
                 switch identifier(of: child) {
                 case "mc.display": groups.append(child)
                 case "mc": groups += children(of: child).filter { identifier(of: $0) == "mc.display" }

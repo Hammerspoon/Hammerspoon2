@@ -273,7 +273,7 @@ class HSApplicationWatcherObject {
     }
 
     @objc func fromPID(_ pid: Int) -> HSApplication? {
-        return NSWorkspace.shared.runningApplications.first(where: { $0.processIdentifier == pid })?.asHSApplication()
+        return NSWorkspace.shared.runningApplications.first(where: { $0.resolvedPID == pid })?.asHSApplication()
     }
 
     @objc func frontmost() -> HSApplication? {

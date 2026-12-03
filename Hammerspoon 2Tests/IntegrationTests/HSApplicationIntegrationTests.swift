@@ -997,4 +997,15 @@ extension HSApplicationTests {
             #expect(!harness.hasException)
         }
     }
+
+    /// An application LaunchServices reports with a PID of -1 (e.g. GNU Emacs, whose executable is
+    /// a launcher that execs another) can't be made in a test, so this checks the search for its
+    /// real PID against the test host's own process, whose PID is known
+    @Suite("Lost PID resolution")
+    struct LostPIDResolutionTests {
+        @Test("The search for a lost PID finds the application's process")
+        func testFindsOwnProcess() {
+            #expect(LostPIDResolver.pid(of: NSRunningApplication.current) == getpid())
+        }
+    }
 }

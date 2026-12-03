@@ -116,7 +116,7 @@ final class AXObserverHub {
         // notification itself needn't cross into the main actor.
         terminationObserver = NSWorkspace.shared.notificationCenter.addObserver(forName: NSWorkspace.didTerminateApplicationNotification, object: nil, queue: .main) { [weak self] notification in
             guard let app = notification.userInfo?[NSWorkspace.applicationUserInfoKey] as? NSRunningApplication else { return }
-            let pid = app.processIdentifier
+            let pid = app.resolvedPID
             MainActor.assumeIsolated {
                 self?.forgetProcess(pid)
             }

@@ -620,7 +620,7 @@ import AXSwift
 
     @objc private func applicationDidTerminate(_ notification: Notification) {
         guard let app = notification.userInfo?[NSWorkspace.applicationUserInfoKey] as? NSRunningApplication else { return }
-        handleApplicationTerminated(pid: app.processIdentifier)
+        handleApplicationTerminated(pid: app.resolvedPID)
     }
 
     /// Drops every watcher, and its AX registrations, for a process that has quit.

@@ -996,4 +996,29 @@ extension HSWindowIntegrationTests {
             #expect(!harness.hasException)
         }
     }
+
+    /// GNU Emacs reports its windows' role as AXTextField. Emacs can't run in a test, so these
+    /// check the decision on the values a live element would give.
+    @Suite("Misreported window roles")
+    struct WindowRoleTests {
+        @Test("An Emacs text field with a window's subrole is a window", arguments: ["AXStandardWindow", "AXDialog"])
+        func testEmacsWindowIsWindow(subrole: String) {
+            #expect(WindowRole.correctedRole(role: "AXTextField", subrole: subrole, bundleID: "org.gnu.Emacs") == "AXWindow")
+        }
+
+        @Test("An Emacs text field without a window's subrole stays a text field", arguments: [nil, "AXSearchField", "AXFloatingWindow"])
+        func testEmacsTextFieldStaysTextField(subrole: String?) {
+            #expect(WindowRole.correctedRole(role: "AXTextField", subrole: subrole, bundleID: "org.gnu.Emacs") == "AXTextField")
+        }
+
+        @Test("Another app's text field with a window's subrole stays a text field", arguments: ["com.apple.TextEdit", nil])
+        func testOtherAppTextFieldStaysTextField(bundleID: String?) {
+            #expect(WindowRole.correctedRole(role: "AXTextField", subrole: "AXStandardWindow", bundleID: bundleID) == "AXTextField")
+        }
+
+        @Test("Other roles are left alone", arguments: ["AXWindow", "AXButton", nil])
+        func testOtherRolesUnchanged(role: String?) {
+            #expect(WindowRole.correctedRole(role: role, subrole: "AXStandardWindow", bundleID: "org.gnu.Emacs") == role)
+        }
+    }
 }
