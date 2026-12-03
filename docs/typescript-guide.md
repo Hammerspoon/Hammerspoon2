@@ -243,10 +243,12 @@ hs.window.focusedWindow() // Correct — and autocompleted for you.
 
 ## Event name types
 
-Every module that emits events through `on()`, `off()` and `once()` declares its event names as a
-named type, e.g. `HSPowerEvent` for `hs.power` or `HSWindowFilterEvent` for a window filter. Each
-module's API reference lists them under **Event Types**. They're plain unions of strings, so you can
-use them in your own types, such as a table of handlers keyed by event:
+Modules whose `on()`, `off()` and `once()` take a fixed set of event names declare them as a named
+type, e.g. `HSPowerEvent` for `hs.power` or `HSWindowFilterEvent` for a window filter. Each
+module's API reference lists them under **Event Types**. (`hs.userdefaults` and
+`hs.distributednotifications` have none, as their event names are whatever preference keys or
+notification names you choose.) They're plain unions of strings, so you can use them in your own
+types, such as a table of handlers keyed by event:
 
 ```typescript
 const powerHandlers: Partial<Record<HSPowerEvent, () => void>> = {

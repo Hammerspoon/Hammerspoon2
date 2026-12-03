@@ -27,19 +27,40 @@ function parseSwiftEventEnums(source) {
         let lineStart = i;
         const values = new Set();
         const readLine = (line) => {
-            const caseMatch = line.match(/^\s*case\s+(.+)$/);
+            const caseMatch = withoutComments(line).match(/^\s*case\s+(.+)$/);
             if (!caseMatch) return;
             for (const part of caseMatch[1].split(',')) {
                 const m = part.trim().match(/^(\w+)(?:\s*=\s*"((?:[^"\\]|\\.)*)")?/);
                 if (m) values.add(m[2] !== undefined ? m[2] : m[1]);
             }
         };
+        // Braces inside comments and string literals don't open or close anything
+        let inBlockComment = false;
         while (i < source.length && depth > 0) {
             const ch = source[i];
-            if (ch === '{') depth++;
-            else if (ch === '}') depth--;
-            else if (ch === '\n') {
-                if (depth === 1) readLine(source.slice(lineStart, i));
+            if (inBlockComment) {
+                if (ch === '*' && source[i + 1] === '/') {
+                    inBlockComment = false;
+                    i++;
+                }
+            } else if (ch === '/' && source[i + 1] === '/') {
+                while (i + 1 < source.length && source[i + 1] !== '\n') i++;
+            } else if (ch === '/' && source[i + 1] === '*') {
+                inBlockComment = true;
+                i++;
+            } else if (ch === '"') {
+                i++;
+                while (i < source.length && source[i] !== '"' && source[i] !== '\n') {
+                    if (source[i] === '\\') i++;
+                    i++;
+                }
+            } else if (ch === '{') {
+                depth++;
+            } else if (ch === '}') {
+                depth--;
+            }
+            if (source[i] === '\n') {
+                if (depth === 1 && !inBlockComment) readLine(source.slice(lineStart, i));
                 lineStart = i + 1;
             }
             i++;
@@ -48,6 +69,32 @@ function parseSwiftEventEnums(source) {
         enums.push({ name: match[1], values, lineNumber });
     }
     return enums;
+}
+
+/**
+ * A line of Swift with any trailing `//` or `/* ... *\/` comment removed, leaving string literals
+ * (which may contain either) intact.
+ */
+function withoutComments(line) {
+    let out = '';
+    for (let i = 0; i < line.length; i++) {
+        const ch = line[i];
+        if (ch === '"') {
+            let j = i + 1;
+            while (j < line.length && line[j] !== '"') j += line[j] === '\\' ? 2 : 1;
+            out += line.slice(i, j + 1);
+            i = j;
+        } else if (ch === '/' && line[i + 1] === '/') {
+            break;
+        } else if (ch === '/' && line[i + 1] === '*') {
+            const end = line.indexOf('*/', i + 2);
+            if (end === -1) break;
+            i = end + 1;
+        } else {
+            out += ch;
+        }
+    }
+    return out;
 }
 
 /**

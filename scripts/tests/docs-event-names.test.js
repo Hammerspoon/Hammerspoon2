@@ -55,3 +55,22 @@ test('event methods are found on the module and its types, flagging ones missing
         ['HSBar', 'once', 'HSBarEvent'],
     ]);
 });
+
+test('braces and commas in comments and strings don\'t change an enum\'s cases', () => {
+    const source = [
+        'nonisolated enum HSFooEvent: String, HSEventName {',
+        '    case added // fires on {',
+        '    case removed /* } */, changed // not, these',
+        '    /* a block comment',
+        '       case notACase }',
+        '    */',
+        '    case braced = "{"',
+        '    case quoted = "a } b"',
+        '    case last',
+        '}',
+        'enum Other: String, HSEventName { case x }',
+    ].join('\n');
+    const enums = parseSwiftEventEnums(source);
+    assert.deepEqual(enums.map((e) => e.name), ['HSFooEvent', 'Other']);
+    assert.deepEqual([...enums[0].values], ['added', 'removed', 'changed', '{', 'a } b', 'last']);
+});
