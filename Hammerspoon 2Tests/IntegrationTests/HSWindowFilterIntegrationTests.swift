@@ -905,6 +905,23 @@ struct HSWindowFilterIntegrationTests {
             #expect(!harness.hasException)
         }
 
+        /// NSWorkspace posts no launch notification for an agent, so one launched after the tracker
+        /// started used to be ignored until Hammerspoon restarted (#567)
+        @Test("an agent application launched while a filter is listening has its window tracked")
+        func testAgentLaunchedLaterIsTracked() async throws {
+            let harness = makeHarness(rule: "win.pid === globalThis.agentPID")
+            listen(harness, to: ["windowCreated"])
+            defer { harness.eval("wf.off('windowCreated', record)") }
+
+            let agent = try #require(await TestAppControl.launch(detail: "Launched as an agent after the window filter started", asAgent: true))
+            defer { agent.forceTerminate() }
+            harness.eval("globalThis.agentPID = \(agent.processIdentifier)")
+
+            #expect(await harness.waitForAsync(timeout: 5) { harness.eval("wf.windows().length > 0") as? Bool == true },
+                    "the agent's window was never tracked")
+            #expect(!harness.hasException)
+        }
+
         @Test("a window that goes without a notification is found gone by the next sweep")
         func testSweepFindsLostWindow() async throws {
             let harness = makeHarness()

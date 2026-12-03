@@ -19,8 +19,9 @@ import AppKit
 /// Tests send commands as a distributed notification with this name. `userInfo`:
 /// `command` is `show` (with `test` and `detail`), `newWindow` (with `minimizable` "1" for a window
 /// that can be minimized), `fullScreenWindow`, `closeWindows`,
-/// `retitleWindows` (with `title`) or `revertMainOnActivate` (with `title`); `pid` is the copy it is meant
-/// for, since several can run at once.
+/// `retitleWindows` (with `title`), `revertMainOnActivate` (with `title`) or `setActivationPolicy`
+/// (with `policy`: `regular`, `accessory` or `prohibited`); `pid` is the copy it is meant for, since
+/// several can run at once.
 let commandNotification = Notification.Name("net.tenshu.Hammerspoon-2.TestApp.command")
 
 final class AppDelegate: NSObject, NSApplicationDelegate {
@@ -65,8 +66,15 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         case "closeWindows": closeExtraWindows()
         case "revertMainOnActivate": revertTitle = info?["title"] as? String
         case "retitleWindows": extraWindows.forEach { $0.title = info?["title"] as? String ?? "" }
+        case "setActivationPolicy": setActivationPolicy(info?["policy"] as? String)
         default: break
         }
+    }
+
+    private func setActivationPolicy(_ name: String?) {
+        let policies: [String: NSApplication.ActivationPolicy] = ["regular": .regular, "accessory": .accessory, "prohibited": .prohibited]
+        guard let name, let policy = policies[name] else { return }
+        NSApp.setActivationPolicy(policy)
     }
 
     private func show(test: String?, detail: String?) {

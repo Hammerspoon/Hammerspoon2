@@ -227,6 +227,7 @@ import AXSwift
 
     // This module's registrations with the shared, process-wide AX observers
     private var axClient: AXObserverHub.Client?
+    private var terminationSubscription: RunningApplicationsMonitor.Subscription?
 
     // Identifies a single watcher: a specific element and notification pair
     private struct WatcherKey: Hashable {
@@ -333,9 +334,12 @@ import AXSwift
             self?.handleNotification(element: element, notification: notification)
         }
 
-        // Drop the watchers of an application that quits (issue #299). Selector-based rather
-        // than block-based, so the notification's userInfo needn't cross a @Sendable closure.
-        NSWorkspace.shared.notificationCenter.addObserver(self, selector: #selector(applicationDidTerminate(_:)), name: NSWorkspace.didTerminateApplicationNotification, object: nil)
+        // Drop the watchers of an application that quits (issue #299), whatever its activation
+        // policy: NSWorkspace's notification is only posted for regular applications (#567)
+        terminationSubscription = RunningApplicationsMonitor.shared.subscribe { [weak self] event in
+            guard event.kind == .didTerminate else { return }
+            self?.handleApplicationTerminated(pid: event.application.resolvedPID)
+        }
 
         AKGarbage("Init of \(self.moduleName)")
     }
@@ -354,7 +358,8 @@ import AXSwift
     }
 
     func shutdown() {
-        NSWorkspace.shared.notificationCenter.removeObserver(self, name: NSWorkspace.didTerminateApplicationNotification, object: nil)
+        terminationSubscription?.cancel()
+        terminationSubscription = nil
 
         // Clean up all watchers, and with them this module's AX registrations
         axClient?.invalidate()
@@ -616,11 +621,6 @@ import AXSwift
             _ = _watcherEmitter?.invokeMethod("_forget", withArguments: [HSAXElement(element: key.element), key.notification])
         }
         AKDebug("hs.ax: Automatically removed \(dropped.count) watcher\(dropped.count == 1 ? "" : "s") for a destroyed element or terminated application")
-    }
-
-    @objc private func applicationDidTerminate(_ notification: Notification) {
-        guard let app = notification.userInfo?[NSWorkspace.applicationUserInfoKey] as? NSRunningApplication else { return }
-        handleApplicationTerminated(pid: app.resolvedPID)
     }
 
     /// Drops every watcher, and its AX registrations, for a process that has quit.

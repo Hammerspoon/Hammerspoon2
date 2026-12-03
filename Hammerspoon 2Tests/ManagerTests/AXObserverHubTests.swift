@@ -144,6 +144,28 @@ struct AXObserverHubTests {
         #expect(count == 0)
     }
 
+    /// NSWorkspace posts no termination notification for an agent (#567), so this relies on
+    /// RunningApplicationsMonitor
+    @Test("an agent application's observer is dropped when it quits")
+    func testAgentTerminationForgetsProcess() async throws {
+        let agent = try #require(await TestAppControl.launch(detail: "Quits while observed; its observer must go", asAgent: true))
+        defer { agent.forceTerminate() }
+        let pid = agent.processIdentifier
+        let client = hub.makeClient { _, _, _ in }
+        defer { client.invalidate() }
+
+        try client.add(windowCreated, element: UIElement(AXUIElementCreateApplication(pid)), pid: pid)
+        #expect(hub.hasObserver(for: pid))
+
+        agent.terminate()
+        let deadline = Date().addingTimeInterval(5)
+        while hub.hasObserver(for: pid), Date() < deadline {
+            try await Task.sleep(for: .milliseconds(50))
+        }
+        #expect(!hub.hasObserver(for: pid))
+        #expect(client.registrationCount == 0)
+    }
+
     @Test("a registration that AX refuses throws, and leaves no observer behind")
     func testFailedRegistrationLeavesNothing() {
         // No process has this PID, so AX can't register anything for it
