@@ -55,30 +55,30 @@ nonisolated struct WindowState: Equatable {
 /// The events a window filter emits, both those about windows and the ones about the filter's
 /// own set of allowed windows
 nonisolated enum HSWindowFilterEvent: String, HSEventName {
-    case windowCreated
-    case windowDestroyed
-    case windowMoved
-    case windowFullscreened
-    case windowUnfullscreened
-    case windowMinimized
-    case windowUnminimized
-    case windowHidden
-    case windowUnhidden
-    case windowVisible
-    case windowNotVisible
-    case windowOnScreen
-    case windowNotOnScreen
-    case windowInCurrentSpace
-    case windowNotInCurrentSpace
-    case windowFocused
-    case windowUnfocused
-    case windowTitleChanged
+    case windowCreated // A window was created
+    case windowDestroyed // A window was destroyed. Only its `id` can still be read
+    case windowMoved // A window was moved or resized, including going fullscreen
+    case windowFullscreened // A window went fullscreen
+    case windowUnfullscreened // A window left fullscreen
+    case windowMinimized // A window was minimized
+    case windowUnminimized // A window was unminimized
+    case windowHidden // A window's application was hidden
+    case windowUnhidden // A window's application was unhidden
+    case windowVisible // A window became visible: neither minimized nor hidden
+    case windowNotVisible // A window stopped being visible: it was minimized or hidden
+    case windowOnScreen // A window came on screen: visible, and in a Space currently shown
+    case windowNotOnScreen // A window went off screen
+    case windowInCurrentSpace // A window is now in a Space currently shown
+    case windowNotInCurrentSpace // A window is no longer in a Space currently shown
+    case windowFocused // A window gained focus
+    case windowUnfocused // A window lost focus
+    case windowTitleChanged // A window's title changed
     // About the filter's set of allowed windows
-    case windowAllowed
-    case windowRejected
-    case hasWindow
-    case hasNoWindows
-    case windowsChanged
+    case windowAllowed // A window is now allowed, emitted before any other event about it
+    case windowRejected // A window is no longer allowed, or was destroyed, emitted after the events that caused it
+    case hasWindow // The filter allows a window, having allowed none
+    case hasNoWindows // The filter no longer allows any windows
+    case windowsChanged // The set of allowed windows changed
 
     /// The events a window's change from `old` to `new` amounts to, in the order they're
     /// emitted. `old` is nil for a new window, `new` is nil for one that has gone.

@@ -142,7 +142,7 @@ import Network
     ///
     /// A client with listeners stays alive until you remove them or call `destroy()`.
     /// - Parameters:
-    ///   - event: {"connected" | "disconnected" | "message"} The event to listen for
+    ///   - event: {HSMQTTClientEvent} The event to listen for
     ///   - listener: {(arg?: string | null | {topic: string, payload: string, bytes: Uint8Array, qos: number, retain: boolean, duplicate: boolean}) => void} Called when the event occurs
     /// - Throws: true
     /// - Example:
@@ -158,7 +158,7 @@ import Network
 
     /// Remove a previously registered listener for this client's events.
     /// - Parameters:
-    ///   - event: {"connected" | "disconnected" | "message"} The event the listener was registered for
+    ///   - event: {HSMQTTClientEvent} The event the listener was registered for
     ///   - listener: The function originally passed to `on`
     /// - Example:
     /// ```js
@@ -168,7 +168,7 @@ import Network
 
     /// Register a listener that fires at most once for one of this client's events.
     /// - Parameters:
-    ///   - event: {"connected" | "disconnected" | "message"} The event to listen for
+    ///   - event: {HSMQTTClientEvent} The event to listen for
     ///   - listener: {(arg?: string | null | {topic: string, payload: string, bytes: Uint8Array, qos: number, retain: boolean, duplicate: boolean}) => void} Called once, then automatically removed
     /// - Throws: true
     /// - Example:
@@ -205,7 +205,9 @@ import Network
 
 /// Events emitted by an HSMQTTClient's watcher
 nonisolated enum HSMQTTClientEvent: String, HSEventName {
-    case connected, disconnected, message
+    case connected // The client connected to the broker, including when it reconnects by itself
+    case disconnected // The client's connection to the broker closed
+    case message // A message arrived on a topic the client subscribed to
 }
 
 @_documentation(visibility: private)

@@ -207,7 +207,7 @@ import CoreBluetooth
     ///
     /// A peripheral with listeners keeps working after you drop your reference to it.
     /// - Parameters:
-    ///   - event: {"connected" | "disconnected" | "value"} The event to listen for
+    ///   - event: {HSBluetoothPeripheralEvent} The event to listen for
     ///   - listener: {(service?: string, characteristic?: string, value?: Uint8Array) => void} Called when the event occurs
     /// - Throws: true
     /// - Example:
@@ -222,7 +222,7 @@ import CoreBluetooth
 
     /// Remove a previously registered listener for this peripheral's events.
     /// - Parameters:
-    ///   - event: {"connected" | "disconnected" | "value"} The event the listener was registered for
+    ///   - event: {HSBluetoothPeripheralEvent} The event the listener was registered for
     ///   - listener: The function originally passed to `on`
     /// - Example:
     /// ```js
@@ -232,7 +232,7 @@ import CoreBluetooth
 
     /// Register a listener that fires at most once for one of this peripheral's events.
     /// - Parameters:
-    ///   - event: {"connected" | "disconnected" | "value"} The event to listen for
+    ///   - event: {HSBluetoothPeripheralEvent} The event to listen for
     ///   - listener: {(service?: string, characteristic?: string, value?: Uint8Array) => void} Called once, then automatically removed
     /// - Throws: true
     /// - Example:
@@ -278,7 +278,9 @@ import CoreBluetooth
 
 /// Events emitted by a single HSBluetoothPeripheral's watcher
 nonisolated enum HSBluetoothPeripheralEvent: String, HSEventName {
-    case connected, disconnected, value
+    case connected // Hammerspoon's connection to the peripheral opened
+    case disconnected // Hammerspoon's connection to the peripheral closed
+    case value // A characteristic you subscribed to has a new value
 }
 
 /// What CoreBluetooth has told us about one BLE peripheral. The module keeps one per peripheral

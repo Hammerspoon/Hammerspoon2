@@ -239,11 +239,19 @@ import IOKit.pwr_mgt
 /// Events emitted by hs.power's two watchers: `change` comes from the battery watcher, every
 /// other case from the system power/session event watcher.
 nonisolated enum HSPowerEvent: String, HSEventName {
-    case screensDidSleep, screensDidWake, screensDidLock, screensDidUnlock
-    case screensaverDidStart, screensaverDidStop, screensaverWillStop
-    case systemWillSleep, systemDidWake, systemWillPowerOff
-    case sessionDidBecomeActive, sessionDidResignActive
-    case change
+    case screensDidSleep // The displays went to sleep
+    case screensDidWake // The displays woke up
+    case screensDidLock // The screen was locked
+    case screensDidUnlock // The screen was unlocked
+    case screensaverDidStart // The screensaver started
+    case screensaverDidStop // The screensaver stopped
+    case screensaverWillStop // The screensaver is about to stop
+    case systemWillSleep // The Mac is about to sleep
+    case systemDidWake // The Mac woke from sleep
+    case systemWillPowerOff // The user is logging out, or the Mac is about to shut down or restart
+    case sessionDidBecomeActive // This user's session became the active one again, after fast user switching
+    case sessionDidResignActive // Fast user switching moved to another user's session
+    case change // The battery state changed. Read `hs.power.batteryInfo()` for the new state
 }
 
 @safe @_documentation(visibility: private)

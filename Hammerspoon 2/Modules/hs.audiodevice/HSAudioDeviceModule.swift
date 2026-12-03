@@ -147,11 +147,11 @@ import JavaScriptCore
 /// System-level events emitted by hs.audiodevice's watcher. The raw values are the historical
 /// CoreAudio-selector-style names, kept for compatibility with Hammerspoon v1.
 nonisolated enum HSAudioDeviceEvent: String, HSEventName {
-    case defaultOutputChanged = "dOut"
-    case defaultInputChanged = "dIn"
-    case defaultSystemOutputChanged = "dSErr"
-    case deviceAdded = "dev+"
-    case deviceRemoved = "dev-"
+    case defaultOutputChanged = "dOut" // The default output device changed
+    case defaultInputChanged = "dIn" // The default input device changed
+    case defaultSystemOutputChanged = "dSErr" // The device for alerts and sound effects changed
+    case deviceAdded = "dev+" // An audio device was added
+    case deviceRemoved = "dev-" // An audio device was removed
 }
 
 @safe @_documentation(visibility: private)

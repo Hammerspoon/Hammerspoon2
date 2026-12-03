@@ -434,7 +434,7 @@ import AppKit
 
 /// Events emitted by hs.pasteboard's watcher
 nonisolated enum HSPasteboardEvent: String, HSEventName {
-    case change
+    case change // The pasteboard's contents changed
 }
 
 @_documentation(visibility: private)

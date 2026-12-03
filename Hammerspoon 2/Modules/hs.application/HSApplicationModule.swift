@@ -155,7 +155,13 @@ import UniformTypeIdentifiers
 
 /// Events emitted by hs.application's watcher
 nonisolated enum HSApplicationEvent: String, HSEventName {
-    case willLaunch, didLaunch, didTerminate, didHide, didUnhide, didActivate, didDeactivate
+    case willLaunch // An application is about to launch
+    case didLaunch // An application finished launching
+    case didTerminate // An application quit
+    case didHide // An application was hidden
+    case didUnhide // An application was unhidden
+    case didActivate // An application became the frontmost application
+    case didDeactivate // An application stopped being the frontmost application
 }
 
 class HSApplicationWatcherObject {

@@ -487,7 +487,7 @@ private func caDataSourceName(_ objectID: AudioObjectID,
     /// report it, as ``isInUse`` and ``jackConnected`` do.
     ///
     /// - Parameters:
-    ///   - event: {"vmout" | "vmin" | "mout" | "min" | "rate" | "dsout" | "dsin" | "balance" | "inUse" | "jack" | "config"} The event to listen for
+    ///   - event: {HSAudioDevicePropertyEvent} The event to listen for
     ///   - listener: {(value?: number | boolean | {id: number, name: string} | null) => void} Called when the event occurs, with the new value of the property that changed (see above); for `"config"` it is passed nothing
     /// - Throws: true
     /// - Example:
@@ -507,7 +507,7 @@ private func caDataSourceName(_ objectID: AudioObjectID,
 
     /// Remove a previously registered per-device event listener.
     /// - Parameters:
-    ///   - event: {"vmout" | "vmin" | "mout" | "min" | "rate" | "dsout" | "dsin" | "balance" | "inUse" | "jack" | "config"} The event the listener was registered for
+    ///   - event: {HSAudioDevicePropertyEvent} The event the listener was registered for
     ///   - listener: The function originally passed to `on`
     /// - Example:
     /// ```js
@@ -517,7 +517,7 @@ private func caDataSourceName(_ objectID: AudioObjectID,
 
     /// Register a listener that fires at most once for a per-device event.
     /// - Parameters:
-    ///   - event: {"vmout" | "vmin" | "mout" | "min" | "rate" | "dsout" | "dsin" | "balance" | "inUse" | "jack" | "config"} The event to listen for
+    ///   - event: {HSAudioDevicePropertyEvent} The event to listen for
     ///   - listener: {(value?: number | boolean | {id: number, name: string} | null) => void} Called once, then automatically removed. Passed the new value, as for `on()`
     /// - Throws: true
     /// - Example:
@@ -575,17 +575,17 @@ private func caDataSourceName(_ objectID: AudioObjectID,
 
 /// Per-device property-change events emitted by an HSAudioDevice's watcher
 nonisolated enum HSAudioDevicePropertyEvent: String, HSEventName {
-    case outputVolume = "vmout"
-    case inputVolume = "vmin"
-    case outputMute = "mout"
-    case inputMute = "min"
-    case sampleRate = "rate"
-    case outputDataSource = "dsout"
-    case inputDataSource = "dsin"
-    case balance = "balance"
-    case inUse = "inUse"
-    case jack = "jack"
-    case configuration = "config"
+    case outputVolume = "vmout" // The device's output volume changed
+    case inputVolume = "vmin" // The device's input volume changed
+    case outputMute = "mout" // The device's output was muted or unmuted
+    case inputMute = "min" // The device's input was muted or unmuted
+    case sampleRate = "rate" // The device's sample rate changed
+    case outputDataSource = "dsout" // The device's output data source changed
+    case inputDataSource = "dsin" // The device's input data source changed
+    case balance = "balance" // The device's output stereo balance changed
+    case inUse = "inUse" // The device started or stopped being used by any process
+    case jack = "jack" // A jack (e.g. headphones) was connected to or disconnected from the device
+    case configuration = "config" // The device's configuration changed (e.g. its streams or channel layout)
 }
 
 @safe @_documentation(visibility: private)

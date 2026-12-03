@@ -5,12 +5,15 @@
  *
  * Watcher modules declare the event names they emit as a Swift enum conforming to
  * `HSEventName` (see "Hammerspoon 2/Engine/HSEventName.swift"). At runtime that enum is the
- * list on()/once() validate against; in the docs, each on()/off()/once() docstring repeats the
- * names as a literal union for the TypeScript definitions. This checks the two agree:
+ * list on()/once() validate against; in the docs, the pipeline turns each enum into a named union
+ * of its names (see scripts/docs-event-names.js), which on()/off()/once() docstrings refer to by
+ * name (e.g. `- event: {HSPowerEvent}`). This checks the docs use them:
  *
- *  1. Every on/off/once `event` union in a module with HSEventName enums matches one of them,
- *     and none of an object's on/off/once has lost its union while its siblings kept theirs.
- *  2. Every HSEventName enum is matched by at least one documented union.
+ *  1. Every on/off/once `event` parameter in a module with HSEventName enums is typed as one of
+ *     them, and none of an object's on/off/once has lost its type while its siblings kept theirs.
+ *  2. Every HSEventName enum is used by at least one on/off/once.
+ *  4. Every case of an HSEventName enum is on a line of its own, followed by a comment saying
+ *     when it's emitted (`case screensDidLock // The screen was locked`), which the docs show.
  *  3. Every LazyWatcherEmitter/KeyedLazyWatcherEmitter in a module's JS is given a module's
  *     `_eventNames` as its known-events list, unless it's explicitly exempted below.
  *
@@ -19,6 +22,7 @@
 
 const fs = require('fs');
 const path = require('path');
+const { parseSwiftEventEnums, eventMethodsOf } = require('./docs-event-names');
 
 const REPO_ROOT = path.join(__dirname, '..');
 const JSON_DIR = path.join(REPO_ROOT, 'docs', 'json');
@@ -31,79 +35,29 @@ const UNVALIDATED_EMITTERS = new Set([
     'hs.camera device',  // per-camera on/off/once take no event name; Swift passes a fixed one
 ]);
 
-const EVENT_METHODS = new Set(['on', 'off', 'once']);
-
 /**
- * Parse every `enum Foo: String, HSEventName { ... }` in a Swift source, returning
- * [{ name, values: Set<string> }]. Only `case` lines at the enum's own top level are read, so a
- * `switch` inside a computed property (e.g. HSWifiEvent.cwEventType) is ignored.
- */
-function parseSwiftEventEnums(source) {
-    const enums = [];
-    const header = /enum\s+(\w+)\s*:\s*String\s*,\s*HSEventName\s*\{/g;
-    let match;
-    while ((match = header.exec(source)) !== null) {
-        let depth = 1;
-        let i = header.lastIndex;
-        let lineStart = i;
-        const values = new Set();
-        const readLine = (line) => {
-            const caseMatch = line.match(/^\s*case\s+(.+)$/);
-            if (!caseMatch) return;
-            for (const part of caseMatch[1].split(',')) {
-                const m = part.trim().match(/^(\w+)(?:\s*=\s*"((?:[^"\\]|\\.)*)")?/);
-                if (m) values.add(m[2] !== undefined ? m[2] : m[1]);
-            }
-        };
-        while (i < source.length && depth > 0) {
-            const ch = source[i];
-            if (ch === '{') depth++;
-            else if (ch === '}') depth--;
-            else if (ch === '\n') {
-                if (depth === 1) readLine(source.slice(lineStart, i));
-                lineStart = i + 1;
-            }
-            i++;
-        }
-        enums.push({ name: match[1], values });
-    }
-    return enums;
-}
-
-/**
- * Collect every documented on/off/once `event` union in a module's docs JSON, as { unions, missing }.
+ * The type each on/off/once `event` parameter documents, as { refs, missing }: refs are
+ * [{ where, typeName }] for those that give one, missing are where none is given.
  *
  * An object (the module, or one of its types) whose on/off/once take an event name must document
- * a union on EVERY one of them: otherwise a single method losing its union would be skipped here
- * while its siblings still satisfied rule 2, and its generated declaration would silently degrade
- * to a plain string. Those methods are returned in `missing`. Objects whose on/off/once take no
- * event name at all (e.g. HSCamera, which has a single implicit event) are left alone.
+ * the type on EVERY one of them: otherwise a single method losing it would be skipped here while
+ * its siblings still satisfied rule 2, and its generated declaration would silently degrade to a
+ * plain string. Objects whose on/off/once take no event name at all (e.g. HSCamera, which has a
+ * single implicit event) are left alone.
  */
-function collectDocumentedUnions(moduleJSON) {
-    const unions = [];
+function collectDocumentedEventTypes(moduleJSON) {
+    const refs = [];
     const missing = [];
-    const visit = (owner, methods) => {
-        const eventMethods = (methods ?? []).filter((m) => EVENT_METHODS.has(m.name));
-        const takesEventName = (m) => (m.params ?? []).some((p) => p.name === 'event');
-        if (!eventMethods.some(takesEventName)) return;
-        for (const method of eventMethods) {
-            const where = owner + '.' + method.name + '()';
-            const param = (method.params ?? []).find((p) => p.name === 'event');
-            const literals = param && typeof param.tsType === 'string'
-                ? [...param.tsType.matchAll(/"((?:[^"\\]|\\.)*)"/g)].map((m) => m[1])
-                : [];
-            if (literals.length === 0) {
-                missing.push(where);
-                continue;
-            }
-            unions.push({ where, values: new Set(literals) });
+    for (const { owner, method, param } of eventMethodsOf(moduleJSON)) {
+        const where = owner + '.' + method.name + '()';
+        const typeName = param && typeof param.tsType === 'string' ? param.tsType.trim() : '';
+        if (typeName) {
+            refs.push({ where, typeName });
+        } else {
+            missing.push(where);
         }
-    };
-    visit(moduleJSON.name, moduleJSON.methods);
-    for (const type of moduleJSON.types ?? []) {
-        visit(type.name, type.methods);
     }
-    return { unions, missing };
+    return { refs, missing };
 }
 
 /**
@@ -150,14 +104,6 @@ function findEmitterConstructions(source) {
 // argument isn't enough, since `undefined`/`null` there silently disables validation again.
 const KNOWN_EVENTS_ARG = /^[\w$.]+\._eventNames\b/;
 
-function formatSet(values) {
-    return [...values].map((v) => '"' + v + '"').join(', ');
-}
-
-function setsEqual(a, b) {
-    return a.size === b.size && [...a].every((v) => b.has(v));
-}
-
 function main() {
     if (!fs.existsSync(JSON_DIR)) {
         console.error('❌ docs/json not found - run `npm run docs:extract` first');
@@ -196,34 +142,38 @@ function main() {
             continue;
         }
         checkedModules++;
-        const { unions, missing } = collectDocumentedUnions(JSON.parse(fs.readFileSync(jsonFile, 'utf8')));
+        const { refs, missing } = collectDocumentedEventTypes(JSON.parse(fs.readFileSync(jsonFile, 'utf8')));
         for (const where of missing) {
-            errors.push(`${where}: takes an event name but documents no event union ` +
-                        `(its siblings do - list the names as {"a" | "b"} in the event parameter)`);
+            errors.push(`${where}: takes an event name but documents no event type ` +
+                        `(its siblings do - type the event parameter as its HSEventName enum, e.g. {${enums[0].name}})`);
         }
-        const matchedEnums = new Set();
+        const enumNames = new Set(enums.map((e) => e.name));
+        const used = new Set();
 
-        // Rule 1: each documented union matches one of the module's enums.
-        for (const union of unions) {
-            const match = enums.find((e) => setsEqual(e.values, union.values));
-            if (match) {
-                matchedEnums.add(match.name);
+        // Rule 1: each documented event parameter is typed as one of the module's enums, by name.
+        for (const { where, typeName } of refs) {
+            if (enumNames.has(typeName)) {
+                used.add(typeName);
                 continue;
             }
-            const closest = enums
-                .map((e) => ({ e, overlap: [...union.values].filter((v) => e.values.has(v)).length }))
-                .sort((a, b) => b.overlap - a.overlap)[0].e;
-            const missing = [...closest.values].filter((v) => !union.values.has(v));
-            const extra = [...union.values].filter((v) => !closest.values.has(v));
-            errors.push(`${union.where}: documented event names don't match ${closest.name}` +
-                        (missing.length ? `; missing from docs: ${formatSet(missing)}` : '') +
-                        (extra.length ? `; not in enum: ${formatSet(extra)}` : ''));
+            errors.push(`${where}: event parameter is documented as {${typeName}} - type it as one of this module's ` +
+                        `HSEventName enums (${[...enumNames].join(', ')}) instead of listing event names`);
         }
 
-        // Rule 2: each enum is documented somewhere.
+        // Rule 4: each event is described.
         for (const e of enums) {
-            if (!matchedEnums.has(e.name)) {
-                errors.push(`${moduleDirName}: no on/off/once docstring documents the event names of ${e.name} (${formatSet(e.values)})`);
+            const undescribed = [...e.values].filter((v) => !e.descriptions.get(v));
+            if (undescribed.length) {
+                errors.push(`${moduleDirName}: ${e.name} doesn't describe ${undescribed.map((v) => `"${v}"`).join(', ')} - ` +
+                            `declare each case on its own line, followed by a comment saying when it's emitted ` +
+                            `(e.g. \`case foo // When foo happens\`)`);
+            }
+        }
+
+        // Rule 2: each enum is used by some on/off/once.
+        for (const e of enums) {
+            if (!used.has(e.name)) {
+                errors.push(`${moduleDirName}: no on/off/once docstring takes an event of type {${e.name}}`);
             }
         }
     }

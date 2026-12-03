@@ -497,7 +497,7 @@ If the natural default behaviour maps to `true`, invert the parameter name so `f
   ```swift
   /// Events emitted by hs.xxx's watcher
   nonisolated enum HSXxxEvent: String, HSEventName {
-      case change
+      case change // The xxx changed
   }
 
   @objc var _watcherEmitter: JSFunction? = nil
@@ -569,7 +569,7 @@ If the natural default behaviour maps to `true`, invert the parameter name so `f
 
   /// Register a listener for Xxx events.
   /// Parameters:
-  ///  - event: {"change"} The event to listen for
+  ///  - event: {HSXxxEvent} The event to listen for
   ///  - listener: {() => void} Called when the event occurs
   /// Throws: true
   /// Example:
@@ -617,8 +617,15 @@ If the natural default behaviour maps to `true`, invert the parameter name so `f
     `HSXxxEvent.allNames`, and pass `hs.xxx._eventNames` as the 4th argument to `LazyWatcherEmitter` /
     `KeyedLazyWatcherEmitter`. on()/once() then throw for any other name instead of registering a
     listener that can never fire.
-  - The on/off/once docstring unions must list exactly the enum's raw values; `npm run docs:test`
-    (scripts/check-event-names.js) fails otherwise, and also fails if an emitter is given no list.
+  - Declare each case on a line of its own, followed by a comment saying when it's emitted:
+    `case screensDidLock // The screen was locked`. The docs show it in the on/off/once "Event
+    Names" section, the module's "Event Types" section and the TypeScript type's doc comment.
+  - Type the `event` parameter of the on/off/once docstrings as the enum, by name:
+    `- event: {HSXxxEvent}`, not a list of its values. The docs pipeline turns each HSEventName enum
+    into a TypeScript union of its raw values (`type HSXxxEvent = "a" | "b"`, issue #561) that
+    scripts can use as a type of their own. `npm run docs:test` (scripts/check-event-names.js)
+    fails if an event parameter names anything else, an enum goes unused or a case has no comment,
+    and also fails if an emitter is given no list.
     Only emitters whose names are genuinely arbitrary (hs.userdefaults) are exempted in that script.
 
   ---

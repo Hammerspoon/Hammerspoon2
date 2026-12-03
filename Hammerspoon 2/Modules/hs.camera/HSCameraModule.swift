@@ -112,7 +112,8 @@ import AVFoundation
 /// Events emitted by hs.camera's module-level watcher. (A single camera's own on/off/once take
 /// no event name - it only has one kind of event - so there is no per-camera equivalent.)
 nonisolated enum HSCameraEvent: String, HSEventName {
-    case connected, disconnected
+    case connected // A camera was connected
+    case disconnected // A camera was disconnected
 }
 
 @_documentation(visibility: private)

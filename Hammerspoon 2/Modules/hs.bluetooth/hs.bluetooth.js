@@ -24,7 +24,7 @@ hs.bluetooth._watcherEmitter = new KeyedLazyWatcherEmitter("hs.bluetooth", funct
 ///  - `"powerChanged"`: `true` when Bluetooth is turned on, `false` when it's turned off
 ///  - `"discovered"`: each `HSBluetoothPeripheral` found while `hs.bluetooth.scan()` runs
 /// Parameters:
-///  - event: {"connected" | "disconnected" | "powerChanged" | "discovered"} The event to listen for
+///  - event: {HSBluetoothEvent} The event to listen for
 ///  - listener: {(arg: HSBluetoothDevice | HSBluetoothPeripheral | boolean) => void} Called with the event's device or peripheral, or for `"powerChanged"` the new power state
 /// Throws: true
 /// Example:
@@ -43,7 +43,7 @@ hs.bluetooth.on = function(event, listener) {
 
 /// Remove a previously registered Bluetooth event listener.
 /// Parameters:
-///  - event: {"connected" | "disconnected" | "powerChanged" | "discovered"} The event the listener was registered for
+///  - event: {HSBluetoothEvent} The event the listener was registered for
 ///  - listener: {(arg: HSBluetoothDevice | HSBluetoothPeripheral | boolean) => void} The function originally passed to `on`
 /// Example:
 /// ```js
@@ -58,7 +58,7 @@ hs.bluetooth.off = function(event, listener) {
 
 /// Register a listener that fires at most once for a Bluetooth event.
 /// Parameters:
-///  - event: {"connected" | "disconnected" | "powerChanged" | "discovered"} The event to listen for
+///  - event: {HSBluetoothEvent} The event to listen for
 ///  - listener: {(arg: HSBluetoothDevice | HSBluetoothPeripheral | boolean) => void} Called the next time the event occurs, then automatically removed
 /// Throws: true
 /// Example:

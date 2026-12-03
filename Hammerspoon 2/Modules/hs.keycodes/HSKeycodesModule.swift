@@ -214,7 +214,7 @@ import AppKit
 
 /// Events emitted by hs.keycodes's watcher
 nonisolated enum HSKeycodesEvent: String, HSEventName {
-    case change
+    case change // The keyboard input source changed
 }
 
 @_documentation(visibility: private)
