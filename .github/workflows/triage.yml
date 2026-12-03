@@ -7,7 +7,7 @@ name: Triage
 # - A human comment on something labelled "needsinfo", from anyone other than
 #   the person who added that label, removes "needsinfo" (and "stale") and
 #   puts it back into "triage" (unless it is already "confirmed").
-# - Once an hour, anything that has sat in "needsinfo" for 30 days with no
+# - Once a day, anything that has sat in "needsinfo" for 30 days with no
 #   updates is labelled "stale", and anything that has sat in "stale" for 30
 #   days with no updates is closed with a comment.
 #
@@ -24,7 +24,7 @@ on:
   issue_comment:
     types: [created]
   schedule:
-    - cron: "17 * * * *"
+    - cron: "17 4 * * *"
   workflow_dispatch:
 
 # Only sweeps share a group (a queued duplicate sweep can safely be dropped).
