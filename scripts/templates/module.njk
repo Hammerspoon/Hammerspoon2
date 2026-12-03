@@ -1,5 +1,5 @@
 {% extends "base.njk" %}
-{% from "_params.njk" import treeRows %}
+{% from "_params.njk" import treeRows, eventTable, eventNames %}
 
 {% block breadcrumb %}
 <nav class="breadcrumb" aria-label="Breadcrumb">
@@ -56,12 +56,12 @@
 
 {% if module.eventTypes and module.eventTypes.length > 0 %}
 <h2 class="section-heading">Event Types</h2>
-<p style="color: var(--text-secondary); font-size: 0.9375rem; margin-bottom: 0.75rem;">The event names this module's watchers emit. In TypeScript, each is a union of string literals you can use as a type of its own:</p>
+<p style="color: var(--text-secondary); font-size: 0.9375rem; margin-bottom: 0.75rem;">The events this module's watchers emit, and when. In TypeScript, each type is a union of its event names that you can use as a type of your own:</p>
 {% for eventType in module.eventTypes %}
 <div class="property object-type" id="{{ eventType.name }}">
     <h3><a href="#{{ eventType.name }}">{{ eventType.name }}</a></h3>
-    <div class="prop-type">{{ eventType.tsType }}</div>
     <div class="description">{{ eventType.description | markdown | safe }}</div>
+    {{ eventTable(eventType) }}
     {% if eventType | githubSourceUrl %}
     <div class="source-link">
         <a href="{{ eventType | githubSourceUrl }}" target="_blank" rel="noopener noreferrer">{{ eventType.filePath }}:{{ eventType.lineNumber }}</a>
@@ -115,6 +115,8 @@
             </tbody>
         </table>
         {% endif %}
+
+        {{ eventNames(method) }}
 
         <div class="card-section-label">Returns</div>
         {% if method.returns %}

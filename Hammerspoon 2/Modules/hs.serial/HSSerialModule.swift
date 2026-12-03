@@ -192,7 +192,8 @@ private func currentSerialIdentities() -> [SerialDeviceIdentity] {
 
 /// Events emitted by hs.serial's watcher
 nonisolated enum HSSerialEvent: String, HSEventName {
-    case added, removed
+    case added // A serial port appeared, e.g. a USB serial adapter was plugged in
+    case removed // A serial port went away
 }
 
 @safe @MainActor

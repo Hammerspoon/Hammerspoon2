@@ -108,6 +108,15 @@ env.addFilter('formatReturnType', function(returns) {
 // generated, so pages can link to types from any module.
 const TYPE_URLS = new Map();
 
+// Every module's event types by name, so on()/off()/once() can list the events they take
+const EVENT_TYPES = new Map();
+
+/** The event type a method's `event` parameter takes, or null if it takes none */
+env.addFilter('eventTypeOf', function(method) {
+    const param = ((method && method.params) || []).find(p => p.name === 'event');
+    return (param && EVENT_TYPES.get(param.tsType)) || null;
+});
+
 // A type, as HTML, with the names of documented types in it linked to their documentation
 env.addFilter('linkTypes', function(type) {
     const linked = escapeHTML(String(type ?? '')).replace(/\b[A-Z]\w*\b/g,
@@ -647,6 +656,9 @@ function main() {
         }
         for (const typedef of [...(moduleData.typedefs || []), ...(moduleData.eventTypes || [])]) {
             TYPE_URLS.set(typedef.name, `${moduleData.name}.html#${typedef.name}`);
+        }
+        for (const eventType of moduleData.eventTypes || []) {
+            EVENT_TYPES.set(eventType.name, eventType);
         }
     }
     for (const typeDef of typesData.types || []) {

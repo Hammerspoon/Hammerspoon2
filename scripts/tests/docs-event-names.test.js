@@ -73,4 +73,24 @@ test('braces and commas in comments and strings don\'t change an enum\'s cases',
     const enums = parseSwiftEventEnums(source);
     assert.deepEqual(enums.map((e) => e.name), ['HSFooEvent', 'Other']);
     assert.deepEqual([...enums[0].values], ['added', 'removed', 'changed', '{', 'a } b', 'last']);
+    // A comment after a lone case describes it; one after several cases can't say which it's about
+    assert.deepEqual([...enums[0].descriptions], [['added', 'fires on {']]);
+});
+
+test('a comment after a case describes it', () => {
+    const source = [
+        'enum HSFooEvent: String, HSEventName {',
+        '    case added // A device was added',
+        '    case removed = "dev-" /// A device was removed',
+        '    case quiet',
+        '    case slashes = "a//b" // Named with // in it',
+        '}',
+    ].join('\n');
+    const [e] = parseSwiftEventEnums(source);
+    assert.deepEqual([...e.values], ['added', 'dev-', 'quiet', 'a//b']);
+    assert.deepEqual(Object.fromEntries(e.descriptions), {
+        'added': 'A device was added',
+        'dev-': 'A device was removed',
+        'a//b': 'Named with // in it',
+    });
 });

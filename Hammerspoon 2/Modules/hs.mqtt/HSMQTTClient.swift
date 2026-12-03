@@ -205,7 +205,9 @@ import Network
 
 /// Events emitted by an HSMQTTClient's watcher
 nonisolated enum HSMQTTClientEvent: String, HSEventName {
-    case connected, disconnected, message
+    case connected // The client connected to the broker, including when it reconnects by itself
+    case disconnected // The client's connection to the broker closed
+    case message // A message arrived on a topic the client subscribed to
 }
 
 @_documentation(visibility: private)

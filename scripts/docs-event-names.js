@@ -13,9 +13,14 @@ const EVENT_METHODS = new Set(['on', 'off', 'once']);
 
 /**
  * Parse every `enum Foo: String, HSEventName { ... }` in a Swift source, returning
- * [{ name, values: Set<string>, lineNumber }] with values in declaration order. Only `case` lines
- * at the enum's own top level are read, so a `switch` inside a computed property
- * (e.g. HSWifiEvent.cwEventType) is ignored.
+ * [{ name, values: Set<string>, descriptions: Map<string, string>, lineNumber }] with values in
+ * declaration order. Only `case` lines at the enum's own top level are read, so a `switch` inside
+ * a computed property (e.g. HSWifiEvent.cwEventType) is ignored.
+ *
+ * Each case is declared on a line of its own, followed by a comment saying when it's emitted,
+ * which becomes its description in the docs:
+ *
+ *     case screensDidLock // The screen was locked
  */
 function parseSwiftEventEnums(source) {
     const enums = [];
@@ -26,13 +31,19 @@ function parseSwiftEventEnums(source) {
         let i = header.lastIndex;
         let lineStart = i;
         const values = new Set();
+        const descriptions = new Map();
         const readLine = (line) => {
-            const caseMatch = withoutComments(line).match(/^\s*case\s+(.+)$/);
+            const { code, comment } = splitComment(line);
+            const caseMatch = code.match(/^\s*case\s+(.+)$/);
             if (!caseMatch) return;
+            const names = [];
             for (const part of caseMatch[1].split(',')) {
                 const m = part.trim().match(/^(\w+)(?:\s*=\s*"((?:[^"\\]|\\.)*)")?/);
-                if (m) values.add(m[2] !== undefined ? m[2] : m[1]);
+                if (m) names.push(m[2] !== undefined ? m[2] : m[1]);
             }
+            for (const name of names) values.add(name);
+            // `case foo // When foo happens` describes foo; a comment can't say which of several it's about
+            if (names.length === 1 && comment) descriptions.set(names[0], comment);
         };
         // Braces inside comments and string literals don't open or close anything
         let inBlockComment = false;
@@ -66,35 +77,36 @@ function parseSwiftEventEnums(source) {
             i++;
         }
         const lineNumber = source.slice(0, match.index).split('\n').length;
-        enums.push({ name: match[1], values, lineNumber });
+        enums.push({ name: match[1], values, descriptions, lineNumber });
     }
     return enums;
 }
 
 /**
- * A line of Swift with any trailing `//` or `/* ... *\/` comment removed, leaving string literals
- * (which may contain either) intact.
+ * Split a line of Swift into its code and the text of its trailing comment (`//` or `/* ... *\/`,
+ * with the comment markers and surrounding whitespace removed; '' if there's none). String
+ * literals, which may contain either marker, are left in the code.
  */
-function withoutComments(line) {
-    let out = '';
+function splitComment(line) {
+    let code = '';
     for (let i = 0; i < line.length; i++) {
         const ch = line[i];
         if (ch === '"') {
             let j = i + 1;
             while (j < line.length && line[j] !== '"') j += line[j] === '\\' ? 2 : 1;
-            out += line.slice(i, j + 1);
+            code += line.slice(i, j + 1);
             i = j;
         } else if (ch === '/' && line[i + 1] === '/') {
-            break;
+            return { code, comment: line.slice(i).replace(/^\/+/, '').trim() };
         } else if (ch === '/' && line[i + 1] === '*') {
             const end = line.indexOf('*/', i + 2);
-            if (end === -1) break;
+            if (end === -1) return { code, comment: line.slice(i + 2).trim() };
             i = end + 1;
         } else {
-            out += ch;
+            code += ch;
         }
     }
-    return out;
+    return { code, comment: '' };
 }
 
 /**

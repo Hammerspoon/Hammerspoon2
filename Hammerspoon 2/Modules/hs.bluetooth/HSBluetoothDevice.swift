@@ -257,7 +257,8 @@ import IOBluetooth
 
 /// Events emitted by a single HSBluetoothDevice's watcher
 nonisolated enum HSBluetoothDeviceEvent: String, HSEventName {
-    case connected, disconnected
+    case connected // macOS connected the device
+    case disconnected // macOS disconnected the device
 }
 
 @_documentation(visibility: private)

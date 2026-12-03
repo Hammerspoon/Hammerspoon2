@@ -1,5 +1,5 @@
 {% extends "base.njk" %}
-{% from "_params.njk" import treeRows %}
+{% from "_params.njk" import treeRows, eventNames %}
 
 {% block breadcrumb %}
 <nav class="breadcrumb" aria-label="Breadcrumb">
@@ -73,6 +73,8 @@
             </tbody>
         </table>
         {% endif %}
+
+        {{ eventNames(method) }}
 
         <div class="card-section-label">Returns</div>
         {% if method.returns %}

@@ -211,7 +211,7 @@ import AppKit
 
 /// Events emitted by hs.windowfilter's module-level watcher
 nonisolated enum HSWindowFilterModuleEvent: String, HSEventName {
-    case inaccessibleApplication
+    case inaccessibleApplication // An application turned the Accessibility API off for itself, so no window filter can see its windows
 }
 
 // MARK: - Implementation

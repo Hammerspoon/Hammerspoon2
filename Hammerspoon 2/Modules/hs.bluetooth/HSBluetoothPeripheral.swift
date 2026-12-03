@@ -278,7 +278,9 @@ import CoreBluetooth
 
 /// Events emitted by a single HSBluetoothPeripheral's watcher
 nonisolated enum HSBluetoothPeripheralEvent: String, HSEventName {
-    case connected, disconnected, value
+    case connected // Hammerspoon's connection to the peripheral opened
+    case disconnected // Hammerspoon's connection to the peripheral closed
+    case value // A characteristic you subscribed to has a new value
 }
 
 /// What CoreBluetooth has told us about one BLE peripheral. The module keeps one per peripheral

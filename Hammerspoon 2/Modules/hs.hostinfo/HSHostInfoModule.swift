@@ -167,8 +167,8 @@ import JavaScriptCore
 
 /// Events emitted by hs.hostinfo's watchers. Each has its own native watcher.
 nonisolated enum HSHostInfoEvent: String, HSEventName {
-    case memoryPressure
-    case interfaceStyle
+    case memoryPressure // The system's memory pressure level changed
+    case interfaceStyle // macOS switched between its light and dark appearance
 }
 
 /// The interface styles hs.hostinfo reports

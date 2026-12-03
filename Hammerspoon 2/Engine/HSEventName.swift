@@ -17,8 +17,10 @@ import Foundation
 /// actually emit is in the list. The docs pipeline (`scripts/docs-event-names.js`) finds these
 /// enums by their conformance to this protocol and declares each as a TypeScript union of its
 /// raw values under the enum's own name, which the module's `on`/`off`/`once` docstrings refer to
-/// (`- event: {HSPowerEvent}`). `scripts/check-event-names.js` (run by `npm run docs:test`) checks
-/// that they do.
+/// (`- event: {HSPowerEvent}`). Declare each case on a line of its own, followed by a comment
+/// saying when it's emitted (`case screensDidLock // The screen was locked`): the docs list the
+/// events with those descriptions. `scripts/check-event-names.js` (run by `npm run docs:test`)
+/// checks both.
 nonisolated protocol HSEventName: RawRepresentable, CaseIterable, Sendable where RawValue == String {}
 
 nonisolated extension HSEventName {

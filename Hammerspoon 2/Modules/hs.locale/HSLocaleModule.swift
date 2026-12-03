@@ -238,7 +238,7 @@ private func localeDetails(_ locale: Locale) -> [String: Any] {
 
 /// Events emitted by hs.locale's watcher
 nonisolated enum HSLocaleEvent: String, HSEventName {
-    case change
+    case change // Any of the user's locale settings changed
 }
 
 @_documentation(visibility: private)

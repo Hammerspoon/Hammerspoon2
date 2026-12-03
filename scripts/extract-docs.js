@@ -1198,10 +1198,10 @@ function processModule(moduleName, modulePath) {
             const { protocols, moduleDocumentation } = parseSwiftFile(filePath, REPO_ROOT);
 
             // Event names its watchers emit, which on()/off()/once() docs refer to by enum name
-            for (const { name, values, lineNumber } of parseSwiftEventEnums(fs.readFileSync(filePath, 'utf8'))) {
+            for (const { name, values, descriptions, lineNumber } of parseSwiftEventEnums(fs.readFileSync(filePath, 'utf8'))) {
                 moduleData.eventTypes.push({
                     name,
-                    values: [...values],
+                    events: [...values].map((value) => ({ name: value, description: descriptions.get(value) || '' })),
                     tsType: eventUnionType(values),
                     filePath: path.relative(REPO_ROOT, filePath),
                     lineNumber
@@ -1446,7 +1446,8 @@ function generateCombinedJSDoc(moduleData) {
 
     // Event names the module's on()/off()/once() take
     for (const eventType of moduleData.eventTypes || []) {
-        output += `/**\n * ${eventType.description}\n * @typedef {${eventType.tsType}} ${eventType.name}\n */\n\n`;
+        const events = eventType.events.map((e) => ` * - \`"${e.name}"\`${e.description ? `: ${e.description}` : ''}\n`).join('');
+        output += `/**\n * ${eventType.description}\n *\n${events} * @typedef {${eventType.tsType}} ${eventType.name}\n */\n\n`;
     }
 
     // Add all module methods (both Swift and JavaScript)

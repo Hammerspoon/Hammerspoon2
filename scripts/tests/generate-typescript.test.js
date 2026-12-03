@@ -51,10 +51,16 @@ test('a module\'s event types are declared as named unions its on/off/once refer
         description: 'Foo things',
         methods: [{ name: 'on', source: 'js', params: [{ name: 'event', tsType: 'HSFooEvent' }, { name: 'listener', tsType: '() => void' }], returns: { type: 'void' } }],
         properties: [],
-        eventTypes: [{ name: 'HSFooEvent', description: 'An event name for `hs.foo.on()`', tsType: '"added" | "removed"' }],
+        eventTypes: [{
+            name: 'HSFooEvent',
+            description: 'An event name for `hs.foo.on()`',
+            tsType: '"added" | "removed"',
+            events: [{ name: 'added', description: 'A foo was added' }, { name: 'removed', description: '' }],
+        }],
     };
     const output = generateModuleDefinitions(moduleData);
     assert.match(output, /^type HSFooEvent = "added" \| "removed";$/m);
-    assert.match(output, /\/\*\*\n \* An event name for `hs\.foo\.on\(\)`\n \*\/\ntype HSFooEvent/);
+    // Each event is listed in the type's doc comment, with its description if it has one
+    assert.match(output, /\/\*\*\n \* An event name for `hs\.foo\.on\(\)`\n \*\n \* - `"added"`: A foo was added\n \* - `"removed"`\n \*\/\ntype HSFooEvent/);
     assert.match(output, /function on\(event: HSFooEvent, listener: \(\) => void\): void;/);
 });

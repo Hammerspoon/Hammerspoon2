@@ -94,7 +94,8 @@ private func hsStreamDeckRegistryEntryID(for device: IOHIDDevice) -> UInt64? {
 
 /// Events emitted by hs.streamdeck's module-level watcher
 nonisolated enum HSStreamDeckEvent: String, HSEventName {
-    case connected, disconnected
+    case connected // A Stream Deck was connected
+    case disconnected // A Stream Deck was disconnected
 }
 
 @safe @_documentation(visibility: private)

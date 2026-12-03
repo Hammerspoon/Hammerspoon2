@@ -659,8 +659,14 @@ private enum HSWifiError: LocalizedError {
 
 /// Events emitted by hs.wifi's watchers, each backed by its own CoreWLAN event type
 nonisolated enum HSWifiEvent: String, HSEventName {
-    case powerChange, ssidChange, bssidChange, countryCodeChange, linkChange, linkQualityChange
-    case modeChange, scanCacheUpdated
+    case powerChange // The interface was turned on or off
+    case ssidChange // The interface joined or left a network
+    case bssidChange // The interface moved to a different access point
+    case countryCodeChange // The interface's country code changed
+    case linkChange // The interface's link went up or down
+    case linkQualityChange // The link's signal strength or transmit rate changed
+    case modeChange // The interface's operating mode changed, e.g. to or from an ad-hoc (IBSS) network
+    case scanCacheUpdated // The interface's cached scan results were updated
 
     var cwEventType: CWEventType {
         switch self {

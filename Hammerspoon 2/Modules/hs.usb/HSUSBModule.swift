@@ -105,7 +105,8 @@ private func drainUSBIterator(_ iterator: io_iterator_t) -> [[String: Any]] {
 
 /// Events emitted by hs.usb's watcher
 nonisolated enum HSUSBEvent: String, HSEventName {
-    case added, removed
+    case added // A USB device was connected
+    case removed // A USB device was disconnected
 }
 
 @safe @MainActor

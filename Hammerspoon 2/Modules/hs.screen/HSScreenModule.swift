@@ -295,8 +295,8 @@ import JavaScriptCore
 
 /// Events emitted by hs.screen's watcher
 nonisolated enum HSScreenEvent: String, HSEventName {
-    case change
-    case spaceChange
+    case change // The display configuration changed: a display was connected or disconnected, its resolution or arrangement changed, or the menu bar moved to another display
+    case spaceChange // A screen switched to a different Space
 }
 
 @_documentation(visibility: private)

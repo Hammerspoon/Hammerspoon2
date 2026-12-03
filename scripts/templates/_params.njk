@@ -14,3 +14,32 @@
 </tr>
 {% endfor %}
 {% endmacro %}
+
+{# A table of an event type's event names, each with when it's emitted #}
+{% macro eventTable(eventType) %}
+<table class="params-table events-table">
+    <thead>
+        <tr>
+            <th>Event</th>
+            <th>Description</th>
+        </tr>
+    </thead>
+    <tbody>
+        {% for event in eventType.events %}
+        <tr class="param-row">
+            <td class="param-name"><code>"{{ event.name }}"</code></td>
+            <td class="param-desc">{{ event.description | inlineMarkdown | safe }}</td>
+        </tr>
+        {% endfor %}
+    </tbody>
+</table>
+{% endmacro %}
+
+{# The "Event Names" section of an on()/off()/once() method: the events its `event` parameter takes #}
+{% macro eventNames(method) %}
+{% set eventType = method | eventTypeOf %}
+{% if eventType %}
+<div class="card-section-label">Event Names</div>
+{{ eventTable(eventType) }}
+{% endif %}
+{% endmacro %}

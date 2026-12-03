@@ -189,7 +189,10 @@ import CoreBluetooth
 
 /// Events emitted by hs.bluetooth's module-level watcher
 nonisolated enum HSBluetoothEvent: String, HSEventName {
-    case connected, disconnected, powerChanged, discovered
+    case connected // macOS connected a Bluetooth device
+    case disconnected // macOS disconnected a Bluetooth device
+    case powerChanged // Bluetooth was turned on or off
+    case discovered // `hs.bluetooth.scan()` found a peripheral
 }
 
 @_documentation(visibility: private)

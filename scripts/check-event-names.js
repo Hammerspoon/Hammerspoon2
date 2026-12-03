@@ -12,6 +12,8 @@
  *  1. Every on/off/once `event` parameter in a module with HSEventName enums is typed as one of
  *     them, and none of an object's on/off/once has lost its type while its siblings kept theirs.
  *  2. Every HSEventName enum is used by at least one on/off/once.
+ *  4. Every case of an HSEventName enum is on a line of its own, followed by a comment saying
+ *     when it's emitted (`case screensDidLock // The screen was locked`), which the docs show.
  *  3. Every LazyWatcherEmitter/KeyedLazyWatcherEmitter in a module's JS is given a module's
  *     `_eventNames` as its known-events list, unless it's explicitly exempted below.
  *
@@ -156,6 +158,16 @@ function main() {
             }
             errors.push(`${where}: event parameter is documented as {${typeName}} - type it as one of this module's ` +
                         `HSEventName enums (${[...enumNames].join(', ')}) instead of listing event names`);
+        }
+
+        // Rule 4: each event is described.
+        for (const e of enums) {
+            const undescribed = [...e.values].filter((v) => !e.descriptions.get(v));
+            if (undescribed.length) {
+                errors.push(`${moduleDirName}: ${e.name} doesn't describe ${undescribed.map((v) => `"${v}"`).join(', ')} - ` +
+                            `declare each case on its own line, followed by a comment saying when it's emitted ` +
+                            `(e.g. \`case foo // When foo happens\`)`);
+            }
         }
 
         // Rule 2: each enum is used by some on/off/once.
