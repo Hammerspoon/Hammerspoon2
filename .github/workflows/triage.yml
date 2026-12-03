@@ -1,0 +1,203 @@
+name: Triage
+
+# Keeps the triage labels on issues and pull requests up to date:
+#
+# - New issues/PRs from people without write access to the repo get "triage".
+# - Applying "confirmed" removes "triage".
+# - A human comment on something labelled "needsinfo", from anyone other than
+#   the person who added that label, removes "needsinfo" (and "stale") and
+#   puts it back into "triage" (unless it is already "confirmed").
+# - Once a day, anything that has sat in "needsinfo" for 30 days with no
+#   updates is labelled "stale", and anything that has sat in "stale" for 30
+#   days with no updates is closed with a comment.
+#
+# pull_request_target runs with the base branch's code and a token that can
+# label PRs from forks. This workflow never checks out or runs anything from
+# the PR; it only reads event metadata and calls the issues API. Labels the
+# workflow adds with GITHUB_TOKEN don't trigger further workflow runs.
+
+on:
+  issues:
+    types: [opened, labeled]
+  pull_request_target:
+    types: [opened, labeled]
+  issue_comment:
+    types: [created]
+  schedule:
+    - cron: "17 4 * * *"
+  workflow_dispatch:
+
+# Only sweeps share a group (a queued duplicate sweep can safely be dropped).
+# Per-item runs aren't grouped, because GitHub keeps only one pending run per
+# group and would cancel the others; instead every run reads the item's
+# current labels rather than trusting the event payload.
+concurrency:
+  group: ${{ (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch') && 'triage-sweep' || format('triage-{0}', github.run_id) }}
+  cancel-in-progress: false
+
+permissions:
+  issues: write
+  pull-requests: write
+
+jobs:
+  triage:
+    name: Triage labels
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Update labels
+        uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0
+        with:
+          script: |
+            const TRIAGE = 'triage';
+            const CONFIRMED = 'confirmed';
+            const NEEDSINFO = 'needsinfo';
+            const STALE = 'stale';
+            const STALE_DAYS = 30;
+            const CLOSE_DAYS = 30;
+            const CLOSE_MESSAGE = [
+              "Hi! This has been waiting for more information for a while with no further activity, so we're closing it to keep the tracker tidy.",
+              '',
+              "If it's still relevant, please feel free to reopen it (or open a new one) with any extra details, and we'll take another look. Thanks!",
+            ].join('\n');
+
+            const { owner, repo } = context.repo;
+            const payload = context.payload;
+            const item = payload.issue || payload.pull_request;
+
+            const labelNames = (labels) => (labels || []).map((l) => (typeof l === 'string' ? l : l.name));
+
+            async function addLabel(number, name) {
+              core.info(`#${number}: adding "${name}"`);
+              await github.rest.issues.addLabels({ owner, repo, issue_number: number, labels: [name] });
+            }
+
+            async function removeLabel(number, name) {
+              core.info(`#${number}: removing "${name}"`);
+              try {
+                await github.rest.issues.removeLabel({ owner, repo, issue_number: number, name });
+              } catch (error) {
+                if (error.status !== 404) throw error; // Already gone.
+              }
+            }
+
+            // The item's labels as they are now, not as they were when the
+            // event fired.
+            async function currentLabels(number) {
+              const labels = await github.paginate(github.rest.issues.listLabelsOnIssue, {
+                owner, repo, issue_number: number, per_page: 100,
+              });
+              return labelNames(labels);
+            }
+
+            // True for people with write, maintain or admin access.
+            async function isCommitter(user) {
+              if (!user || user.type === 'Bot') return true;
+              try {
+                const { data } = await github.rest.repos.getCollaboratorPermissionLevel({
+                  owner, repo, username: user.login,
+                });
+                return ['admin', 'write'].includes(data.permission);
+              } catch (error) {
+                if (error.status === 404) return false;
+                throw error;
+              }
+            }
+
+            // The event that most recently added the "needsinfo" label, or null.
+            async function lastNeedsinfoEvent(number) {
+              const events = await github.paginate(github.rest.issues.listEvents, {
+                owner, repo, issue_number: number, per_page: 100,
+              });
+              const labelled = events.filter((e) => e.event === 'labeled' && e.label?.name === NEEDSINFO);
+              return labelled.length ? labelled[labelled.length - 1] : null;
+            }
+
+            async function sweep() {
+              const now = Date.now();
+              const daysAgo = (date) => (now - new Date(date).getTime()) / 86_400_000;
+
+              const openWith = (label) => github.paginate(github.rest.issues.listForRepo, {
+                owner, repo, state: 'open', labels: label, per_page: 100,
+              });
+
+              // The listing can be out of date by the time we act on an item
+              // (e.g. someone replied and a comment run removed "stale"), so
+              // re-fetch each candidate and check it again just before acting.
+              async function stillMatches(number, label, days) {
+                const { data } = await github.rest.issues.get({ owner, repo, issue_number: number });
+                return data.state === 'open'
+                  && labelNames(data.labels).includes(label)
+                  && daysAgo(data.updated_at) >= days;
+              }
+
+              // Close stale items first, so that items marked stale in this
+              // run aren't considered for closing until a later one.
+              for (const issue of await openWith(STALE)) {
+                if (daysAgo(issue.updated_at) < CLOSE_DAYS) continue;
+                if (!await stillMatches(issue.number, STALE, CLOSE_DAYS)) continue;
+                core.info(`#${issue.number}: closing after ${CLOSE_DAYS} days stale`);
+                await github.rest.issues.createComment({ owner, repo, issue_number: issue.number, body: CLOSE_MESSAGE });
+                await github.rest.issues.update({
+                  owner, repo, issue_number: issue.number, state: 'closed',
+                  ...(issue.pull_request ? {} : { state_reason: 'not_planned' }),
+                });
+              }
+
+              for (const issue of await openWith(NEEDSINFO)) {
+                if (labelNames(issue.labels).includes(STALE)) continue;
+                if (daysAgo(issue.updated_at) < STALE_DAYS) continue;
+                if (!await stillMatches(issue.number, NEEDSINFO, STALE_DAYS)) continue;
+                await addLabel(issue.number, STALE);
+              }
+            }
+
+            switch (context.eventName) {
+              case 'issues':
+              case 'pull_request_target': {
+                if (payload.action === 'opened') {
+                  if (await isCommitter(item.user)) break;
+                  // Checked after the permission lookup, to narrow the window
+                  // for a "confirmed" being applied meanwhile.
+                  const labels = await currentLabels(item.number);
+                  if (labels.includes(TRIAGE) || labels.includes(CONFIRMED)) break;
+                  await addLabel(item.number, TRIAGE);
+                } else if (payload.action === 'labeled' && payload.label?.name === CONFIRMED) {
+                  // Unconditional: removeLabel tolerates a missing label, and
+                  // the payload's labels may predate an "opened" run adding it.
+                  await removeLabel(item.number, TRIAGE);
+                }
+                break;
+              }
+
+              case 'issue_comment': {
+                const commenter = payload.comment.user;
+                if (commenter.type === 'Bot') break;
+                const labels = await currentLabels(item.number);
+
+                // Any human comment means the item is active again.
+                if (labels.includes(STALE)) await removeLabel(item.number, STALE);
+
+                if (!labels.includes(NEEDSINFO)) break;
+                // The person who asked for more information adding to their
+                // own request doesn't count as a reply.
+                // A comment from before the label was (re)applied, whose run
+                // only started afterwards, isn't a reply to it either.
+                const request = await lastNeedsinfoEvent(item.number);
+                if (request) {
+                  if (commenter.login === request.actor?.login) break;
+                  if (new Date(payload.comment.created_at) <= new Date(request.created_at)) break;
+                }
+
+                await removeLabel(item.number, NEEDSINFO);
+                if (!labels.includes(TRIAGE) && !labels.includes(CONFIRMED)) {
+                  await addLabel(item.number, TRIAGE);
+                }
+                break;
+              }
+
+              case 'schedule':
+              case 'workflow_dispatch':
+                await sweep();
+                break;
+            }
