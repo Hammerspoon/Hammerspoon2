@@ -104,13 +104,13 @@ jobs:
               }
             }
 
-            // Who most recently added the "needsinfo" label, or null.
-            async function needsinfoLabeller(number) {
+            // The event that most recently added the "needsinfo" label, or null.
+            async function lastNeedsinfoEvent(number) {
               const events = await github.paginate(github.rest.issues.listEvents, {
                 owner, repo, issue_number: number, per_page: 100,
               });
               const labelled = events.filter((e) => e.event === 'labeled' && e.label?.name === NEEDSINFO);
-              return labelled.length ? labelled[labelled.length - 1].actor?.login ?? null : null;
+              return labelled.length ? labelled[labelled.length - 1] : null;
             }
 
             async function sweep() {
@@ -181,7 +181,13 @@ jobs:
                 if (!labels.includes(NEEDSINFO)) break;
                 // The person who asked for more information adding to their
                 // own request doesn't count as a reply.
-                if (commenter.login === await needsinfoLabeller(item.number)) break;
+                // A comment from before the label was (re)applied, whose run
+                // only started afterwards, isn't a reply to it either.
+                const request = await lastNeedsinfoEvent(item.number);
+                if (request) {
+                  if (commenter.login === request.actor?.login) break;
+                  if (new Date(payload.comment.created_at) <= new Date(request.created_at)) break;
+                }
 
                 await removeLabel(item.number, NEEDSINFO);
                 if (!labels.includes(TRIAGE) && !labels.includes(CONFIRMED)) {
