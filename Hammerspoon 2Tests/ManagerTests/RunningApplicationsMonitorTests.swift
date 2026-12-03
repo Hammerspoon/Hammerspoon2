@@ -74,6 +74,38 @@ struct RunningApplicationsMonitorTests {
         #expect(recorder.events.last == "didTerminate:\(regular)")
     }
 
+    /// A handler can cause another event, e.g. through a nested run loop in which the list of
+    /// applications changes; every client must still hear of the events in order
+    @Test("an event raised while one is being delivered reaches every client after it")
+    func testNestedEventsStayInOrder() throws {
+        // Only delivery is simulated, with a real background-only process: no client acts on
+        // the launch of one, so this disturbs no other suite
+        let background = try #require(NSWorkspace.shared.runningApplications.first { $0.activationPolicy == .prohibited && !$0.isTerminated })
+        let first = RunningApplicationsMonitor.Event(kind: .willLaunch, application: background, activationPolicy: .prohibited)
+        let second = RunningApplicationsMonitor.Event(kind: .didLaunch, application: background, activationPolicy: .prohibited)
+        var seen: [String] = []
+        func name(_ event: RunningApplicationsMonitor.Event) -> String { event.kind == .willLaunch ? "first" : "second" }
+
+        let a = monitor.subscribe { [monitor] event in
+            guard event.application == background else { return }
+            seen.append("a:\(name(event))")
+            if event.kind == .willLaunch { monitor.deliver(second) }
+        }
+        let b = monitor.subscribe { event in
+            guard event.application == background else { return }
+            seen.append("b:\(name(event))")
+        }
+        defer {
+            a.cancel()
+            b.cancel()
+        }
+
+        monitor.deliver(first)
+        #expect(seen.filter { $0.hasSuffix("first") }.count == 2)
+        #expect(seen.firstIndex { $0.hasSuffix("second") } == 2)
+        #expect(seen.count == 4)
+    }
+
     @Test("a cancelled or released subscription receives nothing")
     func testCancelledSubscription() throws {
         // Only delivery is simulated, with a real background-only process: no client acts on

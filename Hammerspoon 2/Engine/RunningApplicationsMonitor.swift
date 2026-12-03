@@ -100,6 +100,9 @@ final class RunningApplicationsMonitor {
     /// as long as it runs, and one found another way is still equal to it. (Not by PID, which
     /// LaunchServices sometimes loses; see `NSRunningApplication.resolvedPID`.)
     private var tracked: [NSRunningApplication: TrackedApplication] = [:]
+    /// Events waiting to be handed to the clients, in order
+    private var pendingEvents: [Event] = []
+    private var isDelivering = false
 
     /// Whether the monitor is watching, i.e. has at least one client, for tests
     var isWatching: Bool { listObservation != nil }
@@ -147,10 +150,15 @@ final class RunningApplicationsMonitor {
             entry.invalidate()
         }
         tracked = [:]
+        pendingEvents = []
         AKDebug("RunningApplicationsMonitor: stopped")
     }
 
-    /// Brings the tracked applications in line with NSWorkspace's list, reporting the differences
+    /// Brings the tracked applications in line with NSWorkspace's list, reporting the differences.
+    ///
+    /// Every change is recorded before any client hears of one: a client may run a nested run
+    /// loop (e.g. a modal prompt), in which the list can change and this runs again, and that
+    /// pass must compare the list with what's tracked now, not with a snapshot taken before.
     private func reconcile() {
         let current = NSWorkspace.shared.runningApplications
         let currentSet = Set(current)
@@ -160,8 +168,9 @@ final class RunningApplicationsMonitor {
         for (application, entry) in tracked where !currentSet.contains(application) {
             entry.invalidate()
             tracked.removeValue(forKey: application)
-            deliver(Event(kind: .didTerminate, application: application, activationPolicy: entry.activationPolicy))
+            pendingEvents.append(Event(kind: .didTerminate, application: application, activationPolicy: entry.activationPolicy))
         }
+        deliverPendingEvents()
     }
 
     private func track(_ application: NSRunningApplication, announce: Bool) {
@@ -176,7 +185,7 @@ final class RunningApplicationsMonitor {
 
         if application.isFinishedLaunching {
             if announce {
-                deliver(Event(kind: .didLaunch, application: application, activationPolicy: entry.activationPolicy))
+                pendingEvents.append(Event(kind: .didLaunch, application: application, activationPolicy: entry.activationPolicy))
             }
             return
         }
@@ -186,7 +195,7 @@ final class RunningApplicationsMonitor {
             }
         }
         if announce {
-            deliver(Event(kind: .willLaunch, application: application, activationPolicy: entry.activationPolicy))
+            pendingEvents.append(Event(kind: .willLaunch, application: application, activationPolicy: entry.activationPolicy))
         }
     }
 
@@ -206,13 +215,27 @@ final class RunningApplicationsMonitor {
         deliver(Event(kind: .didLaunch, application: application, activationPolicy: entry.activationPolicy))
     }
 
-    /// Hands an event to every client. Internal rather than private so tests can deliver events
-    /// for policy changes and launches they can't cause.
+    /// Hands an event to every client, after any still waiting. Internal rather than private so
+    /// tests can deliver events for policy changes and launches they can't cause.
     func deliver(_ event: Event) {
-        // Collected up front, since a handler may subscribe or cancel
-        let targets = subscriptions.values.compactMap(\.subscription)
-        for subscription in targets where subscriptions[ObjectIdentifier(subscription)] != nil {
-            subscription.handler(event)
+        pendingEvents.append(event)
+        deliverPendingEvents()
+    }
+
+    /// Hands the waiting events to every client, in order. Called again while it's running (from
+    /// a client's handler, directly or through a nested run loop), it leaves the new events to
+    /// the running call, so no client hears of a change before an earlier one.
+    private func deliverPendingEvents() {
+        guard !isDelivering else { return }
+        isDelivering = true
+        defer { isDelivering = false }
+        while !pendingEvents.isEmpty {
+            let event = pendingEvents.removeFirst()
+            // Collected up front, since a handler may subscribe or cancel
+            let targets = subscriptions.values.compactMap(\.subscription)
+            for subscription in targets where subscriptions[ObjectIdentifier(subscription)] != nil {
+                subscription.handler(event)
+            }
         }
     }
 }
