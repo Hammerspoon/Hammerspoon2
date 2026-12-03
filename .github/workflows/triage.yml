@@ -27,8 +27,12 @@ on:
     - cron: "17 * * * *"
   workflow_dispatch:
 
+# Only sweeps share a group (a queued duplicate sweep can safely be dropped).
+# Per-item runs aren't grouped, because GitHub keeps only one pending run per
+# group and would cancel the others; instead every run reads the item's
+# current labels rather than trusting the event payload.
 concurrency:
-  group: triage-${{ github.event.issue.number || github.event.pull_request.number || 'sweep' }}
+  group: ${{ (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch') && 'triage-sweep' || format('triage-{0}', github.run_id) }}
   cancel-in-progress: false
 
 permissions:
@@ -77,6 +81,15 @@ jobs:
               }
             }
 
+            // The item's labels as they are now, not as they were when the
+            // event fired.
+            async function currentLabels(number) {
+              const labels = await github.paginate(github.rest.issues.listLabelsOnIssue, {
+                owner, repo, issue_number: number, per_page: 100,
+              });
+              return labelNames(labels);
+            }
+
             // True for people with write, maintain or admin access.
             async function isCommitter(user) {
               if (!user || user.type === 'Bot') return true;
@@ -108,10 +121,21 @@ jobs:
                 owner, repo, state: 'open', labels: label, per_page: 100,
               });
 
+              // The listing can be out of date by the time we act on an item
+              // (e.g. someone replied and a comment run removed "stale"), so
+              // re-fetch each candidate and check it again just before acting.
+              async function stillMatches(number, label, days) {
+                const { data } = await github.rest.issues.get({ owner, repo, issue_number: number });
+                return data.state === 'open'
+                  && labelNames(data.labels).includes(label)
+                  && daysAgo(data.updated_at) >= days;
+              }
+
               // Close stale items first, so that items marked stale in this
               // run aren't considered for closing until a later one.
               for (const issue of await openWith(STALE)) {
                 if (daysAgo(issue.updated_at) < CLOSE_DAYS) continue;
+                if (!await stillMatches(issue.number, STALE, CLOSE_DAYS)) continue;
                 core.info(`#${issue.number}: closing after ${CLOSE_DAYS} days stale`);
                 await github.rest.issues.createComment({ owner, repo, issue_number: issue.number, body: CLOSE_MESSAGE });
                 await github.rest.issues.update({
@@ -123,6 +147,7 @@ jobs:
               for (const issue of await openWith(NEEDSINFO)) {
                 if (labelNames(issue.labels).includes(STALE)) continue;
                 if (daysAgo(issue.updated_at) < STALE_DAYS) continue;
+                if (!await stillMatches(issue.number, NEEDSINFO, STALE_DAYS)) continue;
                 await addLabel(issue.number, STALE);
               }
             }
@@ -130,13 +155,17 @@ jobs:
             switch (context.eventName) {
               case 'issues':
               case 'pull_request_target': {
-                const labels = labelNames(item.labels);
                 if (payload.action === 'opened') {
-                  if (labels.includes(TRIAGE) || labels.includes(CONFIRMED)) break;
                   if (await isCommitter(item.user)) break;
+                  // Checked after the permission lookup, to narrow the window
+                  // for a "confirmed" being applied meanwhile.
+                  const labels = await currentLabels(item.number);
+                  if (labels.includes(TRIAGE) || labels.includes(CONFIRMED)) break;
                   await addLabel(item.number, TRIAGE);
                 } else if (payload.action === 'labeled' && payload.label?.name === CONFIRMED) {
-                  if (labels.includes(TRIAGE)) await removeLabel(item.number, TRIAGE);
+                  // Unconditional: removeLabel tolerates a missing label, and
+                  // the payload's labels may predate an "opened" run adding it.
+                  await removeLabel(item.number, TRIAGE);
                 }
                 break;
               }
@@ -144,7 +173,7 @@ jobs:
               case 'issue_comment': {
                 const commenter = payload.comment.user;
                 if (commenter.type === 'Bot') break;
-                const labels = labelNames(item.labels);
+                const labels = await currentLabels(item.number);
 
                 // Any human comment means the item is active again.
                 if (labels.includes(STALE)) await removeLabel(item.number, STALE);
