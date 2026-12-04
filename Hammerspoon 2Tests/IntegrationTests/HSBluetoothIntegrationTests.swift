@@ -654,12 +654,12 @@ struct HSBluetoothTests {
         func testBytesFromJS() throws {
             let context = try #require(JSContext())
             func bytes(_ script: String) -> [UInt8]? {
-                context.evaluateScript(script).flatMap(HSBluetoothPeripheral.bytes(from:)).map { Array($0) }
+                context.evaluateScript(script)?.byteData.map { Array($0) }
             }
             #expect(bytes("new Uint8Array([1, 2, 255])") == [1, 2, 255])
             #expect(bytes("[0, 128, 255]") == [0, 128, 255])
             #expect(bytes("'hi'") == [0x68, 0x69])
-            for invalid in ["({})", "[256]", "[1.5]", "['a']", "null", "42"] {
+            for invalid in ["({})", "[256]", "[1.5]", "[-1]", "['a']", "[true]", "null", "42"] {
                 #expect(bytes(invalid) == nil, "\(invalid) should be rejected")
             }
         }

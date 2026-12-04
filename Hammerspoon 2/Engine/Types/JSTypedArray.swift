@@ -73,6 +73,28 @@ extension JSValue {
         unsafe withTypedArrayBytes { (buffer: UnsafeRawBufferPointer) -> Data in unsafe Data(buffer) }
     }
 
+    /// The bytes a JS value stands for, for APIs that take "bytes" in any of the forms JS code
+    /// tends to have them: a typed array (e.g. `Uint8Array`) or `ArrayBuffer`, an array of
+    /// integers from 0 to 255, or a string (as its UTF-8 encoding).
+    ///
+    /// Returns `nil` for anything else, including an array holding anything other than such
+    /// integers, so the caller can report it rather than quietly using some other bytes.
+    var byteData: Data? {
+        if let data = typedArrayData { return data }
+        if isString { return toString().data(using: .utf8) }
+        guard isArray else { return nil }
+        let count = Int(forProperty("length").toUInt32())
+        var bytes = [UInt8]()
+        bytes.reserveCapacity(count)
+        for index in 0..<count {
+            // Checked element by element, so booleans (which bridge as NSNumber) are rejected
+            guard let element = atIndex(index), element.isNumber,
+                  let byte = UInt8(exactly: element.toDouble()) else { return nil }
+            bytes.append(byte)
+        }
+        return Data(bytes)
+    }
+
     /// If this value is a typed array or an `ArrayBuffer`, call `body` with the bytes it covers.
     /// The buffer is only valid during the call, and `body` must not run any JavaScript.
     /// - Returns: `body`'s result, or `nil` for any other value (including `DataView`).
