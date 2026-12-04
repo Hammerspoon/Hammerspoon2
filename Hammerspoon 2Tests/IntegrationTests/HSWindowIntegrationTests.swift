@@ -220,6 +220,9 @@ struct HSWindowIntegrationTests {
             let harness = JSTestHarness()
             harness.loadModule(HSWindowModule.self, as: "window")
             harness.context.setObject(win, forKeyedSubscript: "testWin" as NSString)
+            // These check the window straight after each change, so don't animate them.
+            harness.eval("hs.window.animationDuration = 0")
+            defer { WindowAnimator.shared.defaultDuration = WindowAnimator.standardDuration }
 
             #expect(harness.evalBool("hs.window.moveToLeftHalf(testWin)") == true)
             #expect(!harness.hasException)
@@ -240,6 +243,196 @@ struct HSWindowIntegrationTests {
             let directFrame = try #require(win.frame)
             #expect(directFrame.x == screenFrame.x + 10)
             #expect(directFrame.w == 400)
+        }
+    }
+
+    // MARK: - Issue #571: animated frame changes
+
+    /// The easing and stepping behind animated frame changes, with made-up frames
+    @Suite("hs.window animation steps")
+    struct HSWindowAnimationStepTests {
+        @Test("progress eases out from 0 to 1 and stays within them")
+        func testProgressEasesOut() {
+            #expect(WindowAnimator.progress(elapsed: -1, duration: 1) == 0)
+            #expect(WindowAnimator.progress(elapsed: 0, duration: 1) == 0)
+            #expect(WindowAnimator.progress(elapsed: 0.5, duration: 1) == 0.75)
+            #expect(WindowAnimator.progress(elapsed: 1, duration: 1) == 1)
+            #expect(WindowAnimator.progress(elapsed: 5, duration: 1) == 1)
+            #expect(WindowAnimator.progress(elapsed: 0, duration: 0) == 1)
+        }
+
+        @Test("steps are interpolated and rounded to whole points")
+        func testFrameSteps() {
+            let start = CGRect(x: 0, y: 0, width: 100, height: 100)
+            let target = CGRect(x: 101, y: -51, width: 301, height: 100)
+            #expect(WindowAnimator.frame(from: start, to: target, progress: 0) == start)
+            #expect(WindowAnimator.frame(from: start, to: target, progress: 1) == target)
+            #expect(WindowAnimator.frame(from: start, to: target, progress: 0.5)
+                    == CGRect(x: 51, y: -26, width: 201, height: 100))
+        }
+    }
+
+    @Suite("hs.window.animationDuration", .serialized)
+    struct HSWindowAnimationDurationTests {
+        @Test("animationDuration defaults to 0.2, ignores invalid values, and is reset by a reload")
+        func testAnimationDuration() {
+            let harness = JSTestHarness()
+            harness.loadModule(HSWindowModule.self, as: "window")
+            #expect(harness.evalDouble("hs.window.animationDuration") == 0.2)
+
+            harness.eval("hs.window.animationDuration = 0.25")
+            #expect(harness.evalDouble("hs.window.animationDuration") == 0.25)
+            harness.eval("hs.window.animationDuration = -1")
+            #expect(harness.evalDouble("hs.window.animationDuration") == 0)
+            harness.eval("hs.window.animationDuration = 0.25; hs.window.animationDuration = NaN")
+            #expect(harness.evalDouble("hs.window.animationDuration") == 0)
+            #expect(!harness.hasException)
+
+            harness.eval("hs.window.animationDuration = 0.25")
+            harness.shutdownForLeakTest()
+            #expect(WindowAnimator.shared.defaultDuration == 0.2)
+        }
+    }
+
+    /// Animates a real window of the test app. Its window can't be resized, so these only move it.
+    @Suite("hs.window animated frame changes", .serialized,
+           .disabled(if: !AXIsProcessTrusted(), "Accessibility permission not granted"),
+           .testApp)
+    struct HSWindowAnimationTests {
+        init() async {
+            await JSTestHarness.drainMainActorQueue()
+        }
+
+        private func testWindow() throws -> HSWindow {
+            TestAppControl.showCurrentTest()
+            let pid = try #require(TestAppControl.pid)
+            let app = try #require(NSRunningApplication(processIdentifier: pid))
+            let win = try #require(HSApplication(runningApplication: app).allWindows.first)
+            try #require(win.id > 0)
+            return win
+        }
+
+        private func makeHarness(with win: HSWindow) -> JSTestHarness {
+            let harness = JSTestHarness()
+            harness.loadModule(HSWindowModule.self, as: "window")
+            harness.context.setObject(win, forKeyedSubscript: "testWin" as NSString)
+            return harness
+        }
+
+        /// Where the window really is, not where it's animating to
+        private func actualFrame(of win: HSWindow) -> CGRect? {
+            try? win.element.attribute(.frame)
+        }
+
+        private func waitForAnimation(of win: HSWindow, in harness: JSTestHarness) async -> Bool {
+            await harness.waitForAsync(timeout: 3) {
+                WindowAnimator.shared.targetFrame(forWindowID: win.id) == nil
+            }
+        }
+
+        private func js(_ rect: CGRect) -> String {
+            "new HSRect(\(rect.minX), \(rect.minY), \(rect.width), \(rect.height))"
+        }
+
+        @Test("moveAndResize() with a duration animates, reads as its target, and holds AXEnhancedUserInterface off throughout")
+        func testAnimatedMove() async throws {
+            let win = try testWindow()
+            let start = try #require(actualFrame(of: win))
+            let target = start.offsetBy(dx: 120, dy: 60)
+
+            // Pretend an assistive client has turned the application's enhanced UI on, if it lets us.
+            let appElement = UIElement(AXUIElementCreateApplication(win.app.processIdentifier))
+            let enhancedUIWasSet = (try? appElement.setAttribute(.enhancedUserInterface, value: true)) != nil
+            defer {
+                if enhancedUIWasSet {
+                    try? appElement.setAttribute(.enhancedUserInterface, value: false)
+                }
+            }
+
+            let harness = makeHarness(with: win)
+            #expect(harness.evalBool("testWin.moveAndResize(\(js(target)), 0.3)") == true)
+            #expect(!harness.hasException)
+
+            // The window hasn't moved yet, but reads as where it's going.
+            #expect(actualFrame(of: win) == start)
+            #expect(win.frame?.rect == target)
+            #expect(win.position?.point == target.origin)
+            if enhancedUIWasSet {
+                let enhanced: Bool? = try? appElement.attribute(.enhancedUserInterface)
+                #expect(enhanced == false, "AXEnhancedUserInterface should be off while the window animates")
+            }
+
+            #expect(await waitForAnimation(of: win, in: harness))
+            #expect(actualFrame(of: win) == target)
+            if enhancedUIWasSet {
+                let enhanced: Bool? = try? appElement.attribute(.enhancedUserInterface)
+                #expect(enhanced == true, "AXEnhancedUserInterface should be restored once the animation ends")
+            }
+
+            win.position = HSPoint(x: start.minX, y: start.minY)
+        }
+
+        @Test("a window that can't be resized still animates to the new position when given a new size")
+        func testFixedSizeWindowMoves() async throws {
+            let win = try testWindow()
+            let start = try #require(actualFrame(of: win))
+            try #require((try? win.element.attributeIsSettable(.size)) == false, "The test app's window should be fixed-size")
+            let requested = CGRect(x: start.minX + 80, y: start.minY + 50, width: start.width + 200, height: start.height + 100)
+            let harness = makeHarness(with: win)
+
+            #expect(harness.evalBool("testWin.moveAndResize(\(js(requested)), 0.2)") == true)
+            #expect(!harness.hasException)
+            // It's animating to the new position at the size it's stuck at.
+            #expect(win.frame?.rect == CGRect(origin: requested.origin, size: start.size))
+            #expect(await waitForAnimation(of: win, in: harness))
+            #expect(actualFrame(of: win) == CGRect(origin: requested.origin, size: start.size))
+
+            win.position = HSPoint(x: start.minX, y: start.minY)
+        }
+
+        @Test("a new frame while animating takes over, and setting position ends the animation at its target")
+        func testRetargetAndSnap() async throws {
+            let win = try testWindow()
+            let start = try #require(actualFrame(of: win))
+            let away = start.offsetBy(dx: 150, dy: 80)
+            let harness = makeHarness(with: win)
+
+            harness.eval("testWin.moveAndResize(\(js(away)), 0.3)")
+            try await Task.sleep(for: .milliseconds(100))
+            harness.eval("testWin.moveAndResize(\(js(start)), 0.2)")
+            #expect(!harness.hasException)
+            #expect(win.frame?.rect == start)
+            #expect(await waitForAnimation(of: win, in: harness))
+            #expect(actualFrame(of: win) == start)
+
+            // A long animation, cut short by setting position: the window jumps to the
+            // animation's target first, then moves to the new position.
+            harness.eval("testWin.moveAndResize(\(js(away)), 5)")
+            harness.eval("testWin.position = new HSPoint(\(start.minX + 10), \(start.minY + 10))")
+            #expect(WindowAnimator.shared.targetFrame(forWindowID: win.id) == nil)
+            #expect(actualFrame(of: win)?.origin == CGPoint(x: start.minX + 10, y: start.minY + 10))
+
+            win.position = HSPoint(x: start.minX, y: start.minY)
+        }
+
+        @Test("setting frame animates over hs.window.animationDuration")
+        func testFrameSetterUsesDefaultDuration() async throws {
+            let win = try testWindow()
+            let start = try #require(actualFrame(of: win))
+            let target = start.offsetBy(dx: 90, dy: 40)
+            let harness = makeHarness(with: win)
+            defer { WindowAnimator.shared.defaultDuration = WindowAnimator.standardDuration }
+
+            harness.eval("hs.window.animationDuration = 0.25; testWin.frame = \(js(target))")
+            #expect(!harness.hasException)
+            #expect(WindowAnimator.shared.targetFrame(forWindowID: win.id) == target)
+            #expect(await waitForAnimation(of: win, in: harness))
+            #expect(actualFrame(of: win) == target)
+
+            // An explicit 0 changes the frame straight away, whatever the default.
+            #expect(harness.evalBool("testWin.moveAndResize(\(js(start)), 0)") == true)
+            #expect(WindowAnimator.shared.targetFrame(forWindowID: win.id) == nil)
+            #expect(actualFrame(of: win) == start)
         }
     }
 
