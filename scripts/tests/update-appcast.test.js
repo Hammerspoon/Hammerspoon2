@@ -18,7 +18,7 @@ function metadata(overrides = {}) {
         minimumSystemVersion: '26.0',
         archive: { name: 'Hammerspoon-2-0.0.16.zip', length: 9000000, edSignature: 'ARCHIVESIG==' },
         deltas: [
-            { from: '2050', name: 'Hammerspoon-2-2100-2050.delta', length: 120000, edSignature: 'DELTASIG==' },
+            { from: '2050', name: 'hs2-2100-2050.delta', length: 120000, edSignature: 'DELTASIG==' },
         ],
         ...overrides,
     };

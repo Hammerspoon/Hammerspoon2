@@ -10,7 +10,8 @@
  *  1. Finds the crash log in the issue: an attached .txt/.ips/.json file, or an .ips report
  *     pasted into the body, or failing that the same in a comment. Hammerspoon 2 writes a compact .ips (see CrashReport.swift), but a
  *     full one from ~/Library/Logs/DiagnosticReports works too.
- *  2. Downloads Hammerspoon-2-<version>-dSYMs.zip from the release the crash came from, which
+ *  2. Downloads hs2-Debug-Symbols-<version>.zip (Hammerspoon-2-<version>-dSYMs.zip for releases
+ *     up to 1.0.0-beta.5) from the release the crash came from, which
  *     scripts/release/release.sh attaches to every release.
  *  3. Symbolicates every frame in a binary whose UUID matches one of those dSYMs, using atos.
  *  4. Posts the result as a comment on the issue, and labels it `symbolicated` if that worked.
@@ -39,7 +40,9 @@ const SYMBOLICATED_LABEL = 'symbolicated';
 const MAX_REPORT_LENGTH = 60000;
 const MAX_ATTACHMENT_BYTES = 10 * 1024 * 1024;
 const VERSION_FIELD = 'Hammerspoon 2 version';
-const DSYMS_ASSET = version => `Hammerspoon-2-${version}-dSYMs.zip`;
+// The release asset holding a version's dSYMs: its current name first, then the name releases up to
+// 1.0.0-beta.5 used.
+const DSYMS_ASSETS = version => [`hs2-Debug-Symbols-${version}.zip`, `Hammerspoon-2-${version}-dSYMs.zip`];
 
 // Attachments on issues: https://github.com/user-attachments/files/<id>/<name>, or the older
 // https://github.com/<owner>/<repo>/files/<id>/<name>.
@@ -469,6 +472,17 @@ async function findReport(texts, download = downloadAttachment) {
     return null;
 }
 
+/** The asset in `assets` (a release's) that holds `version`'s dSYMs, or undefined. */
+function findDSYMsAsset(assets, version) {
+    for (const name of DSYMS_ASSETS(version)) {
+        const asset = (assets || []).find(candidate => candidate.name === name);
+        if (asset) {
+            return asset;
+        }
+    }
+    return undefined;
+}
+
 /** Downloads and unzips the release's dSYMs. Returns `{ directory, note }`. */
 async function fetchDSYMs(repo, version) {
     let release;
@@ -480,11 +494,11 @@ async function fetchDSYMs(repo, version) {
         }
         return { directory: null, note: `There's no release tagged \`${version}\`, so there are no dSYMs to symbolicate this crash with.` };
     }
-    const asset = (release.assets || []).find(candidate => candidate.name === DSYMS_ASSET(version));
+    const asset = findDSYMsAsset(release.assets, version);
     if (!asset) {
         return {
             directory: null,
-            note: `[Release ${version}](${release.html_url}) doesn't have \`${DSYMS_ASSET(version)}\` (releases before crash reporting don't), so this crash couldn't be symbolicated.`,
+            note: `[Release ${version}](${release.html_url}) doesn't have \`${DSYMS_ASSETS(version)[0]}\` (releases before crash reporting don't), so this crash couldn't be symbolicated.`,
         };
     }
 
@@ -655,6 +669,7 @@ module.exports = {
     formField,
     crashedVersion,
     dsymsByUUID,
+    findDSYMsAsset,
     backtraces,
     symbolicate,
     renderComment,

@@ -19,6 +19,7 @@ const {
     parseIPS,
     formField,
     crashedVersion,
+    findDSYMsAsset,
     backtraces,
     symbolicate,
     renderComment,
@@ -338,4 +339,16 @@ test('leaves an up-to-date symbolicated reply and label alone', onMac, async t =
     });
     await runForIssue({ repo: 'o/r', issueNumber: 7, getDSYMs: fixtureDSYMs });
     assert.deepEqual(writes, []);
+});
+
+test("finds a release's dSYMs under their current name, or the one older releases used", () => {
+    const current = { name: 'hs2-Debug-Symbols-1.0.0.zip' };
+    const legacy = { name: 'Hammerspoon-2-1.0.0-beta.5-dSYMs.zip' };
+    const app = { name: 'Hammerspoon-2-1.0.0.zip' };
+    assert.equal(findDSYMsAsset([app, current], '1.0.0'), current);
+    assert.equal(findDSYMsAsset([legacy, app], '1.0.0-beta.5'), legacy);
+    assert.equal(findDSYMsAsset([app], '1.0.0'), undefined);
+    assert.equal(findDSYMsAsset(undefined, '1.0.0'), undefined);
+    // Another version's symbols don't count.
+    assert.equal(findDSYMsAsset([current], '1.0.1'), undefined);
 });
