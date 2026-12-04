@@ -40,7 +40,7 @@ struct WatcherEventNameTests {
 
     nonisolated static let cases: [WatcherEventNameCase] = [
         .init("application",
-              ["willLaunch", "didLaunch", "didTerminate", "didHide", "didUnhide", "didActivate", "didDeactivate"],
+              ["willLaunch", "didLaunch", "didTerminate", "didHide", "didUnhide", "didActivate", "didDeactivate", "didChangeActivationPolicy"],
               typo: "didlaunch"),
         .init("audiodevice", ["dOut", "dIn", "dSErr", "dev+", "dev-"], typo: "dev-added"),
         .init("camera", ["connected", "disconnected"], typo: "connect"),

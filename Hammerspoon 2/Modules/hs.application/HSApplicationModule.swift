@@ -162,18 +162,22 @@ nonisolated enum HSApplicationEvent: String, HSEventName {
     case didUnhide // An application was unhidden
     case didActivate // An application became the frontmost application
     case didDeactivate // An application stopped being the frontmost application
+    case didChangeActivationPolicy // An application's activation policy (its `kind`) changed
 }
 
+/// Delivers hs.application's events to its JS emitter, for every application that isn't
+/// background-only (its `kind` isn't "background"), plus every change of activation policy
 class HSApplicationWatcherObject {
     // Owned by the module: this object isn't JS-exported, so it has no wrapper to keep a
     // callback alive, while the module's wrapper is pinned by ModuleRoot
     private let callback: JSCallback?
     private weak var owner: AnyObject?
+    private var applicationsSubscription: RunningApplicationsMonitor.Subscription?
 
+    /// The events NSWorkspace posts for agents as well as regular applications. Launches and
+    /// terminations come from RunningApplicationsMonitor instead, since NSWorkspace only posts
+    /// those for regular applications (#567).
     static let notificationToEventName: [NSNotification.Name: HSApplicationEvent] = [
-        NSWorkspace.willLaunchApplicationNotification: .willLaunch,
-        NSWorkspace.didLaunchApplicationNotification: .didLaunch,
-        NSWorkspace.didTerminateApplicationNotification: .didTerminate,
         NSWorkspace.didHideApplicationNotification: .didHide,
         NSWorkspace.didUnhideApplicationNotification: .didUnhide,
         NSWorkspace.didActivateApplicationNotification: .didActivate,
@@ -186,7 +190,27 @@ class HSApplicationWatcherObject {
     }
 
     isolated deinit {
+        stop()
         if let owner { callback?.detach(from: owner) }
+    }
+
+    func start() {
+        let selector = #selector(handleEvent(notification:))
+        for notificationName in Self.notificationToEventName.keys {
+            AKDebug("hs.application: Registering for \(notificationName.rawValue)")
+            NSWorkspace.shared.notificationCenter.addObserver(self, selector: selector, name: notificationName, object: nil)
+        }
+        applicationsSubscription = RunningApplicationsMonitor.shared.subscribe { [weak self] event in
+            self?.handle(event)
+        }
+    }
+
+    func stop() {
+        for notificationName in Self.notificationToEventName.keys {
+            NSWorkspace.shared.notificationCenter.removeObserver(self, name: notificationName, object: nil)
+        }
+        applicationsSubscription?.cancel()
+        applicationsSubscription = nil
     }
 
     @objc func handleEvent(notification: NSNotification) {
@@ -194,8 +218,29 @@ class HSApplicationWatcherObject {
             AKError("hs.application: received unknown notification: \(notification.name)")
             return
         }
-        let eventApp = (notification.userInfo?[NSWorkspace.applicationUserInfoKey] as? NSRunningApplication)?.asHSApplication()
-        _ = callback?.call(withArguments: [eventName.rawValue, eventApp as Any])
+        emit(eventName, for: notification.userInfo?[NSWorkspace.applicationUserInfoKey] as? NSRunningApplication)
+    }
+
+    /// Reports a launch or termination of an application that isn't background-only, and every
+    /// change of activation policy. A background-only application that becomes an agent or a
+    /// regular one is reported by its policy change, not as launching, since it was already
+    /// running; from then on, it's reported like any other.
+    private func handle(_ event: RunningApplicationsMonitor.Event) {
+        let eventName: HSApplicationEvent
+        switch event.kind {
+        case .didChangeActivationPolicy:
+            emit(.didChangeActivationPolicy, for: event.application)
+            return
+        case .willLaunch: eventName = .willLaunch
+        case .didLaunch: eventName = .didLaunch
+        case .didTerminate: eventName = .didTerminate
+        }
+        guard event.activationPolicy != .prohibited else { return }
+        emit(eventName, for: event.application)
+    }
+
+    private func emit(_ eventName: HSApplicationEvent, for application: NSRunningApplication?) {
+        _ = callback?.call(withArguments: [eventName.rawValue, application?.asHSApplication() as Any])
     }
 }
 
@@ -297,29 +342,14 @@ class HSApplicationWatcherObject {
         }
 
         let watcherObject = HSApplicationWatcherObject(callback: listener, owner: self)
-        let selector = #selector(HSApplicationWatcherObject.handleEvent(notification:))
-
-        for notificationName in HSApplicationWatcherObject.notificationToEventName.keys {
-            AKDebug("hs.application._addWatcher(): Registering for \(notificationName.rawValue)")
-            NSWorkspace.shared.notificationCenter.addObserver(watcherObject,
-                                                              selector: selector,
-                                                              name: notificationName,
-                                                              object: nil)
-        }
-
+        watcherObject.start()
         watcher = watcherObject
         return true
     }
 
     @objc func _removeWatcher() {
         guard let watcherObject = watcher else { return }
-
-        for notificationName in HSApplicationWatcherObject.notificationToEventName.keys {
-            NSWorkspace.shared.notificationCenter.removeObserver(watcherObject as Any,
-                                                                 name: notificationName,
-                                                                 object: nil)
-        }
-
+        watcherObject.stop()
         watcher = nil
         AKDebug("hs.application._removeWatcher(): Removed all application event watchers")
     }

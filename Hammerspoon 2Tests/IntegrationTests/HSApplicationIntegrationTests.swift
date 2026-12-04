@@ -743,6 +743,110 @@ struct HSApplicationTests {
             }
         }
 
+        // MARK: - Agents and activation policy (#567)
+
+        /// Registers a listener for each of `events` that records "event:pid" in `_events`, for
+        /// every application
+        private func recordEvents(_ harness: JSTestHarness, _ events: [String]) {
+            harness.eval("var _events = []; var _record = {};")
+            for event in events {
+                harness.eval("_record['\(event)'] = app => _events.push('\(event):' + (app ? app.pid : null)); hs.application.on('\(event)', _record['\(event)']);")
+            }
+            #expect(!harness.hasException)
+        }
+
+        private func stopRecording(_ harness: JSTestHarness) {
+            harness.eval("Object.keys(_record).forEach(e => hs.application.off(e, _record[e]))")
+        }
+
+        private func waitForEvent(_ harness: JSTestHarness, _ event: String, pid: pid_t) async -> Bool {
+            await harness.waitForAsync(timeout: 5.0) {
+                harness.eval("_events.includes('\(event):\(pid)')") as? Bool == true
+            }
+        }
+
+        /// NSWorkspace posts no launch or termination notifications for an agent (#567)
+        @Test("watcher receives willLaunch, didLaunch and didTerminate for an agent application")
+        func testAgentLaunchAndTerminate() async throws {
+            let harness = makeHarness()
+            recordEvents(harness, ["willLaunch", "didLaunch", "didTerminate"])
+            defer { stopRecording(harness) }
+
+            let app = try #require(await TestAppControl.launch(detail: "Launches this app as an agent and quits it", asAgent: true))
+            defer { app.forceTerminate() }
+            let pid = app.processIdentifier
+            #expect(await waitForEvent(harness, "didLaunch", pid: pid), "didLaunch did not arrive")
+            // willLaunch only comes when the list changes before the application finishes launching
+            #expect(harness.evalString("_events.filter(e => e.endsWith(':\(pid)')).join()")?.hasSuffix("didLaunch:\(pid)") == true)
+
+            app.terminate()
+            #expect(await waitForEvent(harness, "didTerminate", pid: pid), "didTerminate did not arrive")
+        }
+
+        @Test("watcher receives didChangeActivationPolicy, and the application's kind is the new one")
+        func testDidChangeActivationPolicy() async throws {
+            let app = try #require(await TestAppControl.launch(detail: "Becomes a regular application, with a Dock icon", asAgent: true))
+            defer { app.forceTerminate() }
+            let pid = app.processIdentifier
+
+            let harness = makeHarness()
+            harness.eval("""
+                var _kinds = [];
+                var _kindFn = app => { if (app && app.pid === \(pid)) _kinds.push(app.kind); };
+                hs.application.on('didChangeActivationPolicy', _kindFn);
+                """)
+            defer { harness.eval("hs.application.off('didChangeActivationPolicy', _kindFn)") }
+
+            TestAppControl.setActivationPolicy(.regular, in: pid)
+            #expect(await harness.waitForAsync(timeout: 5.0) { harness.evalInt("_kinds.length") ?? 0 >= 1 })
+            #expect(harness.evalString("_kinds.join()") == "standard")
+        }
+
+        /// An application is only reported while it isn't background-only, apart from changing
+        /// its activation policy
+        @Test("an application that becomes background-only reports the change, but not its termination")
+        func testBackgroundOnlyTerminationNotReported() async throws {
+            let app = try #require(await TestAppControl.launch(detail: "Becomes background-only, then quits", asAgent: true))
+            defer { app.forceTerminate() }
+            let pid = app.processIdentifier
+
+            let harness = makeHarness()
+            recordEvents(harness, ["didChangeActivationPolicy", "didTerminate"])
+            defer { stopRecording(harness) }
+
+            TestAppControl.setActivationPolicy(.prohibited, in: pid)
+            #expect(await waitForEvent(harness, "didChangeActivationPolicy", pid: pid), "didChangeActivationPolicy did not arrive")
+
+            app.terminate()
+            let deadline = Date().addingTimeInterval(5)
+            while !app.isTerminated, Date() < deadline {
+                try await Task.sleep(for: .milliseconds(50))
+            }
+            #expect(app.isTerminated)
+            // Give a termination event time to arrive, if one were coming
+            try await Task.sleep(for: .milliseconds(500))
+            #expect(harness.evalString("_events.filter(e => e.endsWith(':\(pid)')).join()") == "didChangeActivationPolicy:\(pid)")
+        }
+
+        @Test("a background-only application's launch is not reported, but its becoming an agent is, without a launch")
+        func testBackgroundOnlyLaunchFiltered() throws {
+            // A real background-only process, since only delivery is simulated: launching one
+            // that later becomes an agent isn't something the test app can do
+            let background = try #require(NSWorkspace.shared.runningApplications.first { $0.activationPolicy == .prohibited && !$0.isTerminated })
+            let pid = background.processIdentifier
+            let harness = makeHarness()
+            recordEvents(harness, ["willLaunch", "didLaunch", "didChangeActivationPolicy"])
+            defer { stopRecording(harness) }
+
+            let monitor = RunningApplicationsMonitor.shared
+            monitor.deliver(.init(kind: .willLaunch, application: background, activationPolicy: .prohibited))
+            monitor.deliver(.init(kind: .didLaunch, application: background, activationPolicy: .prohibited))
+            #expect(harness.evalString("_events.filter(e => e.endsWith(':\(pid)')).join()") == "")
+
+            monitor.deliver(.init(kind: .didChangeActivationPolicy(previous: .prohibited), application: background, activationPolicy: .accessory))
+            #expect(harness.evalString("_events.filter(e => e.endsWith(':\(pid)')).join()") == "didChangeActivationPolicy:\(pid)")
+        }
+
         // MARK: - Callback argument shape
 
         @Test("listener receives a single application object argument")

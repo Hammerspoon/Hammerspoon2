@@ -21,14 +21,22 @@ import Testing
 /// it rather than skipping them.
 nonisolated enum TestAppControl {
     static let bundleID = "net.tenshu.Hammerspoon-2.TestApp"
+    /// The same app built as an agent (`LSUIElement`: no Dock icon), for tests of applications
+    /// that NSWorkspace posts no launch or termination notifications for (#567)
+    static let agentBundleID = "net.tenshu.Hammerspoon-2.TestAgent"
 
     /// The built app, or nil when it's missing. The test target's "Build Test App" phase builds it
     /// next to the app that hosts the tests, so it travels with the build products (`hs2vm test`,
     /// `xcodebuild test-without-building`) instead of depending on the source tree.
-    static let url: URL? = {
-        let url = Bundle.main.bundleURL.deletingLastPathComponent().appendingPathComponent("Hammerspoon 2 Test App.app")
+    static let url: URL? = builtApp(named: "Hammerspoon 2 Test App")
+
+    /// The built agent copy of the app, or nil when it's missing
+    static let agentURL: URL? = builtApp(named: "Hammerspoon 2 Test Agent")
+
+    private static func builtApp(named name: String) -> URL? {
+        let url = Bundle.main.bundleURL.deletingLastPathComponent().appendingPathComponent("\(name).app")
         return FileManager.default.fileExists(atPath: url.path) ? url : nil
-    }()
+    }
 
     /// The copy the `.testApp` trait launched for the running suite; nil outside such a suite.
     @TaskLocal static var pid: pid_t?
@@ -38,12 +46,14 @@ nonisolated enum TestAppControl {
 
     /// Launches a new copy in the background and waits until its window is on screen. Only then
     /// is it ready: `hide()` right after `isFinishedLaunching` does nothing.
-    /// - Parameter detail: What the test checks; shown in the app's window below the test's name
+    /// - Parameters:
+    ///   - detail: What the test checks; shown in the app's window below the test's name
+    ///   - asAgent: Whether to launch the agent copy (`LSUIElement`: no Dock icon) instead
     /// - Returns: The running app, or nil when it's missing, couldn't be launched or showed no
     ///   window in time; all three are recorded as an issue, so a caller that returns early still fails
     @MainActor
-    static func launch(detail: String = "") async -> NSRunningApplication? {
-        switch await start(detail: detail) {
+    static func launch(detail: String = "", asAgent: Bool = false) async -> NSRunningApplication? {
+        switch await start(detail: detail, asAgent: asAgent) {
         case .success(let app):
             return app
         case .failure(let failure):
@@ -66,8 +76,8 @@ nonisolated enum TestAppControl {
     }
 
     @MainActor
-    private static func start(detail: String) async -> Result<NSRunningApplication, LaunchFailure> {
-        guard let url else {
+    private static func start(detail: String, asAgent: Bool = false) async -> Result<NSRunningApplication, LaunchFailure> {
+        guard let url = asAgent ? agentURL : url else {
             return .failure(LaunchFailure(reason: "The test app is missing from the build products; the test target's \"Build Test App\" phase should have built it next to \(Bundle.main.bundleURL.lastPathComponent)"))
         }
         _ = leftoversQuit
@@ -96,7 +106,7 @@ nonisolated enum TestAppControl {
     /// Copies an earlier, aborted test run left behind are quit before the first launch of this run.
     @MainActor
     private static let leftoversQuit: Void = {
-        NSWorkspace.shared.runningApplications.filter { $0.bundleIdentifier == bundleID }.forEach { $0.terminate() }
+        NSWorkspace.shared.runningApplications.filter { [bundleID, agentBundleID].contains($0.bundleIdentifier) }.forEach { $0.terminate() }
     }()
 
     private static var currentTestName: String { Test.current?.displayName ?? Test.current?.name ?? "" }
@@ -153,6 +163,15 @@ nonisolated enum TestAppControl {
     ///   - pid: The copy; the suite's copy by default
     static func revertMainOnActivate(to title: String, in pid: pid_t? = TestAppControl.pid) {
         send("revertMainOnActivate", to: pid, ["title": title])
+    }
+
+    /// Has a copy change its activation policy, as an application may at any time.
+    /// - Parameters:
+    ///   - policy: The new policy
+    ///   - pid: The copy; the suite's copy by default
+    static func setActivationPolicy(_ policy: NSApplication.ActivationPolicy, in pid: pid_t? = TestAppControl.pid) {
+        let names: [NSApplication.ActivationPolicy: String] = [.regular: "regular", .accessory: "accessory", .prohibited: "prohibited"]
+        send("setActivationPolicy", to: pid, ["policy": names[policy] ?? ""])
     }
 
     private static func send(_ command: String, to pid: pid_t?, _ arguments: [String: String] = [:]) {

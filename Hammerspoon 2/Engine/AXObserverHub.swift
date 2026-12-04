@@ -107,19 +107,16 @@ final class AXObserverHub {
     /// it's a key here.
     private var holders: [Registration: Set<ObjectIdentifier>] = [:]
     private var clients: [ObjectIdentifier: WeakClient] = [:]
-    private var terminationObserver: (any NSObjectProtocol)?
+    private var terminationSubscription: RunningApplicationsMonitor.Subscription?
 
     private init() {
         // Drop everything belonging to an application that quits: its observer and elements are
         // dead, so nothing registered there can fire again. Clients that keep their own state
-        // about the process watch for this themselves. The PID is read inside the closure, so the
-        // notification itself needn't cross into the main actor.
-        terminationObserver = NSWorkspace.shared.notificationCenter.addObserver(forName: NSWorkspace.didTerminateApplicationNotification, object: nil, queue: .main) { [weak self] notification in
-            guard let app = notification.userInfo?[NSWorkspace.applicationUserInfoKey] as? NSRunningApplication else { return }
-            let pid = app.resolvedPID
-            MainActor.assumeIsolated {
-                self?.forgetProcess(pid)
-            }
+        // about the process watch for this themselves. RunningApplicationsMonitor, rather than
+        // NSWorkspace's notification, since that is only posted for regular applications (#567).
+        terminationSubscription = RunningApplicationsMonitor.shared.subscribe { [weak self] event in
+            guard event.kind == .didTerminate else { return }
+            self?.forgetProcess(event.application.resolvedPID)
         }
     }
 

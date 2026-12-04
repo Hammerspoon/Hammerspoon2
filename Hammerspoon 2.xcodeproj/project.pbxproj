@@ -610,6 +610,7 @@
 			);
 			outputPaths = (
 				"$(BUILT_PRODUCTS_DIR)/Hammerspoon 2 Test App.app/Contents/MacOS/Hammerspoon2TestApp",
+				"$(BUILT_PRODUCTS_DIR)/Hammerspoon 2 Test Agent.app/Contents/MacOS/Hammerspoon2TestAgent",
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 			shellPath = /bin/sh;

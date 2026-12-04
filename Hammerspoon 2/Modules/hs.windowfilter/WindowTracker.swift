@@ -125,6 +125,7 @@ final class WindowTracker {
     private var axClient: AXObserverHub.Client?
     private var workspaceObservers: [any NSObjectProtocol] = []
     private var screenObserver: (any NSObjectProtocol)?
+    private var applicationsSubscription: RunningApplicationsMonitor.Subscription?
 
     private var apps: [pid_t: TrackedApp] = [:]
     private var windows: [Int: TrackedWindow] = [:]
@@ -296,8 +297,20 @@ final class WindowTracker {
                 }
             })
         }
-        observe(NSWorkspace.didLaunchApplicationNotification) { $0.watch($1, attempt: 0, announce: true) }
-        observe(NSWorkspace.didTerminateApplicationNotification) { $0.applicationTerminated($1.resolvedPID) }
+        // Launches and terminations come from RunningApplicationsMonitor, since NSWorkspace only
+        // posts them for regular applications, not agents such as Siri (#567). An application
+        // that stops being background-only may have windows from then on.
+        applicationsSubscription = RunningApplicationsMonitor.shared.subscribe { [weak self] event in
+            guard let self else { return }
+            switch event.kind {
+            case .didLaunch, .didChangeActivationPolicy:
+                watch(event.application, attempt: 0, announce: true)
+            case .didTerminate:
+                applicationTerminated(event.application.resolvedPID)
+            case .willLaunch:
+                break
+            }
+        }
         observe(NSWorkspace.didActivateApplicationNotification) { $0.applicationActivated($1) }
         observe(NSWorkspace.didHideApplicationNotification) { $0.applicationHiddenChanged($1.resolvedPID, hidden: true) }
         observe(NSWorkspace.didUnhideApplicationNotification) { $0.applicationHiddenChanged($1.resolvedPID, hidden: false) }
@@ -332,6 +345,8 @@ final class WindowTracker {
             NSWorkspace.shared.notificationCenter.removeObserver(observer)
         }
         workspaceObservers = []
+        applicationsSubscription?.cancel()
+        applicationsSubscription = nil
         if let screenObserver {
             NotificationCenter.default.removeObserver(screenObserver)
         }

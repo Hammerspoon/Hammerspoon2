@@ -19,6 +19,11 @@ hs.application._watcherEmitter = new LazyWatcherEmitter("hs.application", functi
 }, hs.application._eventNames);
 
 /// Register a listener for application events.
+///
+/// Events are reported for every application that isn't background-only, including agents
+/// (applications with no Dock icon, whose `kind` is "accessory"). A background-only application
+/// is reported once it changes its activation policy (`didChangeActivationPolicy`), and like any
+/// other from then on. Since it was already running, that change is not reported as a launch.
 /// Parameters:
 ///  - event: {HSApplicationEvent} The event to listen for
 ///  - listener: {(app: HSApplication | null) => void} Called when a matching application event occurs
