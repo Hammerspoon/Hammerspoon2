@@ -364,7 +364,15 @@ Core `hs.window` covers direct queries and single-window actions well — `focus
 `allWindows()`, `windowsForApp()`, `forID()` (v1's `hs.window.get(id)`), and instance actions like `focus()`, `raise()`,
 `toggleFullscreen()`, `centerOnScreen()`, and v1's directional `windowsToEast()`/`focusWindowEast()`
 family. Window filters are now
-[`hs.windowfilter`](#hswindowfilter). What's gone is the rest of v1's window ecosystem,
+[`hs.windowfilter`](#hswindowfilter).
+
+Frame changes are animated as in v1: `hs.window.animationDuration` defaults to `0.2` seconds
+(set it to `0` to turn animation off), and `win.moveAndResize(rect, seconds)` takes a duration for
+a single change, like the `duration` argument of v1's `win:setFrame()`. Setting `win.frame`
+uses the default duration. Like v1, `win.frame` reads as the frame a
+window is animating to until it gets there.
+
+What's gone is the rest of v1's window ecosystem,
 module by module:
 
 - **`hs.window.highlight`** — no equivalent. The animated focus flash/dim effects have nothing

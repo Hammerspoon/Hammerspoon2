@@ -15,7 +15,14 @@ extension UIElement {
     /// clip the new size to the old screen (#423), and setting size then position can push a
     /// window that has grown too big for its old screen to a different position. Setting size,
     /// position, then size again avoids both, and is what Hammerspoon 1 does.
+    ///
+    /// An element that can't be resized (e.g. a fixed-size window) refuses any size, even its own,
+    /// so it's only moved.
     func setFrameAcrossScreens(_ frame: CGRect) throws {
+        guard (try? attributeIsSettable(.size)) != false else {
+            try setAttribute(.position, value: frame.origin)
+            return
+        }
         try setAttribute(.size, value: frame.size)
         try setAttribute(.position, value: frame.origin)
         try setAttribute(.size, value: frame.size)

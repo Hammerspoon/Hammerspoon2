@@ -175,6 +175,20 @@ import AXSwift
     /// Note: This property is writeable, but you cannot mutate the default list in-place. To add or remove entries, assign this to a variable in JavaScript, modify that, and assign it back to this property. Also, if you find commonly used processes that should belong in this by default, please file an issue on GitHub!
     @objc var allWindowsIgnore: [String] { get set }
 
+    /// How many seconds changes to a window's frame are animated over, when they don't give a
+    /// duration of their own. Defaults to `0.2`, like Hammerspoon 1. Set it to `0` to change frames
+    /// straight away.
+    ///
+    /// This applies to setting a window's `frame`, to `moveAndResize()` without a duration, and to
+    /// the layout functions such as `hs.window.moveToLeftHalf()`. Setting a window's `position` or
+    /// `size` is never animated. Windows are moved a step at a time through the Accessibility API,
+    /// so an application that's slow to respond, or that redraws slowly, animates less smoothly.
+    /// - Example:
+    /// ```js
+    /// hs.window.animationDuration = 0 // Don't animate windows
+    /// ```
+    @objc var animationDuration: Double { get set }
+
     // MARK: - Swift-retained storage for JS-defined enhancements
     // These are set by hs.window.js. They must be real, pre-declared properties (not
     // dynamically-added JS properties) or JavaScriptCore silently drops them the first time
@@ -224,6 +238,11 @@ import AXSwift
     }
 
     func shutdown() {
+        // Move animating windows to where they were going, and forget any duration the
+        // configuration set.
+        WindowAnimator.shared.finishAll(snap: true)
+        WindowAnimator.shared.defaultDuration = WindowAnimator.standardDuration
+
         focused = nil
         findByTitle = nil
         currentWindows = nil
@@ -255,6 +274,11 @@ import AXSwift
         "com.apple.hiservices-xpcservice",
         "com.hnc.Discord.helper.Renderer"
     ]
+
+    @objc var animationDuration: Double {
+        get { WindowAnimator.shared.defaultDuration }
+        set { WindowAnimator.shared.defaultDuration = newValue }
+    }
 
     // MARK: - Swift-retained storage for JS-defined functions
     @objc var focused: JSFunction?

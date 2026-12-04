@@ -162,6 +162,9 @@ func captureWindowSnapshot(windowID: CGWindowID, keepTransparency: Bool) -> JSPr
     // MARK: - Geometry
 
     /// The window's position on screen, as an HSPoint
+    ///
+    /// While the window is animating to a new frame, this is the position it's animating to.
+    /// Setting it ends the animation first.
     /// - Example:
     /// ```js
     /// const win = hs.window.focusedWindow()
@@ -170,6 +173,9 @@ func captureWindowSnapshot(windowID: CGWindowID, keepTransparency: Bool) -> JSPr
     @objc var position: HSPoint? { get set }
 
     /// The window's size, as an HSSize
+    ///
+    /// While the window is animating to a new frame, this is the size it's animating to.
+    /// Setting it ends the animation first.
     /// - Example:
     /// ```js
     /// const win = hs.window.focusedWindow()
@@ -182,6 +188,11 @@ func captureWindowSnapshot(windowID: CGWindowID, keepTransparency: Bool) -> JSPr
     /// Setting `frame`, `position` or `size` briefly turns off the owning application's
     /// `AXEnhancedUserInterface`, and restores it afterwards. Some applications (Chromium and Electron
     /// ones in particular) otherwise animate the change, or end up at the wrong size.
+    ///
+    /// Setting `frame` animates the window to its new frame over `hs.window.animationDuration`
+    /// seconds (`0.2` unless you change it, `0` for no animation). Use `moveAndResize()` to give a
+    /// duration for one change. While the window is animating, `frame` is the frame it's animating
+    /// to, not wherever it has got to.
     /// - Example:
     /// ```js
     /// const win = hs.window.focusedWindow()
@@ -193,17 +204,27 @@ func captureWindowSnapshot(windowID: CGWindowID, keepTransparency: Bool) -> JSPr
     /// Move and resize the window, reporting whether it succeeded
     ///
     /// The same as setting `frame`, except that the result tells you whether the window accepted
-    /// the change.
-    /// - Parameter frame: The window's new frame
-    /// - Returns: true if the window was moved and resized, otherwise false
+    /// the change, and you can say how long to animate it for.
+    ///
+    /// An animated change carries on after this returns. Changing the window's frame again while it
+    /// animates takes over from wherever it has got to, and setting its `position` or `size`,
+    /// minimizing it or making it fullscreen moves it straight to the frame it was animating to first.
+    /// - Parameters:
+    ///   - frame: The window's new frame
+    ///   - duration?: {number} How many seconds to animate the change over. Leave it out to use
+    ///     `hs.window.animationDuration`, or pass `0` to change the frame straight away
+    /// - Returns: true if the window was moved and resized (or, for an animated change, started
+    ///   moving), otherwise false
     /// - Example:
     /// ```js
     /// const win = hs.window.focusedWindow()
     /// if (!win.moveAndResize(new HSRect(0, 0, 1024, 768))) {
     ///     console.log("The window refused to move")
     /// }
+    /// // Glide the window to the top-left corner over half a second
+    /// win.moveAndResize(new HSRect(0, 0, 800, 600), 0.5)
     /// ```
-    @objc func moveAndResize(_ frame: HSRect) -> Bool
+    @objc func moveAndResize(_ frame: HSRect, _ duration: Double) -> Bool
 
     /// The screen that contains the largest portion of this window.
     /// - Example:
@@ -575,6 +596,7 @@ func captureWindowSnapshot(windowID: CGWindowID, keepTransparency: Bool) -> JSPr
             return minimized ?? false
         }
         set {
+            WindowAnimator.shared.finish(windowID: id, snap: true)
             do {
                 try element.setAttribute(.minimized, value: newValue)
             } catch {
@@ -602,6 +624,7 @@ func captureWindowSnapshot(windowID: CGWindowID, keepTransparency: Bool) -> JSPr
             return fullscreen ?? false
         }
         set {
+            WindowAnimator.shared.finish(windowID: id, snap: true)
             do {
                 try element.setAttribute(.fullScreen, value: newValue)
             } catch {
@@ -645,6 +668,9 @@ func captureWindowSnapshot(windowID: CGWindowID, keepTransparency: Bool) -> JSPr
 
     @objc var position: HSPoint? {
         get {
+            if let target = WindowAnimator.shared.targetFrame(forWindowID: id) {
+                return target.origin.toBridge()
+            }
             guard let pos: CGPoint = try? element.attribute(.position) else {
                 return nil
             }
@@ -655,6 +681,7 @@ func captureWindowSnapshot(windowID: CGWindowID, keepTransparency: Bool) -> JSPr
                 return
             }
 
+            WindowAnimator.shared.finish(windowID: id, snap: true)
             do {
                 try withEnhancedUserInterfaceDisabled {
                     try element.setAttribute(.position, value: newValue.point)
@@ -667,6 +694,9 @@ func captureWindowSnapshot(windowID: CGWindowID, keepTransparency: Bool) -> JSPr
 
     @objc var size: HSSize? {
         get {
+            if let target = WindowAnimator.shared.targetFrame(forWindowID: id) {
+                return target.size.toBridge()
+            }
             guard let sz: CGSize = try? element.attribute(.size) else {
                 return nil
             }
@@ -677,6 +707,7 @@ func captureWindowSnapshot(windowID: CGWindowID, keepTransparency: Bool) -> JSPr
                 return
             }
 
+            WindowAnimator.shared.finish(windowID: id, snap: true)
             do {
                 try withEnhancedUserInterfaceDisabled {
                     try element.setAttribute(.size, value: newValue.size)
@@ -689,11 +720,7 @@ func captureWindowSnapshot(windowID: CGWindowID, keepTransparency: Bool) -> JSPr
 
     @objc var frame: HSRect? {
         get {
-            guard let frame: CGRect = try? element.attribute(.frame) else {
-                return nil
-            }
-
-            return frame.toBridge()
+            return currentFrame?.toBridge()
         }
         set {
             guard let newValue = newValue else {
@@ -704,7 +731,30 @@ func captureWindowSnapshot(windowID: CGWindowID, keepTransparency: Bool) -> JSPr
         }
     }
 
-    @objc func moveAndResize(_ frame: HSRect) -> Bool {
+    /// The window's frame, or the frame it's animating to
+    private var currentFrame: CGRect? {
+        if let target = WindowAnimator.shared.targetFrame(forWindowID: id) {
+            return target
+        }
+        return try? element.attribute(.frame)
+    }
+
+    @objc func moveAndResize(_ frame: HSRect, _ duration: Double = .nan) -> Bool {
+        // A left-out duration arrives from JavaScript as NaN.
+        let duration = duration.isNaN ? WindowAnimator.shared.defaultDuration : duration
+        if duration > 0, duration.isFinite, id > 0 {
+            do {
+                try WindowAnimator.shared.animate(element: element, pid: app.resolvedPID, windowID: id,
+                                                  to: frame.rect, duration: duration)
+                return true
+            } catch {
+                AKError("Failed to animate frame: \(error.localizedDescription)")
+                return false
+            }
+        }
+
+        // Leave the window where it is, as it's about to be moved anyway.
+        WindowAnimator.shared.finish(windowID: id, snap: false)
         do {
             try withEnhancedUserInterfaceDisabled {
                 try element.setFrameAcrossScreens(frame.rect)
@@ -744,7 +794,7 @@ func captureWindowSnapshot(windowID: CGWindowID, keepTransparency: Bool) -> JSPr
     }
 
     @objc var screen: HSScreen? {
-        guard let windowAX: CGRect = try? element.attribute(.frame) else { return nil }
+        guard let windowAX = currentFrame else { return nil }
         return Self.screen(containing: windowAX).map { HSScreen(screen: $0) }
     }
 
@@ -777,7 +827,8 @@ func captureWindowSnapshot(windowID: CGWindowID, keepTransparency: Bool) -> JSPr
     }
 
     @objc func moveToSpace(_ space: HSSpace) -> JSPromise? {
-        HSSpaces.shared.moveWindow(id, toSpace: space, function: "HSWindow.moveToSpace()")
+        WindowAnimator.shared.finish(windowID: id, snap: true)
+        return HSSpaces.shared.moveWindow(id, toSpace: space, function: "HSWindow.moveToSpace()")
     }
 
     // MARK: - Actions
@@ -854,6 +905,7 @@ func captureWindowSnapshot(windowID: CGWindowID, keepTransparency: Bool) -> JSPr
     }
 
     @objc func minimize() -> Bool {
+        WindowAnimator.shared.finish(windowID: id, snap: true)
         do {
             try element.setAttribute(.minimized, value: true)
             return true
@@ -889,6 +941,7 @@ func captureWindowSnapshot(windowID: CGWindowID, keepTransparency: Bool) -> JSPr
     }
 
     @objc func close() -> Bool {
+        WindowAnimator.shared.finish(windowID: id, snap: false)
         do {
             // First try the AXPress action on the close button
             if let closeButton: UIElement = try? element.attribute(.closeButton) {
