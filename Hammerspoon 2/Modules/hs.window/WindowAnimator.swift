@@ -86,29 +86,33 @@ final class WindowAnimator {
         precondition(windowID > 0, "Only windows with an ID can be animated")
 
         let previous = animations.removeValue(forKey: windowID)
-        let start: CGRect
-        if let previous {
-            // Carry on from where the window has got to, without a round trip to read it.
-            start = previous.written
-        } else {
-            guard let frame: CGRect = try element.attribute(.frame) else {
-                throw AXError.noValue
-            }
-            start = frame
+        // Read where the window really is, even when taking over an animation: the application
+        // may not have given it the last frame that was asked for (e.g. it has a minimum size).
+        let actual: CGRect? = try? element.attribute(.frame)
+        guard let start = actual ?? previous?.written else {
+            if let previous { release(previous) }
+            stopTimerIfIdle()
+            throw AXError.noValue
         }
 
         let movable = (try? element.attributeIsSettable(.position)) ?? false
         let resizable = (try? element.attributeIsSettable(.size)) ?? false
         guard movable || resizable else {
             if let previous { release(previous) }
+            stopTimerIfIdle()
             throw AXError.attributeUnsupported
         }
+
+        // A window that can't be resized (or moved) refuses any size (or position), even its own,
+        // so animate only what can change.
+        let reachable = CGRect(origin: movable ? target.origin : start.origin,
+                               size: resizable ? target.size : start.size)
 
         let suppresses = previous?.suppressesEnhancedUI ?? suppressEnhancedUI(pid: pid)
         animations[windowID] = Animation(element: element,
                                          pid: pid,
                                          start: start,
-                                         target: target,
+                                         target: reachable,
                                          startTime: ProcessInfo.processInfo.systemUptime,
                                          duration: duration,
                                          written: start,

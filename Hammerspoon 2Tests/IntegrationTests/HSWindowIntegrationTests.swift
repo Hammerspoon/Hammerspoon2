@@ -372,6 +372,24 @@ struct HSWindowIntegrationTests {
             win.position = HSPoint(x: start.minX, y: start.minY)
         }
 
+        @Test("a window that can't be resized still animates to the new position when given a new size")
+        func testFixedSizeWindowMoves() async throws {
+            let win = try testWindow()
+            let start = try #require(actualFrame(of: win))
+            try #require((try? win.element.attributeIsSettable(.size)) == false, "The test app's window should be fixed-size")
+            let requested = CGRect(x: start.minX + 80, y: start.minY + 50, width: start.width + 200, height: start.height + 100)
+            let harness = makeHarness(with: win)
+
+            #expect(harness.evalBool("testWin.moveAndResize(\(js(requested)), 0.2)") == true)
+            #expect(!harness.hasException)
+            // It's animating to the new position at the size it's stuck at.
+            #expect(win.frame?.rect == CGRect(origin: requested.origin, size: start.size))
+            #expect(await waitForAnimation(of: win, in: harness))
+            #expect(actualFrame(of: win) == CGRect(origin: requested.origin, size: start.size))
+
+            win.position = HSPoint(x: start.minX, y: start.minY)
+        }
+
         @Test("a new frame while animating takes over, and setting position ends the animation at its target")
         func testRetargetAndSnap() async throws {
             let win = try testWindow()
