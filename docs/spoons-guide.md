@@ -650,6 +650,17 @@ Hammerspoon 2 recognize it as installable. Then either:
 - **Hand someone the bundle**, or a zip of it. Double-clicking it runs the install flow
   described above, and `hs.spoons.install()` can install the zip from any `https://` URL.
 
+### Starting from the template
+
+If you're publishing on GitHub, the quickest way to set up a repository is
+[Spoons2Template](https://github.com/Hammerspoon/Spoons2Template). Click **Use this template**
+to make your own copy, then copy its `Example.spoon2` to `YourSpoon.spoon2` and use it as a
+reference for structure and conventions. The template adds linting, an optional type check
+against Hammerspoon 2's API, and workflows that generate your README's list of Spoons and
+publish per-Spoon docs to GitHub Pages from your `/** */` comments. Its
+[README](https://github.com/Hammerspoon/Spoons2Template#readme) covers the few repository
+settings those workflows need.
+
 ## Differences from Hammerspoon 1 Spoons, in brief
 
 If you're coming from v1, the shape is familiar but several specifics changed:
