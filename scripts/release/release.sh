@@ -98,6 +98,10 @@ INFO_PLIST="$REPO_ROOT/Hammerspoon-2-Info.plist"
 SCHEME="Release"
 APP_NAME="Hammerspoon 2"
 ASSET_BASENAME="Hammerspoon-2"
+# The prefix of every other asset (dSYMs and deltas). It looks unlike the app's
+# zip, and sorts after it in the release's asset list (whether or not case is
+# ignored), so users don't download one of these by mistake.
+SECONDARY_ASSET_BASENAME="hs2"
 TEAM_ID="VQCYSNZB89"
 METADATA_NAME="sparkle.json"
 APPCAST_NAME="appcast.xml"
@@ -556,7 +560,8 @@ cmd_prepare() {
     local app="$export_dir/$APP_NAME.app"
     local zip_name="$ASSET_BASENAME-$VERSION.zip"
     local zip="$ASSETS/$zip_name"
-    local dsyms_zip="$ASSETS/$ASSET_BASENAME-$VERSION-dSYMs.zip"
+    # scripts/symbolicate-crash.js looks for this name.
+    local dsyms_zip="$ASSETS/$SECONDARY_ASSET_BASENAME-Debug-Symbols-$VERSION.zip"
 
     echo "Version $VERSION, build $BUILD_NUMBER, commit $HEAD_SHA"
     echo "Working in $WORK"
@@ -610,7 +615,7 @@ cmd_prepare() {
             continue
         fi
 
-        delta_name="$ASSET_BASENAME-$BUILD_NUMBER-$previous_build.delta"
+        delta_name="$SECONDARY_ASSET_BASENAME-$BUILD_NUMBER-$previous_build.delta"
         delta="$ASSETS/$delta_name"
         echo "  $previous_tag (build $previous_build) -> $delta_name"
         "$SPARKLE_BIN/BinaryDelta" create "$previous_app" "$app" "$delta"
