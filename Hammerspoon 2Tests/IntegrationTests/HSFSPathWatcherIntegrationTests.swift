@@ -288,6 +288,64 @@ struct HSFSPathWatcherTests {
             #expect(callCount == 0, "callback should not fire after stop()")
         }
 
+        // MARK: ownEvent (issue #574)
+
+        /// Starts a watcher on `tmp` that records the flags it sees for each file name,
+        /// runs `write`, and returns the flags reported for `fileName`.
+        private func flagsReported(for fileName: String,
+                                   in tmp: TempWatchDir,
+                                   afterWriting write: () throws -> Void) async throws -> [String] {
+            let harness = JSTestHarness()
+            harness.loadModule(HSFSModule.self, as: "fs")
+
+            // FSEvents reports resolved paths (/private/var/...), so key on the last path component
+            harness.eval("""
+                var _flagsByName = {}
+                var w = hs.fs.createPathWatcher('\(tmp.path)')
+                w.setCallback(function(paths, flags) {
+                    paths.forEach(function(p, i) {
+                        var name = p.split('/').pop()
+                        _flagsByName[name] = (_flagsByName[name] || []).concat(flags[i])
+                    })
+                }).start()
+            """)
+            #expect(!harness.hasException)
+            defer { harness.eval("w.stop()") }
+
+            try write()
+
+            let seen = await harness.waitForAsync(timeout: 5.0) {
+                harness.evalValue("'\(fileName)' in _flagsByName")?.toBool() == true
+            }
+            try #require(seen, "watcher should have reported an event for \(fileName)")
+
+            let flags = harness.evalValue("_flagsByName['\(fileName)']")?.toArray() ?? []
+            return flags.compactMap { $0 as? String }
+        }
+
+        @Test("Changes made by this process are flagged ownEvent")
+        func testOwnWriteIsFlaggedOwnEvent() async throws {
+            let tmp = try TempWatchDir()
+            let flags = try await flagsReported(for: "own.txt", in: tmp) {
+                try tmp.touch("own.txt")
+            }
+            #expect(flags.contains("ownEvent"), "flags were \(flags)")
+        }
+
+        @Test("Changes made by another process are not flagged ownEvent")
+        func testOtherProcessWriteIsNotFlaggedOwnEvent() async throws {
+            let tmp = try TempWatchDir()
+            let flags = try await flagsReported(for: "other.txt", in: tmp) {
+                let touch = Process()
+                touch.executableURL = URL(fileURLWithPath: "/usr/bin/touch")
+                touch.arguments = [tmp.url.appendingPathComponent("other.txt").path]
+                try touch.run()
+                touch.waitUntilExit()
+            }
+            #expect(flags.contains("itemCreated"), "flags were \(flags)")
+            #expect(!flags.contains("ownEvent"), "flags were \(flags)")
+        }
+
         // MARK: Garbage collection (issue #267)
 
         @Test("A started watcher the caller didn't keep still fires after garbage collection")
