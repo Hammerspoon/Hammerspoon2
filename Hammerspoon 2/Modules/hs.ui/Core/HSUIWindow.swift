@@ -225,7 +225,7 @@ import SwiftUI
     ///
     /// Can be called before or after `show()`.
     ///
-    /// - Parameter name: {'"normal"' | '"floating"' | '"screenSaver"' | '"dock"' | '"status"' | '"popUpMenu"'} The level name
+    /// - Parameter name: {"normal" | "floating" | "screenSaver" | "dock" | "status" | "popUpMenu"} The level name
     /// - Returns: Self for chaining
     /// - Example:
     /// ```js
