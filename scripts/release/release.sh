@@ -106,6 +106,7 @@ TEAM_ID="VQCYSNZB89"
 METADATA_NAME="sparkle.json"
 APPCAST_NAME="appcast.xml"
 NOTES_NAME="release-notes.md"
+LSREGISTER="/System/Library/Frameworks/CoreServices.framework/Frameworks/LaunchServices.framework/Support/lsregister"
 # The website, which serves gh-pages at /2/, and the workflow that deploys it.
 SITE_REPO="Hammerspoon/hammerspoon.github.io"
 PAGES_WORKFLOW="deploy.yml"
@@ -847,6 +848,17 @@ cmd_local() {
                 waited=$((waited + 1))
             done
         fi
+        # LaunchServices forgets the app a little after its process exits. An
+        # open before then can relaunch the quitting app's launchd job, which
+        # runs the old executable even after it's been moved aside, and then
+        # deleted, below. A running app with no executable on disk can't use
+        # its TCC grants or register the IPC broker.
+        waited=0
+        while [ -n "$(lsappinfo find bundleid="$bundle_id")" ]; do
+            [ "$waited" -lt 20 ] || die "LaunchServices still lists $APP_NAME as running; quit it and run again, or copy $app yourself"
+            sleep 0.5
+            waited=$((waited + 1))
+        done
         if [ -e "$installed" ]; then
             [ "$(plutil -extract CFBundleIdentifier raw "$installed/Contents/Info.plist" 2>/dev/null || true)" = "$bundle_id" ] \
                 || die "$installed isn't $APP_NAME ($bundle_id), so it won't be replaced"
@@ -864,8 +876,23 @@ cmd_local() {
             rm -rf "$incoming"
             die "couldn't move the build into $installed"
         fi
-        rm -rf "$outgoing"
+        "$LSREGISTER" -f "$installed" || warn "couldn't register $installed with LaunchServices"
         open "$installed"
+        # Leave the old copy until the new one is running, so whatever runs
+        # always has its executable on disk, and check that it is the new one.
+        local pid="" installed_binary="$installed/Contents/MacOS/$APP_NAME"
+        waited=0
+        while [ -z "$pid" ] && [ "$waited" -lt 20 ]; do
+            sleep 0.5
+            waited=$((waited + 1))
+            pid="$(pgrep -x "$APP_NAME" | head -n 1 || true)"
+        done
+        if [ -z "$pid" ]; then
+            warn "$APP_NAME didn't start; open $installed yourself"
+        elif [ "$(lsof -a -p "$pid" -d txt -Fi 2>/dev/null | sed -n 's/^i//p' | head -n 1)" != "$(stat -f %i "$installed_binary")" ]; then
+            warn "the running $APP_NAME (pid $pid) isn't $installed_binary; quit it and open $installed"
+        fi
+        rm -rf "$outgoing"
         rm -rf "$LOCAL_INSTALL_LOCK"
         LOCAL_INSTALL_LOCK=""
     fi
