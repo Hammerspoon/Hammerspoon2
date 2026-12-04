@@ -316,14 +316,11 @@ private class CameraCaptureDelegate: NSObject, AVCapturePhotoCaptureDelegate {
             mScope: CMIOObjectPropertyScope(kCMIOObjectPropertyScopeWildcard),
             mElement: CMIOObjectPropertyElement(kCMIOObjectPropertyElementWildcard)
         )
-        let block: CMIOObjectPropertyListenerBlock = { [weak self] _, _ in
-            guard let self else { return }
-            MainActor.assumeIsolated {
-                let inUse = self.isInUse
-                _ = self.watcherCallback?.call(withArguments: [inUse])
-            }
+        let block = HALListener.cmio { [weak self] in
+            guard let self, let watcherCallback = self.watcherCallback else { return }
+            _ = watcherCallback.call(withArguments: [self.isInUse])
         }
-        guard unsafe CMIOObjectAddPropertyListenerBlock(cmioID, &address, .main, block) == noErr else {
+        guard unsafe CMIOObjectAddPropertyListenerBlock(cmioID, &address, HALListener.queue, block) == noErr else {
             AKError("hs.camera._addWatcher(): CMIOObjectAddPropertyListenerBlock failed for '\(name)'")
             return false
         }
@@ -359,7 +356,7 @@ private class CameraCaptureDelegate: NSObject, AVCapturePhotoCaptureDelegate {
             mScope: CMIOObjectPropertyScope(kCMIOObjectPropertyScopeWildcard),
             mElement: CMIOObjectPropertyElement(kCMIOObjectPropertyElementWildcard)
         )
-        unsafe CMIOObjectRemovePropertyListenerBlock(cmioID, &address, .main, block)
+        unsafe CMIOObjectRemovePropertyListenerBlock(cmioID, &address, HALListener.queue, block)
         unsafe cmioListenerBlock = nil
         watcherCMIOID = nil
         watcherCallback?.detach(from: self)

@@ -254,37 +254,34 @@ nonisolated enum HSAudioDeviceEvent: String, HSEventName {
         for (event, selector) in propertyEvents {
             let eventName = event.rawValue
             var a = AudioObjectPropertyAddress(mSelector: selector, mScope: kAudioObjectPropertyScopeGlobal, mElement: kAudioObjectPropertyElementMain)
-            // Delivered on .main (see AudioObjectAddPropertyListenerBlock below)
-            let block: AudioObjectPropertyListenerBlock = { [weak self] _, _ in
-                MainActor.assumeIsolated {
-                    guard let self else { return }
-                    // The new default device, read when the event is delivered
-                    let device: Any = self.deviceForProperty(selector) ?? NSNull()
-                    _ = self.moduleCallback?.call(withArguments: [eventName, device])
-                }
+            let block = HALListener.audio { [weak self] in
+                guard let self, let moduleCallback = self.moduleCallback else { return }
+                // The new default device, read when the event is delivered
+                let device: Any = self.deviceForProperty(selector) ?? NSNull()
+                _ = moduleCallback.call(withArguments: [eventName, device])
             }
-            if unsafe AudioObjectAddPropertyListenerBlock(sysObjID, &a, .main, block) == noErr {
+            if unsafe AudioObjectAddPropertyListenerBlock(sysObjID, &a, HALListener.queue, block) == noErr {
                 unsafe moduleRegistrations[eventName] = (address: a, block: block)
             }
         }
 
         previousDevices = currentDevices()
         var devAddr = AudioObjectPropertyAddress(mSelector: kAudioHardwarePropertyDevices, mScope: kAudioObjectPropertyScopeGlobal, mElement: kAudioObjectPropertyElementMain)
-        let devBlock: AudioObjectPropertyListenerBlock = { [weak self] _, _ in
-            MainActor.assumeIsolated {
-                guard let self else { return }
-                let current = self.currentDevices()
-                let previous = self.previousDevices
-                self.previousDevices = current
-                for id in current.keys where previous[id] == nil {
-                    _ = self.moduleCallback?.call(withArguments: [HSAudioDeviceEvent.deviceAdded.rawValue, self.vend(id)])
-                }
-                for (id, identity) in previous where current[id] == nil {
-                    _ = self.moduleCallback?.call(withArguments: [HSAudioDeviceEvent.deviceRemoved.rawValue, identity])
-                }
+        let devBlock = HALListener.audio { [weak self] in
+            // Skip an event that arrives after the watcher stopped, so it can't overwrite the
+            // device list a later watcher starts from
+            guard let self, self.moduleCallback != nil else { return }
+            let current = self.currentDevices()
+            let previous = self.previousDevices
+            self.previousDevices = current
+            for id in current.keys where previous[id] == nil {
+                _ = self.moduleCallback?.call(withArguments: [HSAudioDeviceEvent.deviceAdded.rawValue, self.vend(id)])
+            }
+            for (id, identity) in previous where current[id] == nil {
+                _ = self.moduleCallback?.call(withArguments: [HSAudioDeviceEvent.deviceRemoved.rawValue, identity])
             }
         }
-        if unsafe AudioObjectAddPropertyListenerBlock(sysObjID, &devAddr, .main, devBlock) == noErr {
+        if unsafe AudioObjectAddPropertyListenerBlock(sysObjID, &devAddr, HALListener.queue, devBlock) == noErr {
             unsafe moduleRegistrations["__devices"] = (address: devAddr, block: devBlock)
         }
 
@@ -302,7 +299,7 @@ nonisolated enum HSAudioDeviceEvent: String, HSEventName {
         let sysObjID = AudioObjectID(kAudioObjectSystemObject)
         for key in unsafe Array(moduleRegistrations.keys) {
             guard var reg = unsafe moduleRegistrations[key] else { continue }
-            unsafe AudioObjectRemovePropertyListenerBlock(sysObjID, &reg.address, .main, reg.block)
+            unsafe AudioObjectRemovePropertyListenerBlock(sysObjID, &reg.address, HALListener.queue, reg.block)
         }
         unsafe moduleRegistrations.removeAll()
         moduleCallback?.detach(from: self)
