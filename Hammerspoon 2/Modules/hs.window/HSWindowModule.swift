@@ -342,9 +342,9 @@ import AXSwift
         // Reduce the Accessibility API timeout to avoid weird/dead apps from making this take ages to respond
         return withAXTimeoutLimit(0.25) {
             var windows: [HSWindow] = []
-            let windowServerIDs = WindowEnumerator.windowServerWindowIDs()
+            let windowServer = WindowEnumerator.windowServerWindows()
             for app in candidateApplications() {
-                let windowElements = WindowEnumerator.windowElements(for: app, windowServerIDs: windowServerIDs)
+                let windowElements = WindowEnumerator.windowElements(for: app, windowServer: windowServer)
                 windows.append(contentsOf: windowElements.map { AXObjectCache.shared.window(element: $0, app: app) })
             }
             return windows

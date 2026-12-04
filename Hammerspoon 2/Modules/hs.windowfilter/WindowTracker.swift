@@ -886,10 +886,10 @@ final class WindowTracker {
             }
 
             let spaces = WindowTracker.currentSpaceIDs()
-            let windowServerIDs = WindowEnumerator.windowServerWindowIDs()
+            let windowServer = WindowEnumerator.windowServerWindows()
             var windows: [SnapshotWindow] = []
             for app in apps {
-                for element in WindowEnumerator.windowElements(for: app, windowServerIDs: windowServerIDs) {
+                for element in WindowEnumerator.windowElements(for: app, windowServer: windowServer) {
                     let id = Int(WindowEnumerator.windowID(of: element))
                     guard id > 0,
                           let state = WindowTracker.readState(of: element, app: app, id: id, currentSpaces: spaces,

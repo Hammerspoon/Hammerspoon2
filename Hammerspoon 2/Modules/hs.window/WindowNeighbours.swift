@@ -118,12 +118,12 @@ enum WindowNeighbours {
         let ordered = onScreenWindowIDs()
 
         return withAXTimeoutLimit(0.25) {
-            let windowServerIDs = WindowEnumerator.windowServerWindowIDs()
+            let windowServer = WindowEnumerator.windowServerWindows()
             var byID: [CGWindowID: HSWindow] = [:]
             var seenPIDs = Set<pid_t>()
             for (pid, _) in ordered where seenPIDs.insert(pid).inserted {
                 guard let app = NSRunningApplication(processIdentifier: pid) else { continue }
-                for element in WindowEnumerator.windowElements(for: app, windowServerIDs: windowServerIDs) {
+                for element in WindowEnumerator.windowElements(for: app, windowServer: windowServer) {
                     let id = WindowEnumerator.windowID(of: element)
                     if id != 0 {
                         byID[id] = AXObjectCache.shared.window(element: element, app: app, id: Int(id))

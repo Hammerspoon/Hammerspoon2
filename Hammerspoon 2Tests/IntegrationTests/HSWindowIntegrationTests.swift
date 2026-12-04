@@ -692,6 +692,23 @@ extension HSWindowIntegrationTests {
         func testWindowListOwnerPIDMissingWindow() {
             #expect(WindowEnumerator.windowListOwnerPID(of: 999_999_999) == nil)
         }
+
+        /// Background helpers (e.g. Electron helpers run as Node) own no windows and never answer
+        /// Accessibility requests, so asking them only waits out the timeout (#572)
+        @Test("Applications that own no windows in the WindowServer aren't asked for any")
+        func testSkipsApplicationsWithoutWindows() async throws {
+            let app = try #require(await TestAppControl.launch(detail: "Is enumerated with and without WindowServer windows"))
+            defer { app.terminate() }
+
+            let windowServer = WindowEnumerator.windowServerWindows()
+            #expect(windowServer.ownsWindows(app.processIdentifier))
+            #expect(!windowServer.ownsWindows(999_999_999))
+            #expect(!WindowEnumerator.windowElements(for: app, windowServer: windowServer).isEmpty)
+
+            // The same app, as if the WindowServer had no windows for it: it isn't asked
+            let noWindows = WindowEnumerator.WindowServerWindows(ownerPIDs: [], offScreenIDs: [:])
+            #expect(WindowEnumerator.windowElements(for: app, windowServer: noWindows).isEmpty)
+        }
     }
 }
 
