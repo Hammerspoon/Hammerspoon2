@@ -543,7 +543,7 @@ final class BluetoothPeripheralRecord {
 
     @objc func writeValue(_ service: String, _ characteristic: String, _ value: JSValue, _ options: [String: Any]?) -> JSPromise? {
         // Converted now, while the value is certainly still what the caller passed
-        let bytes = Self.bytes(from: value)
+        let bytes = value.byteData
         let withoutResponse = options?["withoutResponse"] as? Bool ?? false
         return perform("writeValue") { _ in
             guard let bytes else {
@@ -692,20 +692,6 @@ final class BluetoothPeripheralRecord {
             throw HSBluetoothError("'\(string)' is not a valid Bluetooth UUID")
         }
         return uuid
-    }
-
-    /// The bytes to write for a JS value, or nil if it isn't something that can be written
-    static func bytes(from value: JSValue) -> Data? {
-        if let bytes = value.typedArrayBytes { return Data(bytes) }
-        if value.isString { return value.toString().data(using: .utf8) }
-        guard value.isArray, let elements = value.toArray() else { return nil }
-        var bytes: [UInt8] = []
-        for element in elements {
-            guard let number = element as? NSNumber,
-                  let byte = UInt8(exactly: number.doubleValue) else { return nil }
-            bytes.append(byte)
-        }
-        return Data(bytes)
     }
 
     // MARK: - CBPeripheralDelegate (delivered on the main queue, see HSBluetoothModule.makeCentral)
