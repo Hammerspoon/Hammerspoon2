@@ -44,6 +44,14 @@ import CoreServices
 /// | `"mount"` | A volume was mounted under the watched path |
 /// | `"unmount"` | A volume was unmounted from under the watched path |
 ///
+/// `"ownEvent"` marks changes made by the Hammerspoon 2 process itself (e.g. via `hs.fs` or
+/// `hs.spoons.install()`), so a watcher can tell them apart from changes made by other apps.
+/// Changes made by child processes (such as a command run with `hs.task`) are not marked,
+/// because they come from a different process. FSEvents also combines changes to the same
+/// path that happen within about a second of each other, so if Hammerspoon and another
+/// process both change a path at around the same time, the combined event may or may not
+/// include `"ownEvent"`. Treat it as a hint, not as proof of who changed a file.
+///
 /// Example:
 /// ```js
 /// const w = hs.fs.createPathWatcher("/Users/me/Documents")
@@ -160,7 +168,9 @@ import CoreServices
         let paths = [watchedPath] as CFArray
         let streamFlags = UInt32(kFSEventStreamCreateFlagUseCFTypes) |
                           UInt32(kFSEventStreamCreateFlagFileEvents) |
-                          UInt32(kFSEventStreamCreateFlagWatchRoot)
+                          UInt32(kFSEventStreamCreateFlagWatchRoot) |
+                          // Only adds the "ownEvent" flag; our own events are still delivered
+                          UInt32(kFSEventStreamCreateFlagMarkSelf)
 
         guard let newStream = unsafe FSEventStreamCreate(
             kCFAllocatorDefault,
