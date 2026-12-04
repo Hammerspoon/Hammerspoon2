@@ -332,6 +332,18 @@ final class WindowTracker {
                 guard apps[entry.state.pid] != nil else { continue }
                 track(entry.element, state: entry.state, createdAt: entry.createdAt, focusedAt: entry.focusedAt)
             }
+            // The snapshot didn't ask applications that had no windows then for any, and their
+            // observers only started listening afterwards, so a first window opened in between
+            // would be missed. Now that every observer is listening, look again; such a window
+            // is new, so it's reported as created, as its notification would have been.
+            let windowServer = WindowEnumerator.windowServerWindows()
+            for app in snapshot.apps {
+                let pid = app.resolvedPID
+                guard apps[pid] != nil, !snapshot.windowServer.ownsWindows(pid), windowServer.ownsWindows(pid) else { continue }
+                for element in WindowEnumerator.windowElements(for: app, windowServer: windowServer) {
+                    windowAppeared(element, pid: pid)
+                }
+            }
         }
         AKDebug("WindowTracker: tracking \(windows.count) windows in \(apps.count) applications")
         scheduleSweep()
@@ -884,6 +896,8 @@ final class WindowTracker {
     private struct Snapshot {
         let apps: [NSRunningApplication]
         let tracked: [SnapshotWindow]
+        /// The WindowServer's windows when the snapshot was taken
+        let windowServer: WindowEnumerator.WindowServerWindows
         let activePID: pid_t?
         let focusedWindowID: Int?
 
@@ -901,10 +915,10 @@ final class WindowTracker {
             }
 
             let spaces = WindowTracker.currentSpaceIDs()
-            let windowServerIDs = WindowEnumerator.windowServerWindowIDs()
+            windowServer = WindowEnumerator.windowServerWindows()
             var windows: [SnapshotWindow] = []
             for app in apps {
-                for element in WindowEnumerator.windowElements(for: app, windowServerIDs: windowServerIDs) {
+                for element in WindowEnumerator.windowElements(for: app, windowServer: windowServer) {
                     let id = Int(WindowEnumerator.windowID(of: element))
                     guard id > 0,
                           let state = WindowTracker.readState(of: element, app: app, id: id, currentSpaces: spaces,

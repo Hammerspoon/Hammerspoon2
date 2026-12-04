@@ -45,7 +45,28 @@ private let CGSConnectionGetPID = unsafe unsafeBitCast(dlsym(dlopen(nil, RTLD_LA
 /// only up to `maxProbedElementID`; windows that have never been looked at stay hidden until
 /// their Space is visited. Window IDs a complete probe couldn't find are remembered, so they
 /// don't trigger it again, until they turn up some other way.
+///
+/// Before any of that, an application that owns no windows at all in the WindowServer is skipped:
+/// it can't have any Accessibility windows either. Many background helpers (e.g. Electron helpers
+/// re-run as Node processes) are `.accessory` rather than `.prohibited`, and never answer
+/// Accessibility requests, so asking them would only wait out the timeout.
 enum WindowEnumerator {
+    /// What the WindowServer knows about every process's windows, fetched once and shared by the
+    /// calls to `windowElements(for:windowServer:)` that enumerate many applications
+    struct WindowServerWindows {
+        /// The PIDs of the processes that own any window, of any layer, on screen or not
+        let ownerPIDs: Set<pid_t>
+
+        /// The IDs of off-screen, normal-layer windows, across all Spaces, grouped by owning PID.
+        /// Windows on the visible Space(s) are left out: `AXWindows` reports those.
+        let offScreenIDs: [pid_t: Set<CGWindowID>]
+
+        /// Whether the process owns any window at all
+        func ownsWindows(_ pid: pid_t) -> Bool {
+            ownerPIDs.contains(pid)
+        }
+    }
+
     /// The highest AX element ID probed when looking for missing windows
     private static let maxProbedElementID: UInt64 = 2000
 
@@ -59,37 +80,48 @@ enum WindowEnumerator {
     /// it leaves the visible Space(s), wherever the probe would (or wouldn't) find it
     private static var knownWindows: [pid_t: [CGWindowID: UIElement]] = [:]
 
-    /// The IDs of off-screen, normal-layer windows the WindowServer knows about, across all Spaces,
-    /// grouped by owning PID. Windows on the visible Space(s) are left out: `AXWindows` reports those.
-    static func windowServerWindowIDs() -> [pid_t: Set<CGWindowID>] {
-        let info = CGWindowListCopyWindowInfo([.optionAll, .excludeDesktopElements], kCGNullWindowID) as? [[String: Any]] ?? []
-        var result: [pid_t: Set<CGWindowID>] = [:]
+    /// PIDs whose `AXWindows` request has failed and been logged, so a process that keeps failing
+    /// is only logged once, until it answers again
+    private static var failingPIDs: Set<pid_t> = []
+
+    /// What the WindowServer knows about every process's windows, across all Spaces
+    static func windowServerWindows() -> WindowServerWindows {
+        let info = CGWindowListCopyWindowInfo([.optionAll], kCGNullWindowID) as? [[String: Any]] ?? []
+        var owners = Set<pid_t>()
+        var offScreen: [pid_t: Set<CGWindowID>] = [:]
         for window in info {
+            guard let pid = window[kCGWindowOwnerPID as String] as? pid_t else { continue }
+            owners.insert(pid)
             guard let layer = window[kCGWindowLayer as String] as? Int, layer == 0,
                   (window[kCGWindowIsOnscreen as String] as? Bool) != true,
-                  let pid = window[kCGWindowOwnerPID as String] as? pid_t,
                   let id = window[kCGWindowNumber as String] as? CGWindowID,
                   let boundsDict = window[kCGWindowBounds as String] as? NSDictionary,
                   let bounds = CGRect(dictionaryRepresentation: boundsDict),
                   bounds.width > 1, bounds.height > 1 else {
                 continue
             }
-            result[pid, default: []].insert(id)
+            offScreen[pid, default: []].insert(id)
         }
 
         // Forget about processes that have gone away
-        unresolvableWindowIDs = unresolvableWindowIDs.filter { result[$0.key] != nil }
+        unresolvableWindowIDs = unresolvableWindowIDs.filter { offScreen[$0.key] != nil }
         knownWindows = knownWindows.filter { NSRunningApplication(processIdentifier: $0.key) != nil }
+        failingPIDs = failingPIDs.filter { NSRunningApplication(processIdentifier: $0) != nil }
 
-        return result
+        return WindowServerWindows(ownerPIDs: owners, offScreenIDs: offScreen)
     }
 
     /// All of an application's windows, including those on other Spaces and in native fullscreen.
     /// - Parameters:
     ///   - app: The application
-    ///   - windowServerIDs: The result of `windowServerWindowIDs()`, if the caller has already fetched it
-    static func windowElements(for app: NSRunningApplication, windowServerIDs: [pid_t: Set<CGWindowID>]? = nil) -> [UIElement] {
-        guard let axApp = Application(resolving: app) else {
+    ///   - windowServer: The result of `windowServerWindows()`, if the caller has already fetched it
+    static func windowElements(for app: NSRunningApplication, windowServer: WindowServerWindows? = nil) -> [UIElement] {
+        let pid = app.resolvedPID
+        let windowServer = windowServer ?? windowServerWindows()
+        // A process with no windows at all has no Accessibility windows either; skipping it spares
+        // waiting on background helpers that never answer Accessibility requests
+        guard windowServer.ownsWindows(pid), let axApp = Application(resolving: app) else {
+            knownWindows[pid] = nil
             return []
         }
 
@@ -110,8 +142,11 @@ enum WindowEnumerator {
 
         do {
             (try axApp.windows() ?? []).forEach(add)
+            failingPIDs.remove(pid)
         } catch {
-            AKDebug("Failed to get windows for \(app.localizedName ?? "unknown"): \(error.localizedDescription)")
+            if failingPIDs.insert(pid).inserted {
+                AKDebug("Failed to get windows for \(app.localizedName ?? "unknown") (PID \(pid)): \(error.localizedDescription). Not logging this again until it answers.")
+            }
         }
 
         for attribute in [UIElement.Attribute.mainWindow, UIElement.Attribute.focusedWindow] {
@@ -121,8 +156,7 @@ enum WindowEnumerator {
             }
         }
 
-        let pid = app.resolvedPID
-        let serverIDs = (windowServerIDs ?? windowServerWindowIDs())[pid] ?? []
+        let serverIDs = windowServer.offScreenIDs[pid] ?? []
 
         // Windows found before, which are still around but weren't reported this time. Elements of
         // windows that have since closed are invalid, and report no window ID; windows that have
