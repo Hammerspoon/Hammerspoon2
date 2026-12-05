@@ -896,6 +896,7 @@ extension HSWindowIntegrationTests {
             let windowServer = WindowEnumerator.windowServerWindows()
             #expect(windowServer.ownsWindows(app.processIdentifier))
             #expect(!windowServer.ownsWindows(999_999_999))
+            #expect(!WindowEnumerator.WindowServerWindows(windowIDs: [app.processIdentifier: []], offScreenIDs: [:]).ownsWindows(app.processIdentifier))
             #expect(!WindowEnumerator.windowElements(for: app, windowServer: windowServer).isEmpty)
 
             // The same app, as if the WindowServer had no windows for it: it isn't asked
@@ -941,8 +942,8 @@ extension HSWindowIntegrationTests {
             // Asking for its main and focused windows too would have waited at least 0.75s
             #expect(elapsed < 0.6, "took \(elapsed)s")
 
-            // As if the WindowServer no longer had them (they closed): they aren't returned
-            let closed = WindowEnumerator.WindowServerWindows(windowIDs: [pid: []], offScreenIDs: [:])
+            // As if the WindowServer no longer had them (they closed, leaving some other window): they aren't returned
+            let closed = WindowEnumerator.WindowServerWindows(windowIDs: [pid: [CGWindowID.max]], offScreenIDs: [:])
             #expect(withAXTimeoutLimit(0.25) { WindowEnumerator.windowElements(for: app, windowServer: closed) }.isEmpty)
 
             // Nor did that call forget them: while the app is still busy, they're returned again

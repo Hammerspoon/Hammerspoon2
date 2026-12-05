@@ -69,7 +69,7 @@ enum WindowEnumerator {
 
         /// Whether the process owns any window at all
         func ownsWindows(_ pid: pid_t) -> Bool {
-            windowIDs[pid] != nil
+            !(windowIDs[pid]?.isEmpty ?? true)
         }
     }
 
@@ -158,7 +158,7 @@ enum WindowEnumerator {
             }
             // The application didn't answer in time. Asking it anything else would only wait out
             // the timeout again, so fall back on what it said last time.
-            if case AXError.cannotComplete = error {
+            if (error as? AXError) == .cannotComplete {
                 return lastKnownWindows(of: pid, windowServer: windowServer)
             }
         }
