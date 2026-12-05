@@ -50,12 +50,18 @@ private let CGSConnectionGetPID = unsafe unsafeBitCast(dlsym(dlopen(nil, RTLD_LA
 /// it can't have any Accessibility windows either. Many background helpers (e.g. Electron helpers
 /// re-run as Node processes) are `.accessory` rather than `.prohibited`, and never answer
 /// Accessibility requests, so asking them would only wait out the timeout.
+///
+/// An application that doesn't answer `AXWindows` in time (e.g. because its main thread is busy)
+/// isn't asked anything else, since each request would only wait out the timeout again. Its windows
+/// found by earlier calls are returned instead, as long as the WindowServer still has them on a
+/// Space, so a regular application's windows don't vanish from the results while it's busy (#584).
+/// Windows it opened since the last call that answered are missed until it answers again.
 enum WindowEnumerator {
     /// What the WindowServer knows about every process's windows, fetched once and shared by the
     /// calls to `windowElements(for:windowServer:)` that enumerate many applications
     struct WindowServerWindows {
-        /// The PIDs of the processes that own any window, of any layer, on screen or not
-        let ownerPIDs: Set<pid_t>
+        /// The IDs of every window, of any layer, on screen or not, grouped by owning PID
+        let windowIDs: [pid_t: Set<CGWindowID>]
 
         /// The IDs of off-screen, normal-layer windows, across all Spaces, grouped by owning PID.
         /// Windows on the visible Space(s) are left out: `AXWindows` reports those.
@@ -63,7 +69,7 @@ enum WindowEnumerator {
 
         /// Whether the process owns any window at all
         func ownsWindows(_ pid: pid_t) -> Bool {
-            ownerPIDs.contains(pid)
+            windowIDs[pid] != nil
         }
     }
 
@@ -76,9 +82,10 @@ enum WindowEnumerator {
     /// Window IDs, per PID, that the probe has already failed to find
     private static var unresolvableWindowIDs: [pid_t: Set<CGWindowID>] = [:]
 
-    /// Every window element found so far, per PID and window ID, so a window stays reachable after
-    /// it leaves the visible Space(s), wherever the probe would (or wouldn't) find it
-    private static var knownWindows: [pid_t: [CGWindowID: UIElement]] = [:]
+    /// The window elements found by the last call that got an answer, per PID, in the order they
+    /// were found, so a window stays reachable after it leaves the visible Space(s), wherever the
+    /// probe would (or wouldn't) find it, and while its application is too busy to answer
+    private static var knownWindows: [pid_t: [(id: CGWindowID, element: UIElement)]] = [:]
 
     /// PIDs whose `AXWindows` request has failed and been logged, so a process that keeps failing
     /// is only logged once, until it answers again
@@ -87,14 +94,14 @@ enum WindowEnumerator {
     /// What the WindowServer knows about every process's windows, across all Spaces
     static func windowServerWindows() -> WindowServerWindows {
         let info = CGWindowListCopyWindowInfo([.optionAll], kCGNullWindowID) as? [[String: Any]] ?? []
-        var owners = Set<pid_t>()
+        var all: [pid_t: Set<CGWindowID>] = [:]
         var offScreen: [pid_t: Set<CGWindowID>] = [:]
         for window in info {
-            guard let pid = window[kCGWindowOwnerPID as String] as? pid_t else { continue }
-            owners.insert(pid)
+            guard let pid = window[kCGWindowOwnerPID as String] as? pid_t,
+                  let id = window[kCGWindowNumber as String] as? CGWindowID else { continue }
+            all[pid, default: []].insert(id)
             guard let layer = window[kCGWindowLayer as String] as? Int, layer == 0,
                   (window[kCGWindowIsOnscreen as String] as? Bool) != true,
-                  let id = window[kCGWindowNumber as String] as? CGWindowID,
                   let boundsDict = window[kCGWindowBounds as String] as? NSDictionary,
                   let bounds = CGRect(dictionaryRepresentation: boundsDict),
                   bounds.width > 1, bounds.height > 1 else {
@@ -108,7 +115,7 @@ enum WindowEnumerator {
         knownWindows = knownWindows.filter { NSRunningApplication(processIdentifier: $0.key) != nil }
         failingPIDs = failingPIDs.filter { NSRunningApplication(processIdentifier: $0) != nil }
 
-        return WindowServerWindows(ownerPIDs: owners, offScreenIDs: offScreen)
+        return WindowServerWindows(windowIDs: all, offScreenIDs: offScreen)
     }
 
     /// All of an application's windows, including those on other Spaces and in native fullscreen.
@@ -127,6 +134,7 @@ enum WindowEnumerator {
 
         var windows: [UIElement] = []
         var found: [CGWindowID: UIElement] = [:]
+        var foundOrder: [CGWindowID] = []
         var foundIDs: Set<CGWindowID> { Set(found.keys) }
 
         func add(_ element: UIElement) {
@@ -134,6 +142,7 @@ enum WindowEnumerator {
             if id != 0 {
                 guard found[id] == nil else { return }
                 found[id] = element
+                foundOrder.append(id)
             } else if windows.contains(where: { CFEqual($0.element, element.element) }) {
                 return
             }
@@ -146,6 +155,11 @@ enum WindowEnumerator {
         } catch {
             if failingPIDs.insert(pid).inserted {
                 AKDebug("Failed to get windows for \(app.localizedName ?? "unknown") (PID \(pid)): \(error.localizedDescription). Not logging this again until it answers.")
+            }
+            // The application didn't answer in time. Asking it anything else would only wait out
+            // the timeout again, so fall back on what it said last time.
+            if case AXError.cannotComplete = error {
+                return lastKnownWindows(of: pid, windowServer: windowServer)
             }
         }
 
@@ -161,7 +175,7 @@ enum WindowEnumerator {
         // Windows found before, which are still around but weren't reported this time. Elements of
         // windows that have since closed are invalid, and report no window ID; windows that have
         // been ordered out but kept alive are on no Space.
-        for (id, element) in knownWindows[pid] ?? [:] where serverIDs.contains(id) && found[id] == nil {
+        for (id, element) in knownWindows[pid] ?? [] where serverIDs.contains(id) && found[id] == nil {
             if windowID(of: element) == id, isOnAnySpace(id) {
                 add(element)
             }
@@ -182,16 +196,27 @@ enum WindowEnumerator {
         }
 
         // Remember what was found, and forget windows that have closed
-        knownWindows[pid] = found
+        knownWindows[pid] = foundOrder.compactMap { id in found[id].map { (id: id, element: $0) } }
 
         return windows
+    }
+
+    /// The windows of an application that isn't answering, as found by the last call that got an
+    /// answer, leaving out any the WindowServer no longer has, or no longer has on a Space (an
+    /// application often keeps a closed window, ordered out). This asks the application nothing:
+    /// the cached window IDs are used, rather than asking each element for its own.
+    private static func lastKnownWindows(of pid: pid_t, windowServer: WindowServerWindows) -> [UIElement] {
+        let serverIDs = windowServer.windowIDs[pid] ?? []
+        return (knownWindows[pid] ?? [])
+            .filter { serverIDs.contains($0.id) && isOnAnySpace($0.id) }
+            .map(\.element)
     }
 
     /// A window element found by an earlier call to `windowElements(for:)`, if it's still that
     /// window and still on a Space (closed windows report no ID; ordered-out ones are on no Space)
     static func knownWindow(id: CGWindowID) -> (pid: pid_t, element: UIElement)? {
         for (pid, windows) in knownWindows {
-            if let element = windows[id], windowID(of: element) == id, isOnAnySpace(id) {
+            if let element = windows.first(where: { $0.id == id })?.element, windowID(of: element) == id, isOnAnySpace(id) {
                 return (pid, element)
             }
         }
