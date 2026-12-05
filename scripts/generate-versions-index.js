@@ -1,13 +1,20 @@
 #!/usr/bin/env node
 
 /**
- * Generates a root index.html for the multi-version docs site.
+ * Generates a root index.html for the multi-version docs site, and points
+ * the <site-dir>/latest symlink at the latest release.
  *
  * Usage:  node scripts/generate-versions-index.js <site-dir>
  *
  * Scans <site-dir> for subdirectories (each is a published version),
  * sorts them (main first, then semver newest-first, then others alphabetically),
  * and writes <site-dir>/index.html.
+ *
+ * The latest symlink gives the newest release's docs a stable URL
+ * (www.hammerspoon.org/2/latest/), which the README links to. gh-pages stores
+ * just the symlink; the website's Pages artifact dereferences it, so the site
+ * serves a full copy there. Being a symlink, not a directory, it isn't itself
+ * picked up as a version.
  */
 
 const fs = require('fs');
@@ -84,7 +91,35 @@ function groupVersions(sortedVersions) {
     };
 }
 
-module.exports = { comparePrerelease, sortVersions, groupVersions };
+/** The name of the symlink to the latest release, inside the site directory. */
+const LATEST_LINK = 'latest';
+
+/**
+ * Points <siteDir>/latest at the version directory named `latest`, replacing
+ * any existing link, or removes the link if there is no latest release.
+ * Refuses to touch a real file or directory called "latest".
+ */
+function linkLatest(siteDir, latest) {
+    const linkPath = path.join(siteDir, LATEST_LINK);
+    let existing;
+    try {
+        existing = fs.lstatSync(linkPath);
+    } catch (e) {
+        if (e.code !== 'ENOENT') throw e;
+    }
+    if (existing) {
+        if (!existing.isSymbolicLink()) {
+            throw new Error(`${linkPath} exists and is not a symlink`);
+        }
+        fs.unlinkSync(linkPath);
+    }
+    if (latest) {
+        // Relative, so the link still works wherever the site is checked out.
+        fs.symlinkSync(latest, linkPath, 'dir');
+    }
+}
+
+module.exports = { comparePrerelease, sortVersions, groupVersions, linkLatest, LATEST_LINK };
 
 if (require.main === module) {
     main(process.argv[2]);
@@ -100,6 +135,12 @@ function main(siteDir) {
     const versions = sortVersions(fs.readdirSync(siteDir, { withFileTypes: true })
         .filter(e => e.isDirectory() && !e.name.startsWith('.'))
         .map(e => e.name));
+
+    const groups = groupVersions(versions);
+    linkLatest(siteDir, groups.latest[0]);
+    console.log(groups.latest.length > 0
+        ? `  ✓ Linked ${LATEST_LINK} to ${groups.latest[0]}`
+        : `  ⚠ No release found, removed any ${LATEST_LINK} link`);
 
     if (versions.length === 0) {
         console.log('  ⚠ No version directories found, skipping root index generation');
@@ -120,7 +161,6 @@ function main(siteDir) {
                 </li>`;
     };
 
-    const groups = groupVersions(versions);
     const sections = [
         ['latest', 'Latest release', groups.latest],
         ['developer', 'Developer', groups.developer, 'Built from the latest commit on the main branch'],

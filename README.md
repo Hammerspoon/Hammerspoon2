@@ -29,17 +29,17 @@ This also puts the `hs2` command line tool on your `PATH`. Hammerspoon 2 updates
 
 ## Getting Started
 
- * If you are new to Hammerspoon, read our Getting Started Guide (link TBD)
- * If you are coming from the original Hammerspoon, see our Migration Guide (link TBD)
- * Full API documentation can be found [here](https://www.hammerspoon.org/2/), or by running `hs.docs.show()` in the Hammerspoon Console window.
+ * If you are new to Hammerspoon, read our [Getting Started Guide](https://www.hammerspoon.org/2/latest/js/getting-started.html)
+ * If you are coming from the original Hammerspoon, see our [Migration Guide](https://www.hammerspoon.org/2/latest/js/migration-guide.html)
+ * Full API documentation can be found [here](https://www.hammerspoon.org/2/latest/js/), or by running `hs.docs.show()` in the Hammerspoon Console window.
 
 ## Getting Help
 
- * There are multiple places you can communicate with other users: (links TBD)
-   * GitHub Discussions
+ * There are multiple places you can communicate with other users:
+   * [GitHub Discussions](https://github.com/Hammerspoon/Hammerspoon2/discussions)
    * [Discord](https://discord.gg/vxchqkRbkR)
    * [Reddit](https://www.reddit.com/r/Hammerspoon)
- * If you find a bug in Hammerspoon, or want to request a new feature, please file an issue (link TBD)
+ * If you find a bug in Hammerspoon, or want to request a new feature, please [file an issue](https://github.com/Hammerspoon/Hammerspoon2/issues)
 
 ## Development
 
