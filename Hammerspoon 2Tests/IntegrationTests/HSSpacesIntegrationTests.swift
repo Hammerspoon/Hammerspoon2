@@ -121,6 +121,24 @@ struct HSSpacesTests {
         }
     }
 
+    @Suite("Mission Control desktop button matching")
+    struct HSMissionControlNumberingTests {
+        @Test("A display's desktops are matched against that display's own numbering")
+        func testNumberFitsWithinDisplay() {
+            // A second display whose desktops Mission Control titles "Desktop 23" to "Desktop 27"
+            #expect(HSMissionControl.desktopNumber(23, fitsIndex: 0, afterFirst: 23))
+            #expect(HSMissionControl.desktopNumber(27, fitsIndex: 4, afterFirst: 23))
+            #expect(!HSMissionControl.desktopNumber(26, fitsIndex: 4, afterFirst: 23))
+            #expect(!HSMissionControl.desktopNumber(5, fitsIndex: 4, afterFirst: 23))
+        }
+
+        @Test("Without the first desktop's number, desktops are numbered from 1 within the display")
+        func testNumberFitsWithoutFirst() {
+            #expect(HSMissionControl.desktopNumber(3, fitsIndex: 2, afterFirst: nil))
+            #expect(!HSMissionControl.desktopNumber(4, fitsIndex: 2, afterFirst: nil))
+        }
+    }
+
     // MARK: - Screens and spaces
 
     @Suite("Spaces query tests",
