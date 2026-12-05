@@ -804,12 +804,21 @@ cmd_local() {
         fi
     done
 
-    # Sparkle and the IPC broker compare build numbers, so use the same commit
-    # count a release would. The version is only there to tell builds apart.
+    # Sparkle orders builds by build number, so a local build mustn't look newer
+    # than the next release. Counting the merged HEAD would also count every
+    # commit on the merged pull request branches (which main later squashes into
+    # one), pushing the number past releases made after it. So the build is the
+    # base's commit count, which is the build number a release from the base
+    # would get, plus a suffix. Sparkle compares dotted build numbers part by
+    # part, so 1405.x sorts after a release of build 1405 (which the base
+    # contains) and before any later release. The suffix is a timestamp because
+    # the IPC broker and hs2 check build numbers for equality to spot binaries
+    # from another build, so every local build needs a number of its own. The
+    # version is only there to tell builds apart.
     local build version base_version
     [ "$(git rev-parse --is-shallow-repository)" = "false" ] \
         || warn "this is a shallow clone, so the build number will be too low"
-    build="$(git -C "$LOCAL_SRC" rev-list --count HEAD)"
+    build="$(git -C "$LOCAL_SRC" rev-list --count "$base_sha").$(date +%s)"
     base_version="$(git -C "$LOCAL_SRC" describe --tags --abbrev=0 2>/dev/null || echo 0.0.0)"
     version="$base_version-local.${label//-/.}"
     echo "Version $version, build $build, commit $(git -C "$LOCAL_SRC" rev-parse --short HEAD)"
