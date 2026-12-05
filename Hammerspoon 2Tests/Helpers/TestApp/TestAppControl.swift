@@ -174,6 +174,15 @@ nonisolated enum TestAppControl {
         send("setActivationPolicy", to: pid, ["policy": names[policy] ?? ""])
     }
 
+    /// Has a copy block its main thread, as an application busy with something may, so it can't
+    /// answer Accessibility requests until it's done.
+    /// - Parameters:
+    ///   - seconds: How long to stay busy
+    ///   - pid: The copy; the suite's copy by default
+    static func makeBusy(for seconds: Double, in pid: pid_t? = TestAppControl.pid) {
+        send("busy", to: pid, ["seconds": String(seconds)])
+    }
+
     private static func send(_ command: String, to pid: pid_t?, _ arguments: [String: String] = [:]) {
         guard let pid else { return }
         var userInfo = arguments

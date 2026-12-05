@@ -63,6 +63,10 @@ import AXSwift
     /// visible. A window that no accessibility client has looked at since it was created is
     /// missing until its Space is next visible, unless it's its app's main or focused window,
     /// which are always included.
+    ///
+    /// An app that's too busy to answer in time (e.g. one whose main thread is stuck on some work)
+    /// gives the windows it had when it last answered, leaving out any that have since closed; a
+    /// window it opened in the meantime is missing until it answers again.
     /// - Returns: An array of all windows
     /// - Example:
     /// ```js

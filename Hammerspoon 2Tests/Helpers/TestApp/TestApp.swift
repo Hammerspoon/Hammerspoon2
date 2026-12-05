@@ -19,8 +19,9 @@ import AppKit
 /// Tests send commands as a distributed notification with this name. `userInfo`:
 /// `command` is `show` (with `test` and `detail`), `newWindow` (with `minimizable` "1" for a window
 /// that can be minimized), `fullScreenWindow`, `closeWindows`,
-/// `retitleWindows` (with `title`), `revertMainOnActivate` (with `title`) or `setActivationPolicy`
-/// (with `policy`: `regular`, `accessory` or `prohibited`); `pid` is the copy it is meant for, since
+/// `retitleWindows` (with `title`), `revertMainOnActivate` (with `title`), `setActivationPolicy`
+/// (with `policy`: `regular`, `accessory` or `prohibited`) or `busy` (with `seconds`: blocks the
+/// main thread that long, so the app can't answer Accessibility requests); `pid` is the copy it is meant for, since
 /// several can run at once.
 let commandNotification = Notification.Name("net.tenshu.Hammerspoon-2.TestApp.command")
 
@@ -67,6 +68,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         case "revertMainOnActivate": revertTitle = info?["title"] as? String
         case "retitleWindows": extraWindows.forEach { $0.title = info?["title"] as? String ?? "" }
         case "setActivationPolicy": setActivationPolicy(info?["policy"] as? String)
+        case "busy": Thread.sleep(forTimeInterval: Double(info?["seconds"] as? String ?? "") ?? 1)
         default: break
         }
     }
