@@ -917,7 +917,7 @@ extension HSWindowIntegrationTests {
             try #require(!ids.isEmpty && !ids.contains(0))
 
             let harness = JSTestHarness()
-            TestAppControl.makeBusy(for: 3, in: pid)
+            TestAppControl.makeBusy(for: 4, in: pid)
             let axApp = try #require(Application(app))
             let busy = await harness.waitForAsync(timeout: 2.0) {
                 withAXTimeoutLimit(0.1) {
@@ -945,7 +945,14 @@ extension HSWindowIntegrationTests {
             let closed = WindowEnumerator.WindowServerWindows(windowIDs: [pid: []], offScreenIDs: [:])
             #expect(withAXTimeoutLimit(0.25) { WindowEnumerator.windowElements(for: app, windowServer: closed) }.isEmpty)
 
-            // The windows are still remembered once it answers again
+            // Nor did that call forget them: while the app is still busy, they're returned again
+            let stillBusy = withAXTimeoutLimit(0.25) { WindowEnumerator.windowElements(for: app) }
+            #expect(stillBusy.count == before.count && zip(stillBusy, before).allSatisfy { CFEqual($0.element, $1.element) })
+            #expect(throws: AXError.cannotComplete, "the test app answered before the cache could be checked again") {
+                try withAXTimeoutLimit(0.1) { try axApp.windows() }
+            }
+
+            // And once it answers again, the same windows are found
             let answering = await harness.waitForAsync(timeout: 5.0) {
                 withAXTimeoutLimit(0.25) { (try? axApp.windows()) != nil }
             }
