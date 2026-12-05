@@ -113,7 +113,10 @@ jobs:
           cp docs/hammerspoon.d.ts "site/$VERSION/hammerspoon.d.ts"
           cp docs/tsconfig.example.json "site/$VERSION/tsconfig.example.json"
 
-      - name: Generate root version index
+      # Also points the site/latest symlink at the newest release, so
+      # www.hammerspoon.org/2/latest/ (linked from the README) always has the
+      # latest release's docs.
+      - name: Generate root version index and latest link
         run: node scripts/generate-versions-index.js site
 
       - name: Persist full site to gh-pages branch
