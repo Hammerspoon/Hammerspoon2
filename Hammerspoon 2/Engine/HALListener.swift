@@ -18,7 +18,9 @@ import CoreMediaIO
 /// So register listeners on `queue`, with a block from `audio(_:)` or `cmio(_:)`: the block only
 /// hands the handler to the main queue asynchronously, so the HAL is never kept waiting. Remove a
 /// listener with the same `queue`. A handler can run after its listener was removed, if the
-/// event was already on its way, so it should check that its watcher is still active.
+/// event was already on its way, even after a new watcher has replaced it. So it should check
+/// that the watcher it was registered for is still the current one (e.g. by comparing the
+/// `JSCallback` it captured), not merely that some watcher is active.
 nonisolated enum HALListener {
     /// The queue every Hammerspoon HAL property listener is registered on
     static let queue = DispatchQueue(label: "net.tenshu.Hammerspoon-2.HALListener")

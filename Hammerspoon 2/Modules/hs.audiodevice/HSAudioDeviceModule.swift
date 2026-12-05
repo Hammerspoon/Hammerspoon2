@@ -241,7 +241,8 @@ nonisolated enum HSAudioDeviceEvent: String, HSEventName {
             AKWarning("hs.audiodevice._addWatcher(): Already watching. Refusing to create a second.")
             return false
         }
-        moduleCallback = JSCallback(value: listener, owner: self)
+        let callback = JSCallback(value: listener, owner: self)
+        moduleCallback = callback
         let sysObjID = AudioObjectID(kAudioObjectSystemObject)
 
         let propertyEvents: [(HSAudioDeviceEvent, AudioObjectPropertySelector)] = [
@@ -254,11 +255,13 @@ nonisolated enum HSAudioDeviceEvent: String, HSEventName {
         for (event, selector) in propertyEvents {
             let eventName = event.rawValue
             var a = AudioObjectPropertyAddress(mSelector: selector, mScope: kAudioObjectPropertyScopeGlobal, mElement: kAudioObjectPropertyElementMain)
-            let block = HALListener.audio { [weak self] in
-                guard let self, let moduleCallback = self.moduleCallback else { return }
+            let block = HALListener.audio { [weak self, weak callback] in
+                // Delivery is asynchronous: skip an event queued for a watcher that has since been
+                // replaced, or a new listener would receive a change from before it subscribed
+                guard let self, let callback, self.moduleCallback === callback else { return }
                 // The new default device, read when the event is delivered
                 let device: Any = self.deviceForProperty(selector) ?? NSNull()
-                _ = moduleCallback.call(withArguments: [eventName, device])
+                _ = callback.call(withArguments: [eventName, device])
             }
             if unsafe AudioObjectAddPropertyListenerBlock(sysObjID, &a, HALListener.queue, block) == noErr {
                 unsafe moduleRegistrations[eventName] = (address: a, block: block)
@@ -267,18 +270,18 @@ nonisolated enum HSAudioDeviceEvent: String, HSEventName {
 
         previousDevices = currentDevices()
         var devAddr = AudioObjectPropertyAddress(mSelector: kAudioHardwarePropertyDevices, mScope: kAudioObjectPropertyScopeGlobal, mElement: kAudioObjectPropertyElementMain)
-        let devBlock = HALListener.audio { [weak self] in
-            // Skip an event that arrives after the watcher stopped, so it can't overwrite the
-            // device list a later watcher starts from
-            guard let self, self.moduleCallback != nil else { return }
+        let devBlock = HALListener.audio { [weak self, weak callback] in
+            // Skip an event queued for a watcher that has since stopped or been replaced, so it
+            // can't reach a new listener or overwrite the device list a later watcher starts from
+            guard let self, let callback, self.moduleCallback === callback else { return }
             let current = self.currentDevices()
             let previous = self.previousDevices
             self.previousDevices = current
             for id in current.keys where previous[id] == nil {
-                _ = self.moduleCallback?.call(withArguments: [HSAudioDeviceEvent.deviceAdded.rawValue, self.vend(id)])
+                _ = callback.call(withArguments: [HSAudioDeviceEvent.deviceAdded.rawValue, self.vend(id)])
             }
             for (id, identity) in previous where current[id] == nil {
-                _ = self.moduleCallback?.call(withArguments: [HSAudioDeviceEvent.deviceRemoved.rawValue, identity])
+                _ = callback.call(withArguments: [HSAudioDeviceEvent.deviceRemoved.rawValue, identity])
             }
         }
         if unsafe AudioObjectAddPropertyListenerBlock(sysObjID, &devAddr, HALListener.queue, devBlock) == noErr {

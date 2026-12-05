@@ -934,7 +934,8 @@ nonisolated enum HSAudioDevicePropertyEvent: String, HSEventName {
             AKWarning("HSAudioDevice id=\(objectID): Already watching. Refusing to create a second.")
             return false
         }
-        watcherCallback = JSCallback(value: listener, owner: self)
+        let callback = JSCallback(value: listener, owner: self)
+        watcherCallback = callback
 
         let candidates: [(AudioObjectPropertySelector, AudioObjectPropertyScope, HSAudioDevicePropertyEvent)] = [
             // swiftlint:disable comma
@@ -956,9 +957,11 @@ nonisolated enum HSAudioDevicePropertyEvent: String, HSEventName {
             let eventName = event.rawValue
             guard caHasProperty(objectID, selector, scope) else { continue }
             var a = caAddr(selector, scope)
-            let block = HALListener.audio { [weak self] in
-                guard let self else { return }
-                _ = self.watcherCallback?.call(withArguments: [eventName] + self.eventArguments(event))
+            let block = HALListener.audio { [weak self, weak callback] in
+                // Delivery is asynchronous: skip an event queued for a watcher that has since been
+                // replaced, or a new listener would receive a change from before it subscribed
+                guard let self, let callback, self.watcherCallback === callback else { return }
+                _ = callback.call(withArguments: [eventName] + self.eventArguments(event))
             }
             if unsafe AudioObjectAddPropertyListenerBlock(objectID, &a, HALListener.queue, block) == noErr {
                 unsafe deviceRegistrations[eventName] = (address: a, block: block)
@@ -975,8 +978,9 @@ nonisolated enum HSAudioDevicePropertyEvent: String, HSEventName {
         // End the watch when the device goes away (unplugged, or an aggregate device removed):
         // its listeners can never fire again, and it would otherwise stay active until reload.
         var aliveAddress = caAddr(kAudioDevicePropertyDeviceIsAlive)
-        let aliveBlock = HALListener.audio { [weak self] in
-            guard let self, caGetUInt32(self.objectID, kAudioDevicePropertyDeviceIsAlive) != 1 else { return }
+        let aliveBlock = HALListener.audio { [weak self, weak callback] in
+            guard let self, let callback, self.watcherCallback === callback,
+                  caGetUInt32(self.objectID, kAudioDevicePropertyDeviceIsAlive) != 1 else { return }
             AKDebug("HSAudioDevice id=\(self.objectID): device went away, stopping its watcher")
             self._removeWatcher()
         }

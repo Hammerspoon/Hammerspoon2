@@ -316,16 +316,20 @@ private class CameraCaptureDelegate: NSObject, AVCapturePhotoCaptureDelegate {
             mScope: CMIOObjectPropertyScope(kCMIOObjectPropertyScopeWildcard),
             mElement: CMIOObjectPropertyElement(kCMIOObjectPropertyElementWildcard)
         )
-        let block = HALListener.cmio { [weak self] in
-            guard let self, let watcherCallback = self.watcherCallback else { return }
-            _ = watcherCallback.call(withArguments: [self.isInUse])
+        let callback = JSCallback(value: listener, owner: self)
+        let block = HALListener.cmio { [weak self, weak callback] in
+            // Delivery is asynchronous: skip an event queued for a watcher that has since been
+            // replaced, or a new listener would receive a change from before it subscribed
+            guard let self, let callback, self.watcherCallback === callback else { return }
+            _ = callback.call(withArguments: [self.isInUse])
         }
         guard unsafe CMIOObjectAddPropertyListenerBlock(cmioID, &address, HALListener.queue, block) == noErr else {
             AKError("hs.camera._addWatcher(): CMIOObjectAddPropertyListenerBlock failed for '\(name)'")
+            callback?.detach(from: self)
             return false
         }
 
-        watcherCallback = JSCallback(value: listener, owner: self)
+        watcherCallback = callback
         watcherCMIOID = cmioID
         unsafe cmioListenerBlock = block
         let uid = device.uniqueID
