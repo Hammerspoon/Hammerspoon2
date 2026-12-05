@@ -896,11 +896,70 @@ extension HSWindowIntegrationTests {
             let windowServer = WindowEnumerator.windowServerWindows()
             #expect(windowServer.ownsWindows(app.processIdentifier))
             #expect(!windowServer.ownsWindows(999_999_999))
+            #expect(!WindowEnumerator.WindowServerWindows(windowIDs: [app.processIdentifier: []], offScreenIDs: [:]).ownsWindows(app.processIdentifier))
             #expect(!WindowEnumerator.windowElements(for: app, windowServer: windowServer).isEmpty)
 
             // The same app, as if the WindowServer had no windows for it: it isn't asked
-            let noWindows = WindowEnumerator.WindowServerWindows(ownerPIDs: [], offScreenIDs: [:])
+            let noWindows = WindowEnumerator.WindowServerWindows(windowIDs: [:], offScreenIDs: [:])
             #expect(WindowEnumerator.windowElements(for: app, windowServer: noWindows).isEmpty)
+        }
+
+        /// A regular application whose main thread is busy can't answer `AXWindows` in time. Its
+        /// windows shouldn't vanish from the results meanwhile, nor should it be asked anything
+        /// else, each request waiting out the timeout again (#584).
+        @Test("An application too busy to answer gets its last known windows, still in the WindowServer, quickly")
+        func testBusyApplicationKeepsLastKnownWindows() async throws {
+            let app = try #require(await TestAppControl.launch(detail: "Blocks its main thread while its windows are enumerated"))
+            defer { app.terminate() }
+            let pid = app.processIdentifier
+
+            let before = withAXTimeoutLimit(0.25) { WindowEnumerator.windowElements(for: app) }
+            let ids = before.map { WindowEnumerator.windowID(of: $0) }
+            try #require(!ids.isEmpty && !ids.contains(0))
+
+            let harness = JSTestHarness()
+            TestAppControl.makeBusy(for: 4, in: pid)
+            let axApp = try #require(Application(app))
+            let busy = await harness.waitForAsync(timeout: 2.0) {
+                withAXTimeoutLimit(0.1) {
+                    do {
+                        _ = try axApp.windows()
+                        return false
+                    } catch AXError.cannotComplete {
+                        return true
+                    } catch {
+                        return false
+                    }
+                }
+            }
+            try #require(busy, "the test app never stopped answering")
+
+            // The WindowServer still has its windows: they're returned, after one timeout, not several
+            let start = Date()
+            let during = withAXTimeoutLimit(0.25) { WindowEnumerator.windowElements(for: app) }
+            let elapsed = Date().timeIntervalSince(start)
+            #expect(during.count == before.count && zip(during, before).allSatisfy { CFEqual($0.element, $1.element) })
+            // Asking for its main and focused windows too would have waited at least 0.75s
+            #expect(elapsed < 0.6, "took \(elapsed)s")
+
+            // As if the WindowServer no longer had them (they closed, leaving some other window): they aren't returned
+            let closed = WindowEnumerator.WindowServerWindows(windowIDs: [pid: [CGWindowID.max]], offScreenIDs: [:])
+            #expect(withAXTimeoutLimit(0.25) { WindowEnumerator.windowElements(for: app, windowServer: closed) }.isEmpty)
+
+            // Nor did that call forget them: while the app is still busy, they're returned again
+            let stillBusy = withAXTimeoutLimit(0.25) { WindowEnumerator.windowElements(for: app) }
+            #expect(stillBusy.count == before.count && zip(stillBusy, before).allSatisfy { CFEqual($0.element, $1.element) })
+            #expect(throws: AXError.cannotComplete, "the test app answered before the cache could be checked again") {
+                try withAXTimeoutLimit(0.1) { try axApp.windows() }
+            }
+
+            // And once it answers again, the same windows are found
+            let answering = await harness.waitForAsync(timeout: 5.0) {
+                withAXTimeoutLimit(0.25) { (try? axApp.windows()) != nil }
+            }
+            try #require(answering, "the test app never answered again")
+            let after = withAXTimeoutLimit(0.25) { WindowEnumerator.windowElements(for: app) }
+            #expect(Set(after.map { WindowEnumerator.windowID(of: $0) }) == Set(ids))
         }
     }
 }
