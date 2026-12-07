@@ -263,10 +263,13 @@ final class HSSpaces {
             let bar = try await self.openSpacesBar(for: display)
             let button = bar.spaceButtons[index]
             // Removing is destructive, so double check this really is the right button: Mission
-            // Control titles desktops "Desktop N". Accept either numbering across all displays
-            // (desktopNumber's rule) or within this display, in case Mission Control's differs.
-            let expectedNumbers = Set([desktopIndex + 1, self.desktopNumber(of: spaceID) ?? 0])
-            if let number = HSMissionControl.desktopNumber(of: button), !expectedNumbers.contains(number) {
+            // Control titles desktops "Desktop N". It numbers them across all displays, but not
+            // necessarily in the order SkyLight lists the displays, so check the title against this
+            // display's own bar, where the desktops are numbered consecutively.
+            let firstDesktopNumber = display.spaces.firstIndex { $0.kind == .desktop }
+                .flatMap { HSMissionControl.desktopNumber(of: bar.spaceButtons[$0]) }
+            if let number = HSMissionControl.desktopNumber(of: button),
+               !HSMissionControl.desktopNumber(number, fitsIndex: desktopIndex, afterFirst: firstDesktopNumber) {
                 throw HSMissionControl.Failure("Mission Control's desktop \(number) doesn't look like space \(spaceID); not removing it")
             }
             guard HSMissionControl.actions(of: button).contains(HSMissionControl.removeDesktopAction) else {

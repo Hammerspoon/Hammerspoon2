@@ -174,6 +174,15 @@ enum HSMissionControl {
         return number
     }
 
+    /// Whether a desktop button titled "Desktop `number`" can be the desktop at `desktopIndex`
+    /// among its display's desktops, given the number on that display's first desktop button.
+    /// Mission Control numbers desktops across all displays, in an order of displays that isn't
+    /// necessarily SkyLight's, but each display's desktops get consecutive numbers, so only the
+    /// display's own first number is needed. Without it, fall back to numbering within the display.
+    static func desktopNumber(_ number: Int, fitsIndex desktopIndex: Int, afterFirst firstNumber: Int?) -> Bool {
+        number == (firstNumber ?? 1) + desktopIndex
+    }
+
     /// The name Mission Control shows for a space's button, e.g. "Desktop 2" or "Safari"
     static func name(of button: AXUIElement) -> String {
         for name in [kAXTitleAttribute, kAXDescriptionAttribute] {
