@@ -6,10 +6,13 @@
 # Usage: scripts/vm/hs2vm <command> [args]
 #
 #   provision            Build the golden image (hs2-golden) from the Cirrus Labs base image
+#                        pinned in scripts/vm/base-image. `test` and `up` warn when hs2-golden
+#                        is out of date (new base image, provisioning scripts or Xcode).
 #   test [--keep] [xcodebuild args...]
 #                        Build for testing on the host, run the tests in a throwaway clone of
 #                        hs2-golden, and collect results into build/vm/runs/<timestamp>/.
 #                        e.g. test "-only-testing:Hammerspoon 2Tests/HSHashIntegrationTests"
+#                        HS2VM_DISPLAYS=<n> sets how many virtual displays the clone adds.
 #   build                Build the app and tests on the host (build-for-testing)
 #   up <vm>              Clone hs2-golden as <vm> (name must start hs2-) and boot it
 #   down <vm>            Stop and delete <vm>
@@ -26,7 +29,10 @@
 #   stop <vm>            Shut a VM down
 #   exec <vm> <cmd...>   Run a command in the guest (as the logged-in admin user)
 #   screenshot <vm> <png>
-#                        Capture the guest display
+#                        Capture the guest's main display (the one with the menu bar)
+#   displays <vm> [count]
+#                        List the guest's displays, or first set how many virtual displays it adds
+#                        to its own (golden images add 2 at login; the count persists in the VM)
 #   status               List hs2-* VMs
 #
 # Requires tart (https://tart.run). VM state (logs, shared folder) lives in
@@ -36,8 +42,20 @@ set -euo pipefail
 
 REPO_ROOT="$(cd "$(dirname "$0")/../.." && pwd)"
 VM_ROOT="$REPO_ROOT/build/vm"
-BASE_IMAGE="${HS2VM_BASE_IMAGE:-ghcr.io/cirruslabs/macos-golden-gate-base:latest}"
+# The base image is pinned by digest in scripts/vm/base-image. The "VM base image" workflow opens
+# a pull request when Cirrus Labs publishes a newer one.
+BASE_IMAGE="${HS2VM_BASE_IMAGE:-$(<"$REPO_ROOT/scripts/vm/base-image")}"
 GOLDEN="hs2-golden"
+# What the golden image was provisioned from. Tart VMs are shared by every checkout of the repo,
+# so this lives beside them rather than in build/vm.
+GOLDEN_STAMP="$HOME/Library/Application Support/hs2vm/$GOLDEN.stamp"
+# The files that go into the golden image: a change to any of them means it's out of date.
+PROVISION_INPUTS=(
+    scripts/vm/guest/provision.sh
+    scripts/vm/guest/hs2vm-guest.swift
+    scripts/virtual-displays/CGVirtualDisplay.h
+    scripts/virtual-displays/virtual-displays.swift
+)
 XCODE_APP="${HS2VM_XCODE:-$(dirname "$(dirname "$(xcode-select -p)")")}"
 VM_CPUS="${HS2VM_CPUS:-6}"
 VM_MEMORY_MB="${HS2VM_MEMORY_MB:-16384}"
@@ -49,6 +67,35 @@ die() { echo "hs2vm: $*" >&2; exit 1; }
 log() { echo "hs2vm: $*" >&2; }
 
 vm_dir() { echo "$VM_ROOT/vms/$1"; }
+
+# What a golden image provisioned from this checkout, with this Xcode, would be stamped with.
+golden_stamp() {
+    echo "base=$BASE_IMAGE"
+    echo "inputs=$(cd "$REPO_ROOT" && cat "${PROVISION_INPUTS[@]}" | shasum -a 256 | cut -d' ' -f1)"
+    echo "xcode=$(xcodebuild -version 2>/dev/null | tr '\n' ' ' | sed 's/ $//')"
+}
+
+# Warn (but carry on) when the golden image wasn't provisioned from what this checkout would use.
+check_golden() {
+    local want have
+    want="$(golden_stamp)"
+    if [[ ! -f "$GOLDEN_STAMP" ]]; then
+        log "warning: $GOLDEN has no provisioning stamp, so it may be out of date; run: hs2vm provision"
+        return
+    fi
+    have="$(<"$GOLDEN_STAMP")"
+    [[ "$have" == "$want" ]] && return
+    local key reasons=()
+    for key in base inputs xcode; do
+        [[ "$(grep "^$key=" <<<"$have")" == "$(grep "^$key=" <<<"$want")" ]] && continue
+        case "$key" in
+            base)   reasons+=("the pinned base image has changed (scripts/vm/base-image)") ;;
+            inputs) reasons+=("the provisioning scripts have changed") ;;
+            xcode)  reasons+=("Xcode has changed to $(grep '^xcode=' <<<"$want" | cut -d= -f2-)") ;;
+        esac
+    done
+    log "warning: $GOLDEN is out of date: $(IFS=';'; echo "${reasons[*]}" | sed 's/;/; /g'). Run: hs2vm provision"
+}
 
 vm_exists() { tart list --quiet 2>/dev/null | grep -qx "$1"; }
 
@@ -100,6 +147,8 @@ trap on_exit EXIT
 # while setting up some client connections, killing the whole VM. Screenshots and input are done
 # from inside the guest instead (screencapture, and the hs2vm-guest tool posting CGEvents).
 GUEST_TOOL="/usr/local/bin/hs2vm-guest"
+VIRTUAL_DISPLAYS_TOOL="/usr/local/bin/virtual-displays"
+VIRTUAL_DISPLAYS_AGENT="net.tenshu.hs2vm.virtual-displays"
 
 # start <vm> [extra tart run args...]
 cmd_start() {
@@ -126,6 +175,11 @@ cmd_start() {
     # The Cirrus Labs image posts a persistent "App Background Activity" banner at every boot;
     # wait (briefly) for it and close it so it doesn't sit over windows under test.
     tart exec "$vm" "$GUEST_TOOL" dismiss-notifications 15 >/dev/null || true
+    # Golden images add virtual displays at login (see provision.sh); wait for them to be arranged.
+    # Images provisioned before that have no virtual-displays tool, and nothing to wait for.
+    if tart exec "$vm" test -x "$VIRTUAL_DISPLAYS_TOOL"; then
+        tart exec "$vm" "$GUEST_TOOL" displays 30 >/dev/null || log "warning: $vm's virtual displays aren't ready"
+    fi
     log "$vm ready after $(( SECONDS - start ))s"
 }
 
@@ -147,6 +201,21 @@ cmd_screenshot() {
     echo "$out ($(sips -g pixelWidth -g pixelHeight "$out" | awk '/pixel/ { printf "%s%s", sep, $2; sep = "x" }'))"
 }
 
+# displays <vm> [count]: list the guest's displays, after setting how many virtual ones it adds.
+cmd_displays() {
+    local vm="$1" count="${2:-}"
+    tart exec "$vm" test -x "$VIRTUAL_DISPLAYS_TOOL" \
+        || die "$vm has no virtual displays tool; re-provision the golden image (hs2vm provision)"
+    if [[ -n "$count" ]]; then
+        [[ "$count" =~ ^[0-9]+$ ]] || die "usage: displays <vm> [count]"
+        tart exec "$vm" defaults write net.tenshu.hs2vm VirtualDisplays -int "$count"
+        # The tool removes its ready file at startup, so `displays` below waits for the new set.
+        tart exec "$vm" sh -c "launchctl kickstart -k gui/\$(id -u)/$VIRTUAL_DISPLAYS_AGENT"
+        sleep 1
+    fi
+    tart exec "$vm" "$GUEST_TOOL" displays 30
+}
+
 # <input command> <vm> <args...>: click, doubleclick, rightclick, move, drag, key, type
 cmd_input() {
     local command="$1" vm="$2"; shift 2
@@ -157,7 +226,11 @@ cmd_input() {
 cmd_up() {
     local vm="$1"
     [[ "$vm" == hs2-* ]] || die "VM names must start with hs2-"
-    vm_exists "$vm" || { vm_exists "$GOLDEN" || die "no golden image; run: hs2vm provision"; tart clone "$GOLDEN" "$vm"; }
+    if ! vm_exists "$vm"; then
+        vm_exists "$GOLDEN" || die "no golden image; run: hs2vm provision"
+        check_golden
+        tart clone "$GOLDEN" "$vm"
+    fi
     cmd_start "$vm"
 }
 
@@ -291,6 +364,7 @@ cmd_test() {
     local keep=0
     if [[ "${1:-}" == "--keep" ]]; then keep=1; shift; fi
     vm_exists "$GOLDEN" || die "no golden image; run: hs2vm provision"
+    check_golden
 
     local id vm out rc
     # The PID keeps IDs (and so VM names and results directories) unique across simultaneous runs.
@@ -317,6 +391,9 @@ cmd_test() {
         | tart exec -i "$vm" sh -c 'rm -rf ~/hs2-run && mkdir -p ~/hs2-run/Products && tar -C ~/hs2-run/Products -xpf -'
     unlock_products
     cp "$REPO_ROOT/scripts/vm/guest/run-tests.sh" "$(vm_dir "$vm")/run/"
+    if [[ -n "${HS2VM_DISPLAYS:-}" ]]; then
+        log "displays: $(cmd_displays "$vm" "$HS2VM_DISPLAYS" | wc -l | tr -d ' ')"
+    fi
 
     log "running tests (log: $out/xcodebuild.log)"
     set +e
@@ -351,6 +428,8 @@ cmd_provision() {
     [[ -d "$XCODE_APP" ]] || die "Xcode not found at $XCODE_APP"
     log "base image: $BASE_IMAGE"
     log "Xcode: $XCODE_APP ($(xcodebuild -version | tr '\n' ' '))"
+    # Taken now, so edits made while provisioning runs still count as out of date.
+    local stamp; stamp="$(golden_stamp)"
 
     cmd_stop "$work"
     vm_exists "$work" && tart delete "$work"
@@ -370,6 +449,12 @@ cmd_provision() {
         "$REPO_ROOT/scripts/vm/guest/hs2vm-guest.swift" -o "$VM_ROOT/hs2vm-guest"
     tart exec -i "$work" sudo sh -c "mkdir -p /usr/local/bin && cat > $GUEST_TOOL && chmod 755 $GUEST_TOOL" \
         <"$VM_ROOT/hs2vm-guest"
+    log "installing $VIRTUAL_DISPLAYS_TOOL"
+    swiftc -O -target "arm64-apple-macos$guest_os" \
+        -import-objc-header "$REPO_ROOT/scripts/virtual-displays/CGVirtualDisplay.h" \
+        "$REPO_ROOT/scripts/virtual-displays/virtual-displays.swift" -o "$VM_ROOT/virtual-displays"
+    tart exec -i "$work" sudo sh -c "cat > $VIRTUAL_DISPLAYS_TOOL && chmod 755 $VIRTUAL_DISPLAYS_TOOL" \
+        <"$VM_ROOT/virtual-displays"
 
     log "copying $(basename "$XCODE_APP") into the guest as /Applications/Xcode.app"
     tar -C "$(dirname "$XCODE_APP")" -s ",^$(basename "$XCODE_APP"),Xcode.app," -cf - "$(basename "$XCODE_APP")" \
@@ -382,6 +467,8 @@ cmd_provision() {
     vm_exists "$GOLDEN" && tart delete "$GOLDEN"
     tart rename "$work" "$GOLDEN"
     rm -rf "$(vm_dir "$GOLDEN")"; mv "$dir" "$(vm_dir "$GOLDEN")"
+    mkdir -p "$(dirname "$GOLDEN_STAMP")"
+    echo "$stamp" >"$GOLDEN_STAMP"
     log "golden image ready: $GOLDEN"
 }
 
@@ -393,6 +480,7 @@ case "$command" in
     stop)       [[ $# -eq 1 ]] || die "usage: stop <vm>"; cmd_stop "$1" ;;
     exec)       [[ $# -ge 2 ]] || die "usage: exec <vm> <cmd...>"; cmd_exec "$@" ;;
     screenshot) [[ $# -eq 2 ]] || die "usage: screenshot <vm> <out.png>"; cmd_screenshot "$@" ;;
+    displays)   [[ $# -ge 1 && $# -le 2 ]] || die "usage: displays <vm> [count]"; cmd_displays "$@" ;;
     test)       cmd_test "$@" ;;
     build)      lock_products; host_build "$VM_ROOT/build.log" ;;
     up)         [[ $# -eq 1 ]] || die "usage: up <vm>"; cmd_up "$1" ;;

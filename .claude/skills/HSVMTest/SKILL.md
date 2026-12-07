@@ -18,7 +18,11 @@ mouse/keyboard input (the `hs2vm-guest` tool posting CGEvents) happen inside the
 - `tart` installed (the user installs it: `brew install openai/tools/tart` — never run brew yourself).
 - The golden image `hs2-golden` exists (`scripts/vm/hs2vm status`). If not, build it with
   `scripts/vm/hs2vm provision` (~4 minutes; needs the ~41 GB Cirrus Labs base image, pulled
-  automatically on first use). Re-provision after an Xcode update so the guest matches the host.
+  automatically on first use). The base image is pinned by digest in `scripts/vm/base-image`; the
+  "VM base image" workflow opens a PR when Cirrus Labs publishes a newer one.
+- `test` and `up` warn "hs2-golden is out of date" when the pinned base image, the provisioning
+  scripts or the host's Xcode have changed since it was provisioned. Tell the user, and re-provision
+  (with their OK, as it replaces the image every VM is cloned from) before relying on the results.
 
 ## Running tests
 
@@ -57,7 +61,16 @@ The exit status is xcodebuild's.
 - TCC is pre-granted to `net.tenshu.Hammerspoon-2` by bundle ID (Accessibility, Screen
   Recording, Input Monitoring, PostEvent, Camera, Microphone, AppleEvents → Finder/System
   Events), so permission-gated tests run rather than skip. Any build is covered; no signing needed.
-- One display, 1024x768 points (2048x1536 pixels).
+- Three displays: the VM's own 1024x768 points (2048x1536 pixels, Retina, with the menu bar), plus
+  two virtual ones that `scripts/virtual-displays` adds at login: 1280x800 to its right and
+  1920x1080 to its left (so global x goes negative), both non-Retina. "Displays have separate
+  Spaces" is on (GitHub's runner has it off). `hs2vm start` waits for them. To change how many
+  virtual displays a VM adds (it persists in that VM), run `scripts/vm/hs2vm displays <vm> <count>`,
+  where `<count>` can be 0; `hs2vm displays <vm>` lists them. For a test run, set
+  `HS2VM_DISPLAYS=<count> scripts/vm/hs2vm test …`. Golden images provisioned before this have
+  only the one display.
+- Mission Control's desktop titles depend on the macOS version: 27.0 numbers each display's
+  desktops separately, while 27.2 numbers them across all displays, in `hs.screen.all()` order.
 
 ## Installing and driving the app
 
@@ -70,7 +83,8 @@ scripts/vm/hs2vm hs hs2-dev < script.js          # multi-line; the last expressi
                                                  # Promises are awaited; exit status is hs2's:
                                                  # 65 = the JavaScript threw (or its Promise
                                                  # rejected), 1 = couldn't reach the app
-scripts/vm/hs2vm screenshot hs2-dev /tmp/shot.png   # then Read the PNG
+scripts/vm/hs2vm screenshot hs2-dev /tmp/shot.png   # the main display only; then Read the PNG
+scripts/vm/hs2vm displays hs2-dev                # list displays (add a count to change how many)
 scripts/vm/hs2vm down hs2-dev                    # stop and delete it when done
 ```
 

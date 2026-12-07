@@ -12,9 +12,14 @@
 //    hs2vm-guest key <chord> [chord...]      e.g. key cmd+space   key cmd+a delete
 //    hs2vm-guest type <text>
 //    hs2vm-guest dismiss-notifications [timeout-seconds]
+//    hs2vm-guest displays [timeout-seconds]   wait for the virtual displays (see below), then list displays
 //
-//  Coordinates are screenshot pixels (as `screencapture` produces them), converted to points
-//  using the main display's backing scale factor.
+//  Coordinates are screenshot pixels (as `screencapture` produces them, of the display with the
+//  menu bar), converted to points using that display's backing scale factor.
+//
+//  Golden images add virtual displays at login: a LaunchAgent runs /usr/local/bin/virtual-displays
+//  with the count from `defaults read net.tenshu.hs2vm VirtualDisplays` (default 2), and it creates
+//  /tmp/hs2vm-virtual-displays.ready once they're online and arranged.
 //
 
 import AppKit
@@ -27,7 +32,9 @@ struct UsageError: Error, CustomStringConvertible {
 // MARK: - Mouse
 
 let source = CGEventSource(stateID: .hidSystemState)
-let scale = NSScreen.main?.backingScaleFactor ?? 1
+// NSScreen.main is the screen with the key window, which can be a virtual display; screenshots are
+// of the first screen, the one with the menu bar.
+let scale = NSScreen.screens.first?.backingScaleFactor ?? 1
 
 func point(_ x: String, _ y: String) throws -> CGPoint {
     guard let x = Double(x), let y = Double(y) else { throw UsageError(description: "bad coordinates \(x),\(y)") }
@@ -187,6 +194,39 @@ func dismissNotifications(timeout: Double) -> Int {
     }
 }
 
+// MARK: - Displays
+
+let virtualDisplaysTool = "/usr/local/bin/virtual-displays"
+let virtualDisplaysReadyFile = "/tmp/hs2vm-virtual-displays.ready"
+
+/// Every online display, as "<id>: <width>x<height> at (<x>, <y>)", menu bar display first.
+/// (CGDisplay rather than NSScreen, whose list a process only updates while its run loop runs.)
+func displayDescriptions() -> [String] {
+    var count: UInt32 = 0
+    guard CGGetOnlineDisplayList(0, nil, &count) == .success, count > 0 else { return [] }
+    var ids = [CGDirectDisplayID](repeating: 0, count: Int(count))
+    guard CGGetOnlineDisplayList(count, &ids, &count) == .success else { return [] }
+    return ids.prefix(Int(count)).map { id in
+        let bounds = CGDisplayBounds(id)
+        return "\(id): \(Int(bounds.width))x\(Int(bounds.height)) at (\(Int(bounds.minX)), \(Int(bounds.minY)))"
+            + (CGDisplayIsMain(id) != 0 ? " main" : "")
+    }
+}
+
+/// Waits until the virtual displays are ready (if this image has them), then lists every display.
+func displays(timeout: Double) throws -> [String] {
+    if FileManager.default.isExecutableFile(atPath: virtualDisplaysTool) {
+        let deadline = Date().addingTimeInterval(timeout)
+        while !FileManager.default.fileExists(atPath: virtualDisplaysReadyFile) {
+            guard Date() < deadline else {
+                throw UsageError(description: "virtual displays not ready after \(Int(timeout))s (see /tmp/virtual-displays.log)")
+            }
+            Thread.sleep(forTimeInterval: 0.25)
+        }
+    }
+    return displayDescriptions()
+}
+
 // MARK: - Main
 
 func run() throws {
@@ -219,6 +259,8 @@ func run() throws {
         type(rest[0])
     case "dismiss-notifications":
         print("closed \(dismissNotifications(timeout: Double(rest.first ?? "") ?? 0)) notification(s)")
+    case "displays":
+        for line in try displays(timeout: Double(rest.first ?? "") ?? 0) { print(line) }
     default:
         throw UsageError(description: "unknown command \(command)")
     }
