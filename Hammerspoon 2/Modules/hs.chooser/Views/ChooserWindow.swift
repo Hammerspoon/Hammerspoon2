@@ -64,9 +64,11 @@ final class ChooserPanel: NSPanel {
     /// Position: horizontally centered on the screen, 25 % down from the top.
     static func initialFrame(on screen: NSScreen, width: CGFloat, height: CGFloat) -> CGRect {
         let screenFrame = screen.visibleFrame
-        let x = screenFrame.midX - width / 2
-        let y = screenFrame.maxY - screenFrame.height * 0.25 - height
-        return CGRect(x: x, y: y, width: width, height: height)
+        // Whole points, as AppKit would otherwise round the window's position to the pixel grid
+        // when placing it, so `frame` read before the first show() wouldn't match where it appears.
+        let x = (screenFrame.midX - width / 2).rounded()
+        let top = (screenFrame.maxY - screenFrame.height * 0.25).rounded()
+        return CGRect(x: x, y: top - height, width: width, height: height)
     }
 
     /// Resize the window, keeping the top-left corner pinned.
