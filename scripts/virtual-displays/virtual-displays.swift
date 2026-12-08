@@ -62,25 +62,28 @@ func makeDisplay(index: Int, layout: Layout) -> CGVirtualDisplay? {
 }
 
 /// Places the displays next to the main display: right ones in a row to its right, left ones in a
-/// row to its left, all top-aligned with it.
-func arrange(_ displays: [(CGVirtualDisplay, Layout)]) {
+/// row to its left, all top-aligned with it. Returns whether they all ended up there.
+func arrange(_ displays: [(CGVirtualDisplay, Layout)]) -> Bool {
     let main = CGDisplayBounds(CGMainDisplayID())
     var right = main.maxX
     var left = main.minX
+    var origins: [(CGDirectDisplayID, CGPoint)] = []
     var config: CGDisplayConfigRef?
-    guard CGBeginDisplayConfiguration(&config) == .success else { return }
+    guard CGBeginDisplayConfiguration(&config) == .success else { return false }
     for (display, layout) in displays {
         let x: CGFloat
         switch layout.side {
         case .right: x = right; right += CGFloat(layout.width)
         case .left: left -= CGFloat(layout.width); x = left
         }
-        CGConfigureDisplayOrigin(config, display.displayID, Int32(x), Int32(main.minY))
+        guard CGConfigureDisplayOrigin(config, display.displayID, Int32(x), Int32(main.minY)) == .success else {
+            CGCancelDisplayConfiguration(config)
+            return false
+        }
+        origins.append((display.displayID, CGPoint(x: x, y: main.minY)))
     }
-    let result = CGCompleteDisplayConfiguration(config, .permanently)
-    if result != .success {
-        FileHandle.standardError.write(Data("virtual-displays: arranging displays failed (\(result.rawValue))\n".utf8))
-    }
+    guard CGCompleteDisplayConfiguration(config, .permanently) == .success else { return false }
+    return origins.allSatisfy { CGDisplayBounds($0.0).origin == $0.1 }
 }
 
 func usage() -> Never {
@@ -113,9 +116,17 @@ for index in 0..<count {
     displays.append((display, layout))
 }
 
-// Give WindowServer a moment to bring the new displays online before moving them.
-DispatchQueue.main.asyncAfter(deadline: .now() + 1) {
-    arrange(displays)
+// Give WindowServer a moment to bring the new displays online before moving them, and try again
+// for a while if they aren't ready to be moved yet.
+func arrangeAndReport(attempt: Int = 1) {
+    guard arrange(displays) else {
+        guard attempt < 10 else {
+            FileHandle.standardError.write(Data("virtual-displays: couldn't arrange the displays\n".utf8))
+            exit(1)
+        }
+        DispatchQueue.main.asyncAfter(deadline: .now() + 1) { arrangeAndReport(attempt: attempt + 1) }
+        return
+    }
     for (display, _) in displays {
         let bounds = CGDisplayBounds(display.displayID)
         print("display \(display.displayID): \(Int(bounds.width))x\(Int(bounds.height)) at (\(Int(bounds.minX)), \(Int(bounds.minY)))")
@@ -123,6 +134,7 @@ DispatchQueue.main.asyncAfter(deadline: .now() + 1) {
     fflush(stdout)
     if let readyFile { FileManager.default.createFile(atPath: readyFile, contents: nil) }
 }
+DispatchQueue.main.asyncAfter(deadline: .now() + 1) { arrangeAndReport() }
 
 // The displays exist only while this process does.
 withExtendedLifetime(displays) {

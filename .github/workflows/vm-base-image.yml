@@ -59,17 +59,23 @@ jobs:
         run: |
           branch="vm-base-image/${IMAGE##*:}"
           branch="${branch:0:32}"
-          if git ls-remote --exit-code --heads origin "$branch" >/dev/null; then
-            echo "$branch already exists; nothing to do"
+          # A PR for this image, open or closed, means there's nothing left to do. A branch without
+          # one is from a run that pushed but failed to open the PR, so carry on from there.
+          if [[ -n "$(gh pr list --head "$branch" --state all --json number --jq '.[].number')" ]]; then
+            echo "$branch already has a pull request; nothing to do"
             exit 0
           fi
           old="$(<scripts/vm/base-image)"
-          echo "$IMAGE" >scripts/vm/base-image
-          git config user.name "github-actions[bot]"
-          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git switch -c "$branch"
-          git commit -am "Update the VM base image" -m "$REPO:latest was pushed again on $UPLOADED."
-          git push origin "$branch"
+          if git ls-remote --exit-code --heads origin "$branch" >/dev/null; then
+            echo "$branch already exists; opening its pull request"
+          else
+            echo "$IMAGE" >scripts/vm/base-image
+            git config user.name "github-actions[bot]"
+            git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+            git switch -c "$branch"
+            git commit -am "Update the VM base image" -m "$REPO:latest was pushed again on $UPLOADED."
+            git push origin "$branch"
+          fi
           gh pr create --base main --head "$branch" \
             --title "Update the VM base image" \
             --body "$(cat <<EOF

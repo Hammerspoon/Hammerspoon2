@@ -68,11 +68,16 @@ log() { echo "hs2vm: $*" >&2; }
 
 vm_dir() { echo "$VM_ROOT/vms/$1"; }
 
+# The version of the Xcode that provisioning copies into the guest (HS2VM_XCODE, if set).
+xcode_version() {
+    DEVELOPER_DIR="$XCODE_APP/Contents/Developer" xcodebuild -version 2>/dev/null | tr '\n' ' ' | sed 's/ $//'
+}
+
 # What a golden image provisioned from this checkout, with this Xcode, would be stamped with.
 golden_stamp() {
     echo "base=$BASE_IMAGE"
     echo "inputs=$(cd "$REPO_ROOT" && cat "${PROVISION_INPUTS[@]}" | shasum -a 256 | cut -d' ' -f1)"
-    echo "xcode=$(xcodebuild -version 2>/dev/null | tr '\n' ' ' | sed 's/ $//')"
+    echo "xcode=$(xcode_version)"
 }
 
 # Warn (but carry on) when the golden image wasn't provisioned from what this checkout would use.
@@ -392,7 +397,9 @@ cmd_test() {
     unlock_products
     cp "$REPO_ROOT/scripts/vm/guest/run-tests.sh" "$(vm_dir "$vm")/run/"
     if [[ -n "${HS2VM_DISPLAYS:-}" ]]; then
-        log "displays: $(cmd_displays "$vm" "$HS2VM_DISPLAYS" | wc -l | tr -d ' ')"
+        local displays
+        displays="$(cmd_displays "$vm" "$HS2VM_DISPLAYS")" || die "couldn't set up $HS2VM_DISPLAYS virtual displays"
+        log "displays: $(wc -l <<<"$displays" | tr -d ' ')"
     fi
 
     log "running tests (log: $out/xcodebuild.log)"
@@ -427,7 +434,7 @@ cmd_provision() {
     local work="$GOLDEN-provisioning"
     [[ -d "$XCODE_APP" ]] || die "Xcode not found at $XCODE_APP"
     log "base image: $BASE_IMAGE"
-    log "Xcode: $XCODE_APP ($(xcodebuild -version | tr '\n' ' '))"
+    log "Xcode: $XCODE_APP ($(xcode_version))"
     # Taken now, so edits made while provisioning runs still count as out of date.
     local stamp; stamp="$(golden_stamp)"
 
