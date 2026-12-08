@@ -145,12 +145,20 @@ final class WindowCreationRecorder {
         axClient?.removeAll(pid: pid)
     }
 
-    /// Handles `AXWindowCreated`. Internal rather than private so tests can simulate it, since real
-    /// AX callbacks don't reach the test runner.
-    func windowCreated(_ element: UIElement, pid: pid_t) {
-        withAXTimeoutLimit(0.25) {
-            guard WindowRole.isWindow(element) else { return }
-            WindowEnumerator.recordCreatedWindow(element, pid: pid)
+    /// Handles `AXWindowCreated`. A window that has only just been created may not have a window
+    /// ID yet, so this tries again a few times, backing off, as `WindowTracker` does. Internal
+    /// rather than private so tests can simulate it, since real AX callbacks don't reach the test
+    /// runner.
+    func windowCreated(_ element: UIElement, pid: pid_t, attempt: Int = 0) {
+        let recorded = withAXTimeoutLimit(0.25) {
+            guard WindowRole.isWindow(element) else { return true }
+            return WindowEnumerator.recordCreatedWindow(element, pid: pid)
+        }
+        guard !recorded, attempt + 1 < Self.maxAttempts else { return }
+        Task { [weak self] in
+            try? await Task.sleep(for: .milliseconds(200 * (attempt + 1)))
+            guard let self, isRunning, watchedPIDs.contains(pid) else { return }
+            windowCreated(element, pid: pid, attempt: attempt + 1)
         }
     }
 }

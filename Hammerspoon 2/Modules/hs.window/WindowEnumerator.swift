@@ -262,21 +262,27 @@ enum WindowEnumerator {
 
     /// Remembers a window an application has just created (see `WindowCreationRecorder`), so
     /// `windowElements(for:)` finds it even if it leaves the visible Space(s) before anything
-    /// else looks at it
-    static func recordCreatedWindow(_ element: UIElement, pid: pid_t) {
+    /// else looks at it.
+    /// - Returns: false if the element doesn't have a window ID yet (a window that has only just
+    ///   been created may not), so nothing was recorded
+    @discardableResult
+    static func recordCreatedWindow(_ element: UIElement, pid: pid_t) -> Bool {
         let id = windowID(of: element)
-        guard id != 0 else { return }
+        guard id != 0 else { return false }
         var windows = knownWindows[pid] ?? []
-        guard !windows.contains(where: { $0.id == id }) else { return }
+        guard !windows.contains(where: { $0.id == id }) else { return true }
         windows.append((id: id, element: element))
-        // An application that's never enumerated would otherwise keep every window it ever made
+        // An application that's never enumerated would otherwise keep every window it ever made.
+        // Drop the ones the WindowServer no longer has, and those it has on no Space (an
+        // application often keeps a closed window, ordered out).
         if windows.count > knownWindowsPruneThreshold {
             let serverIDs = Set((CGWindowListCopyWindowInfo([.optionAll], kCGNullWindowID) as? [[String: Any]] ?? [])
                 .compactMap { $0[kCGWindowNumber as String] as? CGWindowID })
-            windows.removeAll { !serverIDs.contains($0.id) }
+            windows.removeAll { !serverIDs.contains($0.id) || !isOnAnySpace($0.id) }
         }
         knownWindows[pid] = windows
         unresolvableWindows.remove([id], pid: pid)
+        return true
     }
 
     /// A window element found by an earlier call to `windowElements(for:)`, if it's still that
