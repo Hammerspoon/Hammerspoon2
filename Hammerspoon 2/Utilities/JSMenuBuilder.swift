@@ -117,6 +117,10 @@ struct JSMenuBuilder {
            let img = hsImage.image.copy() as? NSImage {
             img.size = NSSize(width: 16, height: 16)
             item.image = img
+            // AppKit hides menu item images by default when the app is linked
+            // against the macOS 27 SDK, but a menu built from JS that sets
+            // `icon` is asking for the image explicitly.
+            item.preferredImageVisibility = .visible
         }
 
         if let fv = entry.objectForKeyedSubscript("fn"),

@@ -286,6 +286,22 @@ struct HSMenuBarTests {
             #expect(!harness.hasException)
         }
 
+        @Test("A menu entry's icon is visible on macOS 27")
+        func testMenuEntryIconVisibility() throws {
+            let harness = makeHarness()
+            harness.eval("var item = hs.menubar.create(true)")
+            let item = try item(in: harness)
+            defer { item.destroy() }
+            let entries = try #require(harness.evalValue("""
+                [{ title: 'Icon', icon: HSImage.fromSymbol('star.fill') }, { title: 'Plain' }]
+            """))
+            let menu = try #require(item.makePopUpMenu(from: entries))
+            #expect(menu.items[0].image != nil)
+            #expect(menu.items[0].preferredImageVisibility == .visible)
+            #expect(menu.items[1].preferredImageVisibility == .automatic)
+            #expect(!harness.hasException)
+        }
+
         /// A `shortcut` value, and the key equivalent and modifiers it should give
         struct ShortcutCase: Sendable, CustomTestStringConvertible {
             let shortcut: String
