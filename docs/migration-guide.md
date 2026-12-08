@@ -180,7 +180,8 @@ for what changed within it.
 | `hs.socket` (+`.udp`) | Gone | no raw TCP/UDP; WebSocket via `hs.http`/`hs.httpserver` |
 | `hs.sound` | Present | [details](#hssound) |
 | `hs.spaces` (+`.watcher`) | → `hs.screen` / `hs.window` | spaces live on screens, windows move between them, see [details](#hsspaces) |
-| `hs.speech` (+`.listener`) | Gone | no TTS or speech recognition |
+| `hs.speech` | Present | text to speech and VoiceOver announcements |
+| `hs.speech.listener` | → `hs.voicecontrol` | [details](#hsspeechlistener) |
 | `hs.spoons` | Present | [details](#hsspoons-and-spoons) |
 | `hs.spotify` | Gone | drive via `hs.osascript` instead |
 | `hs.spotlight` (+`.group`,`.item`) | Present | reshaped to a query-object/builder pattern |
@@ -615,6 +616,31 @@ routing a sound to a specific output has no equivalent — `hs.audiodevice` can 
 system-wide default output as a workaround, but not per-sound routing), and
 `getAudioEffectNames()`/file-type introspection helpers.
 
+### hs.speech.listener
+
+v1's `hs.speech.listener` is now its own module, `hs.voicecontrol`. It still uses macOS's
+command recognizer, so it recognises only the phrases you give it. Changes from v1:
+
+| v1 | v2 |
+|---|---|
+| `hs.speech.listener.new([title])` | `hs.voicecontrol.create([commands])` |
+| `listener:commands([list])` | `listener.commands` property |
+| `listener:foregroundOnly([bool])` | `listener.foregroundOnly` property, which now defaults to `false` |
+| `listener:blocksOtherRecognizers([bool])` | `listener.blocksOtherRecognizers` property |
+| `listener:isListening()` | `listener.isListening` property |
+| `listener:setCallback(fn(listener, command))` | `listener.setCallback(fn(command, listener))`: the arguments are swapped |
+| `listener:title([title])` | Gone. It titled the Speech Commands window, which macOS no longer has |
+| `listener:delete()` | `listener.stop()`. A stopped listener you no longer reference is garbage collected |
+
+A started listener keeps listening, and calling its callback, until you stop it, even if you
+don't keep a reference to it.
+
+```js
+hs.voicecontrol.create(["open terminal"])
+    .setCallback(command => hs.application.launchOrFocus("com.apple.Terminal"))
+    .start()
+```
+
 ### hs.screen
 
 Display enumeration, mode setting, and screenshots (`snapshot()`, now Promise-based via
@@ -975,8 +1001,7 @@ the convenience method names.
 `shutdownSystem()` (previously on `hs.caffeinate`) have no v2 equivalent anywhere — there is
 currently no way to trigger a logout, restart, or shutdown from a v2 config.
 
-**Speech and misc OS integrations:** `hs.speech` (+`.listener` — no text-to-speech or speech
-recognition of any kind), `hs.noises`, `hs.redshift` (macOS's native Night Shift covers most of this now).
+**Misc OS integrations:** `hs.noises`, `hs.redshift` (macOS's native Night Shift covers most of this now).
 
 **Networking:** `hs.socket` (+`.udp` — no raw TCP/UDP module; `hs.http`'s
 `openWebSocket()` client and `hs.httpserver`'s WebSocket support cover the common
