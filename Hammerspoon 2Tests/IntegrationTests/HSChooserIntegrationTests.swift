@@ -1268,11 +1268,13 @@ extension HSChooserTests {
             let primaryHeight = try #require(NSScreen.screens.first).frame.height
             let harness = makeHarness()
             harness.eval("var c = hs.chooser.create()")
-            // The default placement puts the top a quarter of the way down the main screen
+            // The default placement puts the top a quarter of the way down the main screen, to
+            // the nearest point
             let visible = screen.visibleFrame
             let expectedTop = primaryHeight - visible.maxY + visible.height * 0.25
             let y = try #require(harness.evalDouble("c.frame.y"))
-            #expect(abs(y - Double(expectedTop)) < 0.5)
+            #expect(abs(y - Double(expectedTop)) <= 0.5)
+            #expect(y == y.rounded())
             let w = try #require(harness.evalDouble("c.frame.w"))
             #expect(abs(w - Double(screen.frame.width) * 0.5) < 0.5)
         }

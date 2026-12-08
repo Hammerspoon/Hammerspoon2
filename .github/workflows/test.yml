@@ -83,6 +83,19 @@ jobs:
           sudo sqlite3 "$db" "select service, client, auth_value from access where client = 'net.tenshu.Hammerspoon-2';"
           killall tccd || true
 
+      # Much of Hammerspoon cares about multiple displays, and the runner has only one. The tool adds
+      # two more (1280x800 to the right of the main display, 1920x1080 to its left) for as long as
+      # it runs; a background process lives until the end of the job.
+      - name: Add virtual displays
+        run: |
+          swiftc -O -import-objc-header scripts/virtual-displays/CGVirtualDisplay.h \
+            scripts/virtual-displays/virtual-displays.swift -o "$RUNNER_TEMP/virtual-displays"
+          ready="$RUNNER_TEMP/virtual-displays.ready"
+          nohup "$RUNNER_TEMP/virtual-displays" 2 --ready-file "$ready" >"$RUNNER_TEMP/virtual-displays.log" 2>&1 &
+          for _ in $(seq 30); do [[ -f "$ready" ]] && break; sleep 1; done
+          cat "$RUNNER_TEMP/virtual-displays.log"
+          [[ -f "$ready" ]] || { echo "::error::virtual displays weren't added"; exit 1; }
+
       - name: Run tests
         env:
           # xcodebuild does NOT forward the job's own CI=true into the test host

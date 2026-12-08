@@ -140,6 +140,40 @@ if [[ "$(shortcuts_in_db)" == 0 ]]; then
 fi
 shortcuts list | grep . && [[ "$(shortcuts_in_db)" != 0 ]] || { echo "provision: no shortcut was created" >&2; exit 1; }
 
+step "Virtual displays"
+# Much of Hammerspoon cares about multiple displays, and a VM has one, so the host installed
+# /usr/local/bin/virtual-displays (scripts/virtual-displays) and this LaunchAgent runs it at every
+# login, adding `defaults read net.tenshu.hs2vm VirtualDisplays` displays (default 2). hs2vm start
+# waits for them; `hs2vm displays <vm> <count>` changes the count.
+agent="net.tenshu.hs2vm.virtual-displays"
+plist="$HOME/Library/LaunchAgents/$agent.plist"
+mkdir -p "$(dirname "$plist")"
+cat > "$plist" <<PLIST
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+    <key>Label</key><string>$agent</string>
+    <key>ProgramArguments</key>
+    <array>
+        <string>/bin/sh</string>
+        <string>-c</string>
+        <string>exec /usr/local/bin/virtual-displays "\$(defaults read net.tenshu.hs2vm VirtualDisplays 2>/dev/null || echo 2)" --ready-file /tmp/hs2vm-virtual-displays.ready</string>
+    </array>
+    <key>LimitLoadToSessionType</key><string>Aqua</string>
+    <key>ProcessType</key><string>Interactive</string>
+    <key>RunAtLoad</key><true/>
+    <key>KeepAlive</key><true/>
+    <key>ThrottleInterval</key><integer>5</integer>
+    <key>StandardOutPath</key><string>/tmp/virtual-displays.log</string>
+    <key>StandardErrorPath</key><string>/tmp/virtual-displays.log</string>
+</dict>
+</plist>
+PLIST
+launchctl bootout "gui/$(id -u)/$agent" 2>/dev/null || true
+launchctl bootstrap "gui/$(id -u)" "$plist"
+/usr/local/bin/hs2vm-guest displays 30
+
 step "Stamp"
 sudo tee /etc/hs2-golden.json >/dev/null <<EOF
 {"provisioned": "$(date -u +%Y-%m-%dT%H:%M:%SZ)", "macos": "$(sw_vers -productVersion) ($(sw_vers -buildVersion))", "xcode": "$(xcodebuild -version | tr '\n' ' ' | sed 's/ $//')"}

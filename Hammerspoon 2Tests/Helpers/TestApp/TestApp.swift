@@ -119,6 +119,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         let test = NSTextField(wrappingLabelWithString: testLabel.stringValue)
         test.font = .systemFont(ofSize: 32, weight: .bold)
         window.contentView = padded([test], spacing: 10, inset: 30)
+        // Fullscreen takes over the window's own display. Start it over the main window, so on a
+        // Mac with several displays it's that display's Space that changes, not whichever display
+        // the new window would otherwise open on.
+        if let frame = mainWindow?.frame {
+            window.setFrameTopLeftPoint(NSPoint(x: frame.minX + 24, y: frame.maxY - 24))
+        }
         extraWindows.append(window)
 
         // Only the active app's key window can enter fullscreen.

@@ -1,0 +1,91 @@
+name: VM base image
+
+# hs2vm (scripts/vm) provisions its golden test image from a Cirrus Labs base image, pinned by
+# digest in scripts/vm/base-image so every developer's golden image starts from the same macOS.
+# This checks for a newer push of that image's `latest` tag and opens a pull request to move the
+# pin; once it's merged, hs2vm tells anyone whose golden image is older to re-provision.
+#
+# A new major macOS version comes as a new repository (macos-<name>-base), which this doesn't
+# look for: change scripts/vm/base-image by hand for that.
+
+on:
+  schedule:
+    - cron: '17 6 * * 1'
+  workflow_dispatch:
+
+jobs:
+  check:
+    name: Check for a newer base image
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+      pull-requests: write
+
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v7
+
+      - name: Look up the latest image
+        id: latest
+        run: |
+          pinned="$(<scripts/vm/base-image)"
+          repo="${pinned%@*}"
+          repo="${repo#ghcr.io/}"
+          token="$(curl -fsS "https://ghcr.io/token?scope=repository:$repo:pull" | jq -r .token)"
+          headers="$RUNNER_TEMP/headers"
+          manifest="$(curl -fsS -D "$headers" \
+            -H "Authorization: Bearer $token" \
+            -H "Accept: application/vnd.oci.image.manifest.v1+json" \
+            "https://ghcr.io/v2/$repo/manifests/latest")"
+          digest="$(tr -d '\r' <"$headers" | awk -F': ' 'tolower($1) == "docker-content-digest" { print $2 }')"
+          [[ "$digest" == sha256:* ]] || { echo "::error::no digest for ghcr.io/$repo:latest"; exit 1; }
+          uploaded="$(jq -r '.annotations["org.cirruslabs.tart.upload-time"] // "unknown"' <<<"$manifest")"
+          echo "pinned: $pinned"
+          echo "latest: ghcr.io/$repo@$digest (uploaded $uploaded)"
+          {
+            echo "image=ghcr.io/$repo@$digest"
+            echo "repo=ghcr.io/$repo"
+            echo "uploaded=$uploaded"
+            [[ "ghcr.io/$repo@$digest" == "$pinned" ]] && echo "changed=false" || echo "changed=true"
+          } >>"$GITHUB_OUTPUT"
+
+      - name: Open a pull request
+        if: steps.latest.outputs.changed == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          IMAGE: ${{ steps.latest.outputs.image }}
+          REPO: ${{ steps.latest.outputs.repo }}
+          UPLOADED: ${{ steps.latest.outputs.uploaded }}
+        run: |
+          branch="vm-base-image/${IMAGE##*:}"
+          branch="${branch:0:32}"
+          # A PR for this image, open or closed, means there's nothing left to do. A branch without
+          # one is from a run that pushed but failed to open the PR, so carry on from there.
+          if [[ -n "$(gh pr list --head "$branch" --state all --json number --jq '.[].number')" ]]; then
+            echo "$branch already has a pull request; nothing to do"
+            exit 0
+          fi
+          old="$(<scripts/vm/base-image)"
+          if git ls-remote --exit-code --heads origin "$branch" >/dev/null; then
+            echo "$branch already exists; opening its pull request"
+          else
+            echo "$IMAGE" >scripts/vm/base-image
+            git config user.name "github-actions[bot]"
+            git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+            git switch -c "$branch"
+            git commit -am "Update the VM base image" -m "$REPO:latest was pushed again on $UPLOADED."
+            git push origin "$branch"
+          fi
+          gh pr create --base main --head "$branch" \
+            --title "Update the VM base image" \
+            --body "$(cat <<EOF
+          Cirrus Labs pushed a new \`$REPO:latest\` on $UPLOADED.
+
+          - Old: \`$old\`
+          - New: \`$IMAGE\`
+
+          Before merging, check it with \`scripts/vm/hs2vm provision\` and \`scripts/vm/hs2vm test\`. The image doesn't say which macOS it has, but \`hs2vm provision\` logs it (and \`/etc/hs2-golden.json\` in the guest records it). After merging, \`hs2vm\` warns anyone whose golden image is older to re-provision.
+
+          Opened by the VM base image workflow.
+          EOF
+          )"
