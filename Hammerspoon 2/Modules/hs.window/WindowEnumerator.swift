@@ -42,9 +42,12 @@ private let CGSConnectionGetPID = unsafe unsafeBitCast(dlsym(dlopen(nil, RTLD_LA
 /// The probe in step 3 only runs when the WindowServer reports a window that nothing else
 /// found. It can only find windows whose AX element the app has already handed to some
 /// accessibility client, e.g. because they were looked at while their Space was visible, and
-/// only up to `maxProbedElementID`; windows that have never been looked at stay hidden until
-/// their Space is visited. Window IDs a complete probe couldn't find are remembered, so they
-/// don't trigger it again, until they turn up some other way.
+/// only up to `maxProbedElementID`. To cover windows that are created and then left behind on
+/// another Space before anything looks at them, `WindowCreationRecorder` records each window
+/// regular applications create, as it's created, among the windows found before (#594). Window
+/// IDs a complete probe couldn't find are remembered, so they don't trigger it again, until they
+/// turn up some other way or `unresolvableRetryInterval` has passed (another accessibility client
+/// may have been handed their elements since).
 ///
 /// Before any of that, an application that owns no windows at all in the WindowServer is skipped:
 /// it can't have any Accessibility windows either. Many background helpers (e.g. Electron helpers
@@ -79,8 +82,45 @@ enum WindowEnumerator {
     /// How long the probe may spend on a single application
     private static let probeTimeBudget: TimeInterval = 0.25
 
+    /// How long a window the probe failed to find is left out of later probes
+    static let unresolvableRetryInterval: TimeInterval = 5
+
+    /// Window IDs the probe has failed to find, per PID, and when
+    struct UnresolvableWindows {
+        private var failedAt: [pid_t: [CGWindowID: Date]] = [:]
+
+        /// Records that a complete probe failed to find these windows of process `pid` at `now`
+        mutating func insert(_ ids: Set<CGWindowID>, pid: pid_t, at now: Date) {
+            for id in ids {
+                failedAt[pid, default: [:]][id] = now
+            }
+        }
+
+        /// Forgets windows of process `pid` that have turned up
+        mutating func remove(_ ids: Set<CGWindowID>, pid: pid_t) {
+            guard failedAt[pid] != nil else { return }
+            for id in ids {
+                failedAt[pid]?.removeValue(forKey: id)
+            }
+            if failedAt[pid]?.isEmpty == true {
+                failedAt[pid] = nil
+            }
+        }
+
+        /// The windows of process `pid` not worth probing for again yet: those a probe failed to
+        /// find less than `retryInterval` before `now`
+        func ids(of pid: pid_t, at now: Date, retryInterval: TimeInterval) -> Set<CGWindowID> {
+            Set((failedAt[pid] ?? [:]).filter { now.timeIntervalSince($0.value) < retryInterval }.keys)
+        }
+
+        /// Forgets every process `isAlive` says no to
+        mutating func keepProcesses(where isAlive: (pid_t) -> Bool) {
+            failedAt = failedAt.filter { isAlive($0.key) }
+        }
+    }
+
     /// Window IDs, per PID, that the probe has already failed to find
-    private static var unresolvableWindowIDs: [pid_t: Set<CGWindowID>] = [:]
+    private static var unresolvableWindows = UnresolvableWindows()
 
     /// The window elements found by the last call that got an answer, per PID, in the order they
     /// were found, so a window stays reachable after it leaves the visible Space(s), wherever the
@@ -91,8 +131,14 @@ enum WindowEnumerator {
     /// is only logged once, until it answers again
     private static var failingPIDs: Set<pid_t> = []
 
+    /// The most windows remembered for one process before those that have closed are dropped
+    private static let knownWindowsPruneThreshold = 64
+
     /// What the WindowServer knows about every process's windows, across all Spaces
     static func windowServerWindows() -> WindowServerWindows {
+        // From now on, record windows as they're created
+        WindowCreationRecorder.shared.startIfNeeded()
+
         let info = CGWindowListCopyWindowInfo([.optionAll], kCGNullWindowID) as? [[String: Any]] ?? []
         var all: [pid_t: Set<CGWindowID>] = [:]
         var offScreen: [pid_t: Set<CGWindowID>] = [:]
@@ -111,7 +157,7 @@ enum WindowEnumerator {
         }
 
         // Forget about processes that have gone away
-        unresolvableWindowIDs = unresolvableWindowIDs.filter { offScreen[$0.key] != nil }
+        unresolvableWindows.keepProcesses { offScreen[$0] != nil }
         knownWindows = knownWindows.filter { NSRunningApplication(processIdentifier: $0.key) != nil }
         failingPIDs = failingPIDs.filter { NSRunningApplication(processIdentifier: $0) != nil }
 
@@ -182,8 +228,10 @@ enum WindowEnumerator {
         }
 
         // Windows that turned up after all (e.g. their Space was visited) no longer count as unresolvable
-        unresolvableWindowIDs[pid]?.subtract(foundIDs)
-        let missing = serverIDs.subtracting(foundIDs).subtracting(unresolvableWindowIDs[pid] ?? []).filter(isOnAnySpace)
+        unresolvableWindows.remove(foundIDs, pid: pid)
+        let now = Date()
+        let notWorthProbing = unresolvableWindows.ids(of: pid, at: now, retryInterval: unresolvableRetryInterval)
+        let missing = serverIDs.subtracting(foundIDs).subtracting(notWorthProbing).filter(isOnAnySpace)
         if !missing.isEmpty {
             let (probed, completed) = probeWindows(pid: pid, ids: missing)
             probed.forEach(add)
@@ -191,7 +239,7 @@ enum WindowEnumerator {
             // time (e.g. because the app was busy) gets another chance next time.
             if completed {
                 let unresolved = missing.subtracting(probed.map { windowID(of: $0) })
-                unresolvableWindowIDs[pid, default: []].formUnion(unresolved)
+                unresolvableWindows.insert(unresolved, pid: pid, at: now)
             }
         }
 
@@ -210,6 +258,25 @@ enum WindowEnumerator {
         return (knownWindows[pid] ?? [])
             .filter { serverIDs.contains($0.id) && isOnAnySpace($0.id) }
             .map(\.element)
+    }
+
+    /// Remembers a window an application has just created (see `WindowCreationRecorder`), so
+    /// `windowElements(for:)` finds it even if it leaves the visible Space(s) before anything
+    /// else looks at it
+    static func recordCreatedWindow(_ element: UIElement, pid: pid_t) {
+        let id = windowID(of: element)
+        guard id != 0 else { return }
+        var windows = knownWindows[pid] ?? []
+        guard !windows.contains(where: { $0.id == id }) else { return }
+        windows.append((id: id, element: element))
+        // An application that's never enumerated would otherwise keep every window it ever made
+        if windows.count > knownWindowsPruneThreshold {
+            let serverIDs = Set((CGWindowListCopyWindowInfo([.optionAll], kCGNullWindowID) as? [[String: Any]] ?? [])
+                .compactMap { $0[kCGWindowNumber as String] as? CGWindowID })
+            windows.removeAll { !serverIDs.contains($0.id) }
+        }
+        knownWindows[pid] = windows
+        unresolvableWindows.remove([id], pid: pid)
     }
 
     /// A window element found by an earlier call to `windowElements(for:)`, if it's still that

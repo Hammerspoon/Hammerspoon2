@@ -1041,6 +1041,89 @@ extension HSWindowIntegrationTests {
             expectBothWindowsListed("from the desktop's Space")
         }
     }
+
+    /// Windows the remote-token probe couldn't find are left out of later probes, but only for a
+    /// while: another accessibility client may be handed their elements since (#594).
+    @Suite("hs.window unresolvable-window bookkeeping")
+    struct HSWindowUnresolvableTests {
+        private let pid: pid_t = 4242
+        private let start = Date(timeIntervalSinceReferenceDate: 1_000)
+
+        @Test("a window the probe couldn't find is skipped until the retry interval has passed")
+        func testUnresolvableWindowsExpire() {
+            var unresolvable = WindowEnumerator.UnresolvableWindows()
+            unresolvable.insert([1, 2], pid: pid, at: start)
+
+            #expect(unresolvable.ids(of: pid, at: start.addingTimeInterval(4.9), retryInterval: 5) == [1, 2])
+            #expect(unresolvable.ids(of: pid, at: start.addingTimeInterval(5), retryInterval: 5).isEmpty)
+            #expect(unresolvable.ids(of: pid + 1, at: start, retryInterval: 5).isEmpty)
+
+            // Failing again starts the interval over
+            unresolvable.insert([2], pid: pid, at: start.addingTimeInterval(5))
+            #expect(unresolvable.ids(of: pid, at: start.addingTimeInterval(6), retryInterval: 5) == [2])
+        }
+
+        @Test("windows that turn up, and processes that have gone, are forgotten")
+        func testUnresolvableWindowsAreForgotten() {
+            var unresolvable = WindowEnumerator.UnresolvableWindows()
+            unresolvable.insert([1, 2], pid: pid, at: start)
+            unresolvable.insert([3], pid: pid + 1, at: start)
+
+            unresolvable.remove([1], pid: pid)
+            #expect(unresolvable.ids(of: pid, at: start, retryInterval: 5) == [2])
+
+            unresolvable.keepProcesses { $0 == pid }
+            #expect(unresolvable.ids(of: pid + 1, at: start, retryInterval: 5).isEmpty)
+            #expect(unresolvable.ids(of: pid, at: start, retryInterval: 5) == [2])
+        }
+    }
+
+    /// A window that's created and then left behind on another Space before anything looks at it
+    /// can't be found by AXWindows or the probe, so its creation is recorded instead (#594).
+    @Suite("hs.window records new windows", .serialized,
+           .disabled(if: !AXIsProcessTrusted(), "Accessibility permission not granted"))
+    struct HSWindowCreationRecorderTests {
+        @Test("the recorder is off while tests run, so its registrations can't outlast the ones other tests make")
+        func testRecorderIsOffInTests() {
+            #expect(!WindowCreationRecorder.isEnabled)
+        }
+
+        @Test("the recorder watches a regular application for new windows, and a new window is remembered")
+        func testNewWindowIsRecorded() async throws {
+            let app = try #require(await TestAppControl.launch(detail: "Opens a window, which hs.window should remember from its creation"))
+            defer { app.terminate() }
+            let pid = app.processIdentifier
+            let axApp = try #require(Application(app))
+            let harness = JSTestHarness()
+
+            // Only this test's own copy of the test app, so other suites' registrations are unaffected
+            let recorder = WindowCreationRecorder.shared
+            recorder.start(watchingOnly: [pid])
+            defer { recorder.stop() }
+            #expect(recorder.isRunning)
+            let watching = await harness.waitForAsync(timeout: 5.0) { recorder.isWatching(pid) }
+            #expect(watching, "the test app was never watched for new windows")
+
+            // A window nothing in hs.window has looked at, as when it's created just before a Space switch
+            let before = Set(((try? axApp.windows()) ?? []).map { WindowEnumerator.windowID(of: $0) })
+            TestAppControl.openWindow(in: pid)
+            var created: UIElement?
+            _ = await harness.waitForAsync(timeout: 5.0) {
+                created = ((try? axApp.windows()) ?? []).first { !before.contains(WindowEnumerator.windowID(of: $0)) }
+                return created != nil
+            }
+            let element = try #require(created, "the test app never opened a new window")
+            let id = WindowEnumerator.windowID(of: element)
+            #expect(WindowEnumerator.knownWindow(id: id) == nil)
+
+            // Real AX callbacks don't reach the test runner, so deliver AXWindowCreated by hand
+            AXObserverHub.shared.deliver(element: element, notification: .init(rawValue: kAXWindowCreatedNotification as String), pid: pid)
+
+            let known = try #require(WindowEnumerator.knownWindow(id: id))
+            #expect(known.pid == pid)
+            #expect(CFEqual(known.element.element, element.element))
+        }
+    }
 }
 
 // MARK: - Roles
