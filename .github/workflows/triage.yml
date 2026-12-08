@@ -58,7 +58,7 @@ jobs:
             const CLOSE_MESSAGE = [
               "Hi! This has been waiting for more information for a while with no further activity, so we're closing it to keep the tracker tidy.",
               '',
-              "If it's still relevant, please feel free to reopen it (or open a new one) with any extra details, and we'll take another look. Thanks!",
+              "If it's still relevant, please reply here with any extra details and we'll reopen it and take another look (or you can open a new issue). Thanks!",
             ].join('\n');
 
             const { owner, repo } = context.repo;
