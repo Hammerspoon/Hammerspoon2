@@ -206,6 +206,9 @@ final class HSSpaces {
             return
         }
 
+        // A focus() of this window moments ago would otherwise make it key again
+        HSWindow.cancelFocusReassertion()
+
         let next = windowIDs(onSpace: space)
             .compactMap { CGWindowID(exactly: $0) }
             .first { $0 != window }

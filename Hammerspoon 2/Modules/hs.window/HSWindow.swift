@@ -841,6 +841,14 @@ func captureWindowSnapshot(windowID: CGWindowID, keepTransparency: Bool) -> JSPr
     /// Pending re-assertion of the window focused most recently. See `focus()`.
     private static var focusReassertion: Task<Void, Never>?
 
+    /// Drops the pending re-assertion of the window focused most recently, for when focus has
+    /// moved elsewhere by other means: moving that window to another space hands focus to another
+    /// window, which the re-assertion could otherwise take back (#590).
+    static func cancelFocusReassertion() {
+        focusReassertion?.cancel()
+        focusReassertion = nil
+    }
+
     @objc func focus() -> Bool {
         let previousMainID = AXObjectCache.shared.application(for: app).mainWindow?.id
 

@@ -299,9 +299,10 @@ struct HSSpacesTests {
     struct HSSpacesMissionControlTests {
         /// Adds a desktop to the last screen and stores it in JS as `added`, with the screen as
         /// `screen`, its space IDs before as `before`, and the space it was showing as `original`
-        private func addDesktop(in harness: JSTestHarness) async throws {
+        /// - Parameter screen: JS for the screen to add it to; the last screen if omitted
+        private func addDesktop(in harness: JSTestHarness, screen: String = "hs.screen.all()[hs.screen.all().length - 1]") async throws {
             harness.eval("""
-                var screen = hs.screen.all()[hs.screen.all().length - 1];
+                var screen = \(screen);
                 var original = screen.currentSpace;
                 var before = screen.spaces.map(s => s.id);
                 var added = null;
@@ -402,19 +403,50 @@ struct HSSpacesTests {
             let harness = makeHarness()
             try await withSpacesRestored(in: harness) {
                 harness.eval("var win = \(window)")
-                try await addDesktop(in: harness)
+                // On the window's own display, as in #590. Moving it to another display's space
+                // isn't covered: switching to that space didn't activate the window's app there
+                try await addDesktop(in: harness, screen: "hs.window.forID(win).screen")
+
+                // Give the new desktop a front app of its own (this process, through a window of
+                // its own), which switching there would otherwise activate in front of the window
+                let other = NSWindow(contentRect: NSRect(x: 120, y: 120, width: 200, height: 100),
+                                     styleMask: [.titled], backing: .buffered, defer: false)
+                other.isReleasedWhenClosed = false
+                other.title = "Spaces test \(UUID().uuidString)"
+                other.orderFrontRegardless()
+                defer { other.close() }
+                try await Task.sleep(for: .milliseconds(200))
+                harness.eval("var other = \(other.windowNumber)")
+                #expect(await settle("hs.window.moveToSpaceForID(other, added)", in: harness) == "resolved:undefined")
+                #expect(await settle("added.goto()", in: harness) == "resolved:undefined")
+                NSApp.activate()
+                other.makeKeyAndOrderFront(nil)
+                try await Task.sleep(for: .seconds(1))
+                try #require(NSApp.isActive, "couldn't make the test host the new desktop's front app")
+                #expect(await settle("original.goto()", in: harness) == "resolved:undefined")
+                try await Task.sleep(for: .seconds(1))
 
                 harness.eval("hs.window.forID(win).focus()")
                 try await Task.sleep(for: .seconds(1))
                 try #require(harness.evalBool("hs.window.focusedWindow()?.id === win") == true,
                              "the test app's window didn't take focus, so there's nothing to hand off")
 
+                // Focus it again right before moving it, so focus()'s re-assertion is still pending
+                // when the move hands focus off, and has to be cancelled rather than take it back
+                harness.eval("hs.window.forID(win).focus()")
                 #expect(await settle("hs.window.moveToSpaceForID(win, added)", in: harness) == "resolved:undefined")
                 try await Task.sleep(for: .milliseconds(500))
                 // Left focused, it would take keystrokes from a space the user isn't looking at,
                 // and still look active when they switch to it
                 harness.expectTrue("hs.window.focusedWindow()?.id !== win")
                 #expect(!app.isActive)
+
+                // Switching to its new space activates its app with it in front, not the app that
+                // was in front there
+                #expect(await settle("added.goto()", in: harness) == "resolved:undefined")
+                try await Task.sleep(for: .seconds(1))
+                harness.expectTrue("hs.window.focusedWindow()?.id === win")
+                #expect(app.isActive)
 
                 #expect(await settle("hs.window.moveToSpaceForID(win, original)", in: harness) == "resolved:undefined")
                 #expect(!harness.hasException)
