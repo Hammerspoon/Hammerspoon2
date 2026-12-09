@@ -91,6 +91,52 @@ struct HSHostInfoIntegrationTests {
         #expect(HSMemoryPressureLevel(dispatchEvent: [.warning, .critical]) == .critical)
     }
 
+    // MARK: - Idle time
+
+    @Test("idleTime() returns a non-negative number of seconds that counts up while there's no input")
+    func idleTimeCountsUp() async throws {
+        let (harness, _) = makeHarness()
+        harness.expectTrue("typeof hs.hostinfo.idleTime() === 'number' && hs.hostinfo.idleTime() >= 0")
+        // Fractional seconds, not the whole seconds Hammerspoon 1 returned. The value has
+        // nanosecond resolution, so a reading that lands exactly on a whole second is vanishingly
+        // rare, but a few more readings rule it out.
+        let fractional = await harness.waitForAsync(timeout: 1) {
+            guard let seconds = harness.evalDouble("hs.hostinfo.idleTime()") else { return false }
+            return seconds != seconds.rounded()
+        }
+        #expect(fractional, "idleTime() should have a fractional part")
+
+        // And it keeps counting, rather than being a stale value: two readings a little apart
+        // differ (input arriving in between resets it, which also changes it)
+        let first = try #require(harness.evalDouble("hs.hostinfo.idleTime()"))
+        try await Task.sleep(for: .milliseconds(200))
+        let second = try #require(harness.evalDouble("hs.hostinfo.idleTime()"))
+        #expect(second != first)
+    }
+
+    @Test("idleTime() drops back to zero when input arrives",
+          .enabled(if: CGPreflightPostEventAccess(), "Posting events needs the PostEvent permission"))
+    func idleTimeResetsOnInput() async throws {
+        let (harness, _) = makeHarness()
+
+        // Let the Mac go idle for a moment first, so there's a drop to see. Someone using the
+        // host Mac may never let it, in which case the reading after the event below is still low.
+        let wentIdle = await harness.waitForAsync(timeout: 15) {
+            (harness.evalDouble("hs.hostinfo.idleTime()") ?? 0) >= 1.5
+        }
+
+        // A mouse move to where the pointer already is, posted at the HID level like real input
+        let location = try #require(CGEvent(source: nil)).location
+        let move = try #require(CGEvent(mouseEventSource: CGEventSource(stateID: .hidSystemState),
+                                        mouseType: .mouseMoved, mouseCursorPosition: location, mouseButton: .left))
+        move.post(tap: .cghidEventTap)
+
+        let reset = await harness.waitForAsync(timeout: 5) {
+            (harness.evalDouble("hs.hostinfo.idleTime()") ?? .infinity) < 1
+        }
+        #expect(reset, "idleTime() should drop below a second after input (it went idle first: \(wentIdle))")
+    }
+
     // MARK: - CPU usage
 
     @Test("cpuUsage() resolves with percentages that add up to 100")

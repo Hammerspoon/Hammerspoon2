@@ -5,6 +5,7 @@
 
 import Darwin
 import Foundation
+import IOKit
 
 /// Cumulative CPU time, in scheduler ticks, as macOS counts it from boot.
 ///
@@ -148,6 +149,37 @@ enum HostStatistics {
             return nil
         }
         return loads
+    }
+
+    /// How long it has been since the last keyboard, mouse or other HID input, in seconds.
+    ///
+    /// This is IOHIDSystem's `HIDIdleTime`, as Hammerspoon 1's `hs.host.idleTime()` and
+    /// `ioreg -c IOHIDSystem` read it. Unlike `CGEventSource.secondsSinceLastEventType`, it is
+    /// also reset by events that apps post at the session level.
+    static func idleTime() -> Double? {
+        let service = unsafe IOServiceGetMatchingService(kIOMainPortDefault, IOServiceMatching("IOHIDSystem"))
+        guard service != IO_OBJECT_NULL else {
+            AKError("hs.hostinfo: couldn't find the IOHIDSystem service")
+            return nil
+        }
+        defer { IOObjectRelease(service) }
+
+        guard let property = unsafe IORegistryEntryCreateCFProperty(service, "HIDIdleTime" as CFString, kCFAllocatorDefault, 0)?
+            .takeRetainedValue() else {
+            AKError("hs.hostinfo: IOHIDSystem has no HIDIdleTime property")
+            return nil
+        }
+        // HIDIdleTime is in nanoseconds. It has been a number for many years, but was once data.
+        let nanoseconds: UInt64
+        if let number = property as? NSNumber {
+            nanoseconds = number.uint64Value
+        } else if let data = property as? Data, data.count == MemoryLayout<UInt64>.size {
+            nanoseconds = unsafe data.withUnsafeBytes { unsafe $0.loadUnaligned(as: UInt64.self) }
+        } else {
+            AKError("hs.hostinfo: HIDIdleTime has an unexpected type: \(property)")
+            return nil
+        }
+        return Double(nanoseconds) / Double(NSEC_PER_SEC)
     }
 
     /// The kernel's current memory pressure level (`kern.memorystatus_vm_pressure_level`):

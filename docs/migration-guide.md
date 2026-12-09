@@ -324,7 +324,7 @@ v1's `hs.host` was a grab-bag of "info about this Mac." Hardware and load inform
 | `operatingSystemVersion()`/`...String()` | `hs.appinfo.osVersion` / `.osVersionParts` |
 | `thermalState()` | `hs.power.thermalState` |
 | `volumeInformation()` | `hs.fs.volumes()` |
-| `idleTime()` | **No v2 equivalent found.** |
+| `idleTime()` | `hs.hostinfo.idleTime()`, returning fractional seconds (v1 returned whole seconds) |
 | `cpuUsage()` | `hs.hostinfo.cpuUsage(seconds)` (whole machine) / `hs.hostinfo.cpuCoreUsage(seconds)` (per core), both returning a Promise |
 | `cpuUsageTicks()` | **No v2 equivalent** — raw tick counters wrap, so v2 only reports percentages via `cpuUsage()`/`cpuCoreUsage()` |
 | `vmStat()` | `hs.hostinfo.memoryUsage()` (in bytes, not pages), `hs.hostinfo.swapUsage()`, `hs.hostinfo.memoryPressure()` |
@@ -336,8 +336,6 @@ v1's `hs.host` was a grab-bag of "info about this Mac." Hardware and load inform
 v1's `cpuUsage()` took a callback; v2's returns a Promise that resolves after the sampling
 interval, so `const cpu = await hs.hostinfo.cpuUsage(1)` reads naturally. `memoryUsage()` reports
 bytes rather than v1's page counts, and adds Activity Monitor's `appMemory` and `cachedFiles`.
-
-If your config gated automations on idle time, there is currently nothing in v2 to read that from.
 
 ### hs.ax (accessibility)
 
@@ -958,8 +956,8 @@ use `hs.application`/`hs.window` directly), `hs.dockicon`, `hs.expose`, `hs.hint
 `hs.layout`, `hs.tabs`, `hs.mjomatic` — see [Window management](#window-management) for what's
 salvageable from the JS enhancement layer's stub helpers.
 
-**System monitoring:** idle time and GPU VRAM (live CPU/memory usage and light/dark mode are
-in `hs.hostinfo`) — see [hs.host](#hshost) for the full breakdown of what did and didn't find a
+**System monitoring:** GPU VRAM (live CPU/memory usage, idle time and light/dark mode are in
+`hs.hostinfo`) — see [hs.host](#hshost) for the full breakdown of what did and didn't find a
 new home.
 
 **Third-party hardware:** `hs.milight`, `hs.razer`, `hs.tangent` — niche peripherals, not
