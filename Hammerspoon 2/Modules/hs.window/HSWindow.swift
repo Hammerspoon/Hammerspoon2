@@ -249,6 +249,11 @@ func captureWindowSnapshot(windowID: CGWindowID, keepTransparency: Bool) -> JSPr
     /// Moves this window to another space, without switching to it. This works for any app's
     /// windows, and doesn't use Mission Control.
     ///
+    /// If the window is focused, focus passes to the frontmost other window on the space it
+    /// leaves (or to no window at all, if there isn't one), as when you drag a window to another
+    /// desktop in Mission Control. When you next switch to the space the window was moved to,
+    /// its app is activated there with the window in front.
+    ///
     /// Only windows on a desktop can be moved, and only to a desktop - not to or from a
     /// fullscreen space. Windows set to appear on every space can't be moved either.
     /// - Parameter space: The desktop to move the window to

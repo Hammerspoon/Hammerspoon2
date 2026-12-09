@@ -14,6 +14,8 @@ typedef CGError (*HSPostEventRecordToFn)(ProcessSerialNumber *psn, uint8_t *byte
 
 // _SLPSSetFrontProcessWithOptions mode: activate as though the user had chosen the window.
 static const uint32_t kHSCPSUserGenerated = 0x200;
+// _SLPSSetFrontProcessWithOptions mode: activate without bringing any windows forward.
+static const uint32_t kHSCPSNoWindows = 0x400;
 
 static HSSetFrontProcessWithWindowFn setFrontProcessWithWindow;
 static HSPostEventRecordToFn postEventRecordTo;
@@ -43,6 +45,15 @@ BOOL HSWindowBringToFront(pid_t pid, CGWindowID windowID) {
         return NO;
     }
     return setFrontProcessWithWindow(&psn, windowID, kHSCPSUserGenerated) == kCGErrorSuccess;
+}
+
+BOOL HSWindowActivateWithoutWindows(pid_t pid) {
+    HSLoadSkyLight();
+    ProcessSerialNumber psn;
+    if (!setFrontProcessWithWindow || !HSProcessForPID(pid, &psn)) {
+        return NO;
+    }
+    return setFrontProcessWithWindow(&psn, 0, kHSCPSNoWindows) == kCGErrorSuccess;
 }
 
 BOOL HSWindowMakeKey(pid_t pid, CGWindowID windowID) {

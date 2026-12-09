@@ -390,6 +390,37 @@ struct HSSpacesTests {
             }
         }
 
+        @Test("Moving the focused window to another desktop moves focus off it (#590)")
+        func testMoveFocusedWindowHandsOffFocus() async throws {
+            let app = try #require(await TestAppControl.launch(detail: "Hammerspoon moves this focused window to another desktop"))
+            defer { app.terminate() }
+            let windowList = CGWindowListCopyWindowInfo(.optionAll, kCGNullWindowID) as? [[String: Any]] ?? []
+            let window = try #require(windowList.first {
+                ($0[kCGWindowOwnerPID as String] as? pid_t) == app.processIdentifier && ($0[kCGWindowLayer as String] as? Int) == 0
+            }?[kCGWindowNumber as String] as? Int)
+
+            let harness = makeHarness()
+            try await withSpacesRestored(in: harness) {
+                harness.eval("var win = \(window)")
+                try await addDesktop(in: harness)
+
+                harness.eval("hs.window.forID(win).focus()")
+                try await Task.sleep(for: .seconds(1))
+                try #require(harness.evalBool("hs.window.focusedWindow()?.id === win") == true,
+                             "the test app's window didn't take focus, so there's nothing to hand off")
+
+                #expect(await settle("hs.window.moveToSpaceForID(win, added)", in: harness) == "resolved:undefined")
+                try await Task.sleep(for: .milliseconds(500))
+                // Left focused, it would take keystrokes from a space the user isn't looking at,
+                // and still look active when they switch to it
+                harness.expectTrue("hs.window.focusedWindow()?.id !== win")
+                #expect(!app.isActive)
+
+                #expect(await settle("hs.window.moveToSpaceForID(win, original)", in: harness) == "resolved:undefined")
+                #expect(!harness.hasException)
+            }
+        }
+
         @Test("A fullscreen space is reported as one, and windows can't be moved into or out of it")
         func testFullscreenSpace() async throws {
             let app = try #require(await TestAppControl.launch(detail: "Hammerspoon checks this app's fullscreen space"))

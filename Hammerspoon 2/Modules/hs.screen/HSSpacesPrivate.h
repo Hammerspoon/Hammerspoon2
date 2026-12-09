@@ -20,3 +20,15 @@
 /// @param spaceID  The ManagedSpaceID of the space to move them to.
 /// @return @c YES if the request was sent, @c NO if the operation is unavailable.
 BOOL HSSpacesMoveWindowsToSpace(NSArray<NSNumber *> *_Nonnull windows, uint64_t spaceID);
+
+/// Makes a process the front process of a managed space, through SkyLight's private
+/// @c SLSBridgedSpaceSetFrontPSNOperation (the bridged counterpart of @c SLSSpaceSetFrontPSN,
+/// which yabai calls after moving a window to a space). When the user next switches to that space,
+/// macOS activates this process there instead of the one that was frontmost on it before.
+///
+/// Like HSSpacesMoveWindowsToSpace() this is asynchronous, and the class is looked up at runtime.
+///
+/// @param spaceID  The ManagedSpaceID of the space.
+/// @param pid      The process to make the space's front process.
+/// @return @c YES if the request was sent, @c NO if the operation is unavailable.
+BOOL HSSpacesSetFrontProcess(uint64_t spaceID, pid_t pid);
