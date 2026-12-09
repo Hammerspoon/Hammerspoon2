@@ -97,8 +97,17 @@ struct HSHostInfoIntegrationTests {
     func idleTimeCountsUp() async throws {
         let (harness, _) = makeHarness()
         harness.expectTrue("typeof hs.hostinfo.idleTime() === 'number' && hs.hostinfo.idleTime() >= 0")
-        // Fractional seconds, not the whole seconds Hammerspoon 1 returned: two readings a little
-        // apart differ, unless some input arrived in between and reset it
+        // Fractional seconds, not the whole seconds Hammerspoon 1 returned. The value has
+        // nanosecond resolution, so a reading that lands exactly on a whole second is vanishingly
+        // rare, but a few more readings rule it out.
+        let fractional = await harness.waitForAsync(timeout: 1) {
+            guard let seconds = harness.evalDouble("hs.hostinfo.idleTime()") else { return false }
+            return seconds != seconds.rounded()
+        }
+        #expect(fractional, "idleTime() should have a fractional part")
+
+        // And it keeps counting, rather than being a stale value: two readings a little apart
+        // differ (input arriving in between resets it, which also changes it)
         let first = try #require(harness.evalDouble("hs.hostinfo.idleTime()"))
         try await Task.sleep(for: .milliseconds(200))
         let second = try #require(harness.evalDouble("hs.hostinfo.idleTime()"))
