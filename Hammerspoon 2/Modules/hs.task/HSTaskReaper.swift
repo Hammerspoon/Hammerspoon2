@@ -10,7 +10,9 @@ import Synchronization
 ///
 /// When an `HSTask` is destroyed (module shutdown, config reload, or garbage collection), its
 /// process is sent SIGTERM and handed to the reaper. If the process is still running once its
-/// grace period expires, the reaper sends SIGKILL.
+/// grace period expires, the reaper sends SIGKILL. A task that times out in
+/// `hs.task.runAsync()` is reaped the same way, but as a whole process group, so the processes
+/// it started are killed with it.
 ///
 /// The reaper is process-wide rather than owned by `HSTaskModule`, because pending kills must
 /// outlive both the `HSTask` (which may be deallocating) and the module (which is torn down and
@@ -30,6 +32,8 @@ nonisolated final class HSTaskReaper: Sendable {
 
     private struct Entry {
         let process: Process
+        /// Whether to signal the process's whole process group, rather than only the process
+        let processGroup: Bool
         var deadline: ContinuousClock.Instant
     }
 
@@ -57,23 +61,30 @@ nonisolated final class HSTaskReaper: Sendable {
     /// The caller should already have sent the process SIGTERM (or whatever signal it expects to
     /// end it). If the process is still running after `gracePeriod`, it is sent SIGKILL.
     ///
-    /// Reaping a process that is already pending keeps the earlier of the two deadlines.
+    /// Reaping a process that is already pending keeps the earlier of the two deadlines, and reaps
+    /// its process group if either call asked for that.
+    ///
+    /// With `processGroup`, the process must lead its own process group, as a child started by
+    /// `Process` does. The group is pending until every process in it has exited, even if the
+    /// process itself already has, and is sent SIGKILL as a whole.
     /// - Parameters:
     ///   - process: The process to reap
+    ///   - processGroup: Whether to reap the process's whole process group
     ///   - gracePeriod: How long to wait for the process to exit before sending SIGKILL
-    func reap(_ process: Process, gracePeriod: Duration = defaultGracePeriod) {
-        guard process.isRunning else { return }
+    func reap(_ process: Process, processGroup: Bool = false, gracePeriod: Duration = defaultGracePeriod) {
+        guard Self.isAlive(process, processGroup: processGroup) else { return }
 
         let key = ObjectIdentifier(process)
         let deadline = ContinuousClock.now + gracePeriod
 
         let isNew = pending.withLock { pending in
-            if var existing = pending[key] {
-                existing.deadline = min(existing.deadline, deadline)
-                pending[key] = existing
+            if let existing = pending[key] {
+                pending[key] = Entry(process: process,
+                                     processGroup: existing.processGroup || processGroup,
+                                     deadline: min(existing.deadline, deadline))
                 return false
             }
-            pending[key] = Entry(process: process, deadline: deadline)
+            pending[key] = Entry(process: process, processGroup: processGroup, deadline: deadline)
             return true
         }
 
@@ -148,7 +159,10 @@ nonisolated final class HSTaskReaper: Sendable {
             // macOS doesn't offer publicly, or replacing Process so we reap the child ourselves.
             // PIDs are allocated sequentially, so reuse within that window would require the
             // PID space to wrap all the way around, which isn't a practical concern.
-            guard entry.process.isRunning else {
+            //
+            // A process group's ID can't be reused while any process is still in the group, so
+            // checking that it still has members does the same for a group.
+            guard Self.isAlive(entry.process, processGroup: entry.processGroup) else {
                 pending[key] = nil
                 return .exited
             }
@@ -158,19 +172,28 @@ nonisolated final class HSTaskReaper: Sendable {
 
             pending[key] = nil
             let pid = entry.process.processIdentifier
-            let process = Self.describe(entry.process)
-            if kill(pid, SIGKILL) == 0 {
+            let process = Self.describe(entry.process, processGroup: entry.processGroup)
+            if kill(entry.processGroup ? -pid : pid, SIGKILL) == 0 {
                 return .killed(process)
             }
             return .killFailed(process, error: unsafe String(cString: strerror(errno)))
         }
     }
 
+    /// Whether the process is running or, for a process group, whether any process is still in it
+    private static func isAlive(_ process: Process, processGroup: Bool) -> Bool {
+        guard processGroup else { return process.isRunning }
+        // Signal 0 only checks the group exists. EPERM means it does, but holds a process we
+        // can't signal.
+        return kill(-process.processIdentifier, 0) == 0 || errno == EPERM
+    }
+
     /// e.g. "Process 123 (/bin/sleep)", since a PID alone means little once the process is gone
-    private static func describe(_ process: Process) -> String {
+    private static func describe(_ process: Process, processGroup: Bool = false) -> String {
         let pid = process.processIdentifier
-        guard let path = process.executableURL?.path else { return "Process \(pid)" }
-        return "Process \(pid) (\(path))"
+        let noun = processGroup ? "Process group" : "Process"
+        guard let path = process.executableURL?.path else { return "\(noun) \(pid)" }
+        return "\(noun) \(pid) (\(path))"
     }
 
     private static func killedMessage(_ process: String) -> String {

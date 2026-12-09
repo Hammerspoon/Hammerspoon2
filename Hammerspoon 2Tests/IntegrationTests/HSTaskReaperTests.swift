@@ -97,6 +97,57 @@ struct HSTaskReaperTests {
         #expect(process.terminationStatus == SIGKILL)
     }
 
+    @Test("Reaping a process group sends SIGKILL to every process still in it")
+    func testProcessGroupIsKilled() async throws {
+        // sh ignores SIGTERM, and so does the sleep it starts, which stays in sh's process group
+        let process = Process()
+        let stdout = Pipe()
+        process.executableURL = URL(fileURLWithPath: "/bin/sh")
+        process.arguments = ["-c", "trap '' TERM; /bin/sleep 30 & echo ready; wait"]
+        process.standardOutput = stdout
+        try process.run()
+        _ = stdout.fileHandleForReading.availableData
+
+        let reaper = HSTaskReaper()
+        let group = -process.processIdentifier
+        #expect(kill(group, SIGTERM) == 0)
+        reaper.reap(process, processGroup: true, gracePeriod: .milliseconds(200))
+        #expect(reaper.pendingCount == 1)
+
+        let exited = await waitUntil(timeout: .seconds(3)) { kill(group, 0) != 0 && errno == ESRCH }
+        #expect(exited, "Every process in the group should have been killed")
+        #expect(reaper.pendingCount == 0)
+        process.waitUntilExit()
+        #expect(process.terminationStatus == SIGKILL)
+    }
+
+    @Test("Reaping a process group kills the processes left in it after the process itself has exited")
+    func testProcessGroupOutlivesProcess() async throws {
+        // sleep inherits sh's ignored SIGTERM, then sh stops ignoring it, so SIGTERM ends sh but
+        // leaves sleep running in sh's process group
+        let process = Process()
+        let stdout = Pipe()
+        process.executableURL = URL(fileURLWithPath: "/bin/sh")
+        process.arguments = ["-c", "trap '' TERM; /bin/sleep 30 & trap - TERM; echo ready; wait"]
+        process.standardOutput = stdout
+        try process.run()
+        _ = stdout.fileHandleForReading.availableData
+
+        let reaper = HSTaskReaper()
+        let group = -process.processIdentifier
+        #expect(kill(group, SIGTERM) == 0)
+        reaper.reap(process, processGroup: true, gracePeriod: .milliseconds(500))
+
+        process.waitUntilExit()
+        #expect(process.terminationStatus == SIGTERM)
+        #expect(kill(group, 0) == 0, "sleep should still be running once sh has exited")
+        #expect(reaper.pendingCount == 1, "The group should still be pending once sh has exited")
+
+        let exited = await waitUntil(timeout: .seconds(3)) { kill(group, 0) != 0 && errno == ESRCH }
+        #expect(exited, "sleep should have been killed")
+        #expect(reaper.pendingCount == 0)
+    }
+
     @MainActor
     @Test("drain() sends SIGKILL to processes still running when its timeout expires")
     func testDrainKillsStubbornProcess() throws {

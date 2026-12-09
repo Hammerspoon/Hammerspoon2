@@ -37,6 +37,15 @@ import JavaScriptCoreExtras
     /// ```
     @objc func kill9()
 
+    /// Terminate the task and the processes it started (send SIGTERM to its process group, then SIGKILL to any that are still running 5 seconds later)
+    /// - Note: Use this when the task starts other processes, as `/bin/sh -c` does for anything more than a single command. `terminate()` signals only the task's own process, so the processes it started keep running and, while they hold its output open, the task doesn't finish. A process that puts itself in a new process group or session, as a daemon does, isn't signalled.
+    /// - Example:
+    /// ```js
+    /// const t = hs.task.create("/bin/sh", ["-c", "sleep 60; echo done"]).start()
+    /// t.terminateProcessGroup()
+    /// ```
+    @objc func terminateProcessGroup()
+
     /// Interrupt the task (send SIGINT)
     /// - Example:
     /// ```js
@@ -423,6 +432,24 @@ import JavaScriptCoreExtras
 
     @objc func terminate() {
         process?.terminate()
+    }
+
+    @objc func terminateProcessGroup() {
+        // A task whose process has exited is still running while the processes it started hold
+        // its output open, so this doesn't check the process is running. Process starts its
+        // child in a process group of its own, so the group's ID is the child's PID.
+        guard state == .running, let process else { return }
+        let group = -process.processIdentifier
+        if kill(group, SIGTERM) == 0 {
+            // A paused process doesn't act on SIGTERM until it's resumed
+            kill(group, SIGCONT)
+        } else {
+            let error = errno
+            if error != ESRCH {
+                AKError("hs.task:terminateProcessGroup(): Failed to signal process group: \(unsafe String(cString: strerror(error)))")
+            }
+        }
+        HSTaskReaper.shared.reap(process, processGroup: true)
     }
 
     @objc func interrupt() {
