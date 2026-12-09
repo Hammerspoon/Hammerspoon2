@@ -60,9 +60,11 @@ import AXSwift
     /// This includes windows in native fullscreen and on other Spaces, with one limitation: macOS
     /// only reveals a window on a Space that isn't visible if its app has already handed that
     /// window to an accessibility client, e.g. because Hammerspoon listed it while its Space was
-    /// visible. A window that no accessibility client has looked at since it was created is
-    /// missing until its Space is next visible, unless it's its app's main or focused window,
-    /// which are always included.
+    /// visible. Once Hammerspoon has listed windows once, it notes each window regular apps create
+    /// from then on, so those are always included. A window created before that, which no
+    /// accessibility client has looked at since, is missing until its Space is next visible (or
+    /// a few seconds after another accessibility client looks at it), unless it's its app's main
+    /// or focused window, which are always included.
     ///
     /// An app that's too busy to answer in time (e.g. one whose main thread is stuck on some work)
     /// gives the windows it had when it last answered, leaving out any that have since closed; a
