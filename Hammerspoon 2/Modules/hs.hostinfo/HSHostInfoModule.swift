@@ -10,7 +10,8 @@ import JavaScriptCore
 // MARK: - Declare our JavaScript API
 
 /// Information about this Mac's hardware and how busy it is (CPU and memory usage, load
-/// average, swap and memory pressure), and whether it is in light or dark mode.
+/// average, swap and memory pressure), how long since someone last used it, and whether it is
+/// in light or dark mode.
 ///
 /// Every reading is a single cheap system call, so to monitor something over time, read it from
 /// an `hs.timer`. The exception is CPU usage, which macOS only reports as running totals: a
@@ -119,6 +120,21 @@ import JavaScriptCore
     /// console.log(`Load: ${one.toFixed(2)} ${five.toFixed(2)} ${fifteen.toFixed(2)}`)
     /// ```
     @objc func loadAverage() -> [Double]?
+
+    /// How long it has been since the last keyboard, mouse, trackpad or other input, in seconds.
+    ///
+    /// This is the same measure macOS uses to decide when to dim the display or start the screen
+    /// saver. Input that apps synthesize (including `hs.eventtap`'s) counts as input too.
+    /// - Returns: {number | null} Seconds since the last input, with a fractional part, or `null` if macOS wouldn't say
+    /// - Example:
+    /// ```js
+    /// hs.timer.every(15, () => {
+    ///     if (hs.hostinfo.idleTime() > 300) {
+    ///         console.log("Nobody has touched this Mac for five minutes")
+    ///     }
+    /// })
+    /// ```
+    @objc func idleTime() -> NSNumber?
 
     /// How short of memory the system is right now, as macOS judges it. This is the same
     /// measure as the graph in Activity Monitor's Memory tab. To be told when it changes, use
@@ -354,6 +370,10 @@ nonisolated enum HSMemoryPressureLevel: String {
 
     @objc func loadAverage() -> [Double]? {
         HostStatistics.loadAverage()
+    }
+
+    @objc func idleTime() -> NSNumber? {
+        HostStatistics.idleTime().map { NSNumber(value: $0) }
     }
 
     @objc func memoryPressure() -> String? {
