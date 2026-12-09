@@ -245,6 +245,7 @@ import JavaScriptCoreExtras
     @objc var eventkit: HSEventKitModule { get }
     @objc var sound: HSSoundModule { get }
     @objc var speech: HSSpeechModule { get }
+    @objc var voicecontrol: HSVoiceControlModule { get }
     @objc var network: HSNetworkModule { get }
     @objc var window: HSWindowModule { get }
     @objc var windowfilter: HSWindowFilterModule { get }
@@ -632,6 +633,7 @@ import JavaScriptCoreExtras
     @objc var eventkit:     HSEventKitModule        { getOrCreate(name: "eventkit",     type: HSEventKitModule.self)}
     @objc var sound:        HSSoundModule           { getOrCreate(name: "sound",        type: HSSoundModule.self)}
     @objc var speech:       HSSpeechModule          { getOrCreate(name: "speech",       type: HSSpeechModule.self)}
+    @objc var voicecontrol: HSVoiceControlModule    { getOrCreate(name: "voicecontrol", type: HSVoiceControlModule.self)}
     @objc var network:      HSNetworkModule         { getOrCreate(name: "network",      type: HSNetworkModule.self)}
     @objc var window:       HSWindowModule          { getOrCreate(name: "window",       type: HSWindowModule.self)}
     @objc var windowfilter: HSWindowFilterModule    { getOrCreate(name: "windowfilter", type: HSWindowFilterModule.self)}

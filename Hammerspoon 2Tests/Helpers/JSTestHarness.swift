@@ -663,6 +663,8 @@ extension JSTestHarness {
                 loadModule(HSSoundModule.self, as: name)
             case "speech":
                 loadModule(HSSpeechModule.self, as: name)
+            case "voicecontrol":
+                loadModule(HSVoiceControlModule.self, as: name)
             case "network":
                 loadModule(HSNetworkModule.self, as: name)
             case "shortcuts":
