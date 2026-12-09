@@ -43,3 +43,11 @@ BOOL HSWindowBringToFront(pid_t pid, CGWindowID windowID);
 /// @param windowID  The window's CGWindowID.
 /// @return @c YES if the events were posted, @c NO if that is unavailable or WindowServer refused it.
 BOOL HSWindowMakeKey(pid_t pid, CGWindowID windowID);
+
+/// Makes an application frontmost without bringing any of its windows forward, through SkyLight's
+/// private @c _SLPSSetFrontProcessWithOptions with the @c kCPSNoWindows mode. yabai does this with
+/// Finder to leave nothing focused, when the focused window leaves a space that has no other window.
+///
+/// @param pid  The process to make frontmost.
+/// @return @c YES if it was made frontmost, @c NO if that is unavailable or WindowServer refused it.
+BOOL HSWindowActivateWithoutWindows(pid_t pid);

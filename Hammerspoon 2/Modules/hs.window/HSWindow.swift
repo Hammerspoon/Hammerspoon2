@@ -249,6 +249,11 @@ func captureWindowSnapshot(windowID: CGWindowID, keepTransparency: Bool) -> JSPr
     /// Moves this window to another space, without switching to it. This works for any app's
     /// windows, and doesn't use Mission Control.
     ///
+    /// If the window is focused, focus passes to the frontmost other window on the space it
+    /// leaves (or to no window at all, if there isn't one), as when you drag a window to another
+    /// desktop in Mission Control. When you next switch to the space the window was moved to,
+    /// its app is activated there with the window in front.
+    ///
     /// Only windows on a desktop can be moved, and only to a desktop - not to or from a
     /// fullscreen space. Windows set to appear on every space can't be moved either.
     /// - Parameter space: The desktop to move the window to
@@ -835,6 +840,14 @@ func captureWindowSnapshot(windowID: CGWindowID, keepTransparency: Bool) -> JSPr
 
     /// Pending re-assertion of the window focused most recently. See `focus()`.
     private static var focusReassertion: Task<Void, Never>?
+
+    /// Drops the pending re-assertion of the window focused most recently, for when focus has
+    /// moved elsewhere by other means: moving that window to another space hands focus to another
+    /// window, which the re-assertion could otherwise take back (#590).
+    static func cancelFocusReassertion() {
+        focusReassertion?.cancel()
+        focusReassertion = nil
+    }
 
     @objc func focus() -> Bool {
         let previousMainID = AXObjectCache.shared.application(for: app).mainWindow?.id
