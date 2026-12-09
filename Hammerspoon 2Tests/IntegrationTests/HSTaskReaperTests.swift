@@ -97,6 +97,30 @@ struct HSTaskReaperTests {
         #expect(process.terminationStatus == SIGKILL)
     }
 
+    @Test("Reaping a process group sends SIGKILL to every process still in it")
+    func testProcessGroupIsKilled() async throws {
+        // sh ignores SIGTERM, and so does the sleep it starts, which stays in sh's process group
+        let process = Process()
+        let stdout = Pipe()
+        process.executableURL = URL(fileURLWithPath: "/bin/sh")
+        process.arguments = ["-c", "trap '' TERM; /bin/sleep 30 & echo ready; wait"]
+        process.standardOutput = stdout
+        try process.run()
+        _ = stdout.fileHandleForReading.availableData
+
+        let reaper = HSTaskReaper()
+        let group = -process.processIdentifier
+        #expect(kill(group, SIGTERM) == 0)
+        reaper.reap(process, processGroup: true, gracePeriod: .milliseconds(200))
+        #expect(reaper.pendingCount == 1)
+
+        let exited = await waitUntil(timeout: .seconds(3)) { kill(group, 0) != 0 && errno == ESRCH }
+        #expect(exited, "Every process in the group should have been killed")
+        #expect(reaper.pendingCount == 0)
+        process.waitUntilExit()
+        #expect(process.terminationStatus == SIGKILL)
+    }
+
     @MainActor
     @Test("drain() sends SIGKILL to processes still running when its timeout expires")
     func testDrainKillsStubbornProcess() throws {

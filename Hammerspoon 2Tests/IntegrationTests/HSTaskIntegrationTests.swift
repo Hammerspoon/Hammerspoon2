@@ -49,6 +49,7 @@ import JavaScriptCore
         #expect(harness.evalTypeOf("t.start") == "function")
         #expect(harness.evalTypeOf("t.terminate") == "function")
         #expect(harness.evalTypeOf("t.kill9") == "function")
+        #expect(harness.evalTypeOf("t.terminateProcessGroup") == "function")
         #expect(harness.evalTypeOf("t.interrupt") == "function")
         #expect(harness.evalTypeOf("t.pause") == "function")
         #expect(harness.evalTypeOf("t.resume") == "function")
@@ -993,6 +994,203 @@ import JavaScriptCore
         #expect(await harness.waitForTasksToComplete(), "No task should have been started")
     }
 
+    // MARK: - Timeouts
+
+    @Test("terminateProcessGroup() ends the task and the processes it started")
+    func testTerminateProcessGroup() async {
+        let harness = JSTestHarness()
+        harness.loadModule(HSTaskModule.self, as: "task")
+
+        var reason: String?
+        harness.registerCallback("onTerminate") { (terminationReason: String) in
+            reason = terminationReason
+        }
+
+        // sh waits for sleep, which holds the task's output open, so terminate() alone would
+        // leave the task running until sleep finished. sh prints once sleep has been started,
+        // so the task isn't terminated before there's a process for it to start.
+        harness.eval("""
+        var t = hs.task.create('/bin/sh', ['-c', 'sleep 30 & echo started; wait'], function(code, reason) {
+            onTerminate(reason);
+        }, null, function(stream, data) {
+            t.terminateProcessGroup();
+        }).start();
+        """)
+        #expect(!harness.hasException)
+
+        let success = await harness.waitForAsync(timeout: 3.0) { reason != nil }
+        #expect(success, "The task should finish once its process group has been terminated")
+        #expect(reason == "uncaughtSignal")
+        #expect(await harness.waitForTasksToComplete())
+    }
+
+    @Test("hs.task.runAsync() rejects with ETIMEDOUT and the output so far when the timeout runs out")
+    func testRunAsyncTimeout() async {
+        let harness = JSTestHarness()
+        harness.loadModule(HSTaskModule.self, as: "task")
+
+        var rejection: [String: Any]?
+        harness.registerCallback("onReject") { (info: [String: Any]) in
+            rejection = info
+        }
+
+        harness.eval("""
+        var started = Date.now();
+        hs.task.runAsync('/bin/sh', ['-c', 'echo started; exec sleep 30'], { timeout: 0.3 }).catch(function(error) {
+            onReject({
+                isError: error instanceof Error,
+                message: error.message,
+                code: error.code,
+                reason: error.reason,
+                exitCodeIsNull: error.exitCode === null,
+                stdout: error.stdout,
+                elapsed: (Date.now() - started) / 1000
+            });
+        });
+        """)
+
+        let success = await harness.waitForAsync(timeout: 3.0) { rejection != nil }
+        #expect(success, "The promise should reject when the timeout runs out")
+        #expect(rejection?["isError"] as? Bool == true)
+        #expect(rejection?["message"] as? String == "/bin/sh timed out after 0.3 seconds")
+        #expect(rejection?["code"] as? String == "ETIMEDOUT")
+        #expect(rejection?["reason"] as? String == "timeout")
+        #expect(rejection?["exitCodeIsNull"] as? Bool == true)
+        #expect(rejection?["stdout"] as? String == "started\n")
+        let elapsed = rejection?["elapsed"] as? Double ?? 0
+        #expect(elapsed >= 0.3 && elapsed < 2.0)
+        #expect(await harness.waitForTasksToComplete(), "The timed out task should have been killed")
+    }
+
+    @Test("hs.task.runAsync()'s timeout kills the processes the task started")
+    func testRunAsyncTimeoutKillsProcessGroup() async {
+        let harness = JSTestHarness()
+        harness.loadModule(HSTaskModule.self, as: "task")
+
+        var code: String?
+        harness.registerCallback("onReject") { (errorCode: String) in
+            code = errorCode
+        }
+
+        // sleep holds the task's output open, so the task only finishes once it's been killed too
+        harness.eval("""
+        hs.task.shell('sleep 30; echo done', { timeout: 0.2 }).catch(function(error) {
+            onReject(error.code);
+        });
+        """)
+
+        let success = await harness.waitForAsync(timeout: 3.0) { code != nil }
+        #expect(success, "The promise should reject when the timeout runs out")
+        #expect(code == "ETIMEDOUT")
+        #expect(await harness.waitForTasksToComplete(timeout: 3.0), "The processes the task started should have been killed")
+    }
+
+    @Test("hs.task.runAsync()'s timeout rejects straight away, and kills a task that ignores SIGTERM")
+    func testRunAsyncTimeoutStubbornTask() async {
+        let harness = JSTestHarness()
+        harness.loadModule(HSTaskModule.self, as: "task")
+
+        var elapsed: Double?
+        harness.registerCallback("onReject") { (seconds: Double) in
+            elapsed = seconds
+        }
+
+        // Ignored signals stay ignored across exec, so sleep ignores SIGTERM
+        harness.eval("""
+        var started = Date.now();
+        hs.task.runAsync('/bin/sh', ['-c', "trap '' TERM; exec sleep 30"], { timeout: 0.2 }).catch(function(error) {
+            onReject((Date.now() - started) / 1000);
+        });
+        """)
+
+        let success = await harness.waitForAsync(timeout: 3.0) { elapsed != nil }
+        #expect(success, "The promise should reject without waiting for the task to exit")
+        #expect((elapsed ?? .infinity) < 2.0)
+        // SIGKILL comes after the reaper's 5 second grace period
+        #expect(await harness.waitForTasksToComplete(timeout: 10.0), "The task should have been sent SIGKILL")
+    }
+
+    @Test("hs.task.runAsync() resolves as usual for a task that finishes within its timeout")
+    func testRunAsyncWithinTimeout() async {
+        let harness = JSTestHarness()
+        harness.loadModule(HSTaskModule.self, as: "task")
+
+        var results: [String] = []
+        harness.registerCallback("onResolve") { (stdout: String) in
+            results.append(stdout)
+        }
+        harness.registerCallback("onReject") { (message: String) in
+            results.append("rejected: \(message)")
+        }
+
+        harness.eval("""
+        hs.task.runAsync('/bin/echo', ['quick'], { timeout: 0.2 }).then(r => onResolve(r.stdout), e => onReject(e.message));
+        hs.task.runAsync('/bin/echo', ['forever'], { timeout: Infinity }).then(r => onResolve(r.stdout), e => onReject(e.message));
+        hs.task.runAsync('/bin/echo', ['none'], { timeout: null }).then(r => onResolve(r.stdout), e => onReject(e.message));
+        """)
+
+        let success = await harness.waitForAsync(timeout: 3.0) { results.count == 3 }
+        #expect(success, "All three promises should settle")
+        // Long enough for the first one's timeout to have run out, had it been left running
+        try? await Task.sleep(for: .milliseconds(400))
+        #expect(results.sorted() == ["forever\n", "none\n", "quick\n"])
+        #expect(await harness.waitForTasksToComplete())
+    }
+
+    @Test("hs.task.runAsync() rejects a timeout that isn't a number greater than 0", arguments: ["0", "-1", "'5'", "NaN", "{}"])
+    func testRunAsyncRejectsBadTimeout(timeout: String) async {
+        let harness = JSTestHarness()
+        harness.loadModule(HSTaskModule.self, as: "task")
+
+        var errorName: String?
+        harness.registerCallback("onReject") { (name: String) in
+            errorName = name
+        }
+
+        harness.eval("""
+        hs.task.runAsync('/bin/echo', ['hi'], { timeout: \(timeout) }).catch(function(error) {
+            onReject(error.name);
+        });
+        """)
+
+        let success = await harness.waitForAsync(timeout: 2.0) { errorName != nil }
+        #expect(success, "Promise should reject")
+        #expect(errorName == "TypeError")
+        #expect(await harness.waitForTasksToComplete(), "No task should have been started")
+    }
+
+    @Test("TaskBuilder.withTimeout() limits how long run() lets the task run")
+    func testBuilderWithTimeout() async {
+        let harness = JSTestHarness()
+        harness.loadModule(HSTaskModule.self, as: "task")
+
+        var code: String?
+        harness.registerCallback("onReject") { (errorCode: String) in
+            code = errorCode
+        }
+
+        harness.eval("""
+        hs.task.builder('/bin/sleep').withArgs('30').withTimeout(0.2).run().catch(function(error) {
+            onReject(error.code);
+        });
+        """)
+
+        let success = await harness.waitForAsync(timeout: 3.0) { code != nil }
+        #expect(success, "The promise should reject when the timeout runs out")
+        #expect(code == "ETIMEDOUT")
+        #expect(await harness.waitForTasksToComplete())
+    }
+
+    @Test("TaskBuilder.build() throws when withTimeout() was used")
+    func testBuilderBuildRejectsTimeout() async {
+        let harness = JSTestHarness()
+        harness.loadModule(HSTaskModule.self, as: "task")
+
+        harness.eval("hs.task.builder('/bin/sleep').withArgs('30').withTimeout(1).build()")
+        harness.expectException()
+        #expect(await harness.waitForTasksToComplete(), "No task should have been started")
+    }
+
     @Test("TaskBuilder.withInput() writes to stdin")
     func testBuilderWithInput() async {
         let harness = JSTestHarness()
@@ -1242,6 +1440,7 @@ import JavaScriptCore
         #expect(harness.evalTypeOf("builder.withEnvironment") == "function")
         #expect(harness.evalTypeOf("builder.inDirectory") == "function")
         #expect(harness.evalTypeOf("builder.onOutput") == "function")
+        #expect(harness.evalTypeOf("builder.withTimeout") == "function")
         #expect(harness.evalTypeOf("builder.run") == "function")
         #expect(harness.evalTypeOf("builder.build") == "function")
     }

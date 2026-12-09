@@ -15,11 +15,14 @@
      * @param {string} [options.workingDirectory] - Working directory
      * @param {Function} [options.onOutput] - Callback for streaming output: (stream, data) => {}
      * @param {string} [options.input] - Text to write to the task's standard input. Standard input is closed after it is written, or straight away if there is no input, so a command that reads standard input finishes instead of waiting for more
+     * @param {number} [options.timeout] - The most time the task may run for, in seconds. If it's still running then, it and the processes it started are terminated (see `terminateProcessGroup()`), and the promise rejects. Leave it out to let the task run for as long as it takes
      * @param {Function} [legacyStreamCallback] - Legacy streaming callback
      * @example
      * hs.task.runAsync("/bin/echo", ["hi"]).then(r => console.log(r.stdout))
      * hs.task.runAsync("/usr/bin/sort", [], { input: "b\na\n" }).then(r => console.log(r.stdout))
-     * @returns {Promise<{exitCode: number, stdout: string, stderr: string}>} The task's result. If the task exits with a non-zero status or is killed by a signal, the promise rejects with an Error that also has the result's exitCode, stdout, stderr and reason. If the program could not be started, the promise rejects with an Error whose reason is "launchFailed"
+     * hs.task.runAsync("/usr/bin/curl", ["https://example.com"], { timeout: 10 })
+     *     .catch(e => { if (e.code === "ETIMEDOUT") console.log("curl took too long") })
+     * @returns {Promise<{exitCode: number, stdout: string, stderr: string}>} The task's result. If the task exits with a non-zero status or is killed by a signal, the promise rejects with an Error that also has the result's exitCode, stdout, stderr and reason. If the program could not be started, the promise rejects with an Error whose reason is "launchFailed". If the task runs for longer than `options.timeout`, the promise rejects as soon as the time runs out, with an Error whose code is "ETIMEDOUT" and reason is "timeout", and whose stdout and stderr hold the output so far
      */
     hs.task.runAsync = function(launchPath, args, options, legacyStreamCallback) {
         return new Promise((resolve, reject) => {
@@ -29,7 +32,9 @@
             let workingDirectory = null;
             let onOutput = null;
             let input = null;
+            let timeout = null;
             let streamCallback = null;
+            let settled = false;
 
             // Handle legacy API: hs.task.runAsync(path, args, callback, streamCallback)
             if (typeof options === 'function') {
@@ -47,10 +52,17 @@
                 workingDirectory = options.workingDirectory || null;
                 onOutput = options.onOutput || null;
                 input = options.input ?? null;
+                timeout = options.timeout ?? null;
             }
 
             if (input !== null && typeof input !== 'string') {
                 reject(new TypeError('hs.task.runAsync(): options.input must be a string'));
+                return;
+            }
+
+            // Infinity is allowed, and means no limit, as it does for waitUntilExit()
+            if (timeout !== null && !(typeof timeout === 'number' && timeout > 0)) {
+                reject(new TypeError('hs.task.runAsync(): options.timeout must be a number of seconds greater than 0'));
                 return;
             }
 
@@ -71,6 +83,12 @@
 
             // Create termination callback
             const terminationCallback = function(exitCode, reason, launchError) {
+                // The task timed out, and the promise has already been rejected
+                if (settled) {
+                    return;
+                }
+                settled = true;
+
                 const result = {
                     exitCode: exitCode,
                     stdout: stdout,
@@ -108,6 +126,26 @@
             // callback rejects the promise
             if (task.terminationReason === 'launchFailed') {
                 return;
+            }
+
+            if (timeout !== null) {
+                task.waitUntilExit(timeout).then(exited => {
+                    if (exited || settled) {
+                        return;
+                    }
+                    settled = true;
+                    task.terminateProcessGroup();
+                    // Rejected now, rather than by the termination callback, since that can't be
+                    // called until the task's output is closed, which a process that ignores
+                    // SIGTERM, or one it started in a process group of its own, may never do
+                    reject(Object.assign(new Error(`${launchPath} timed out after ${timeout} seconds`), {
+                        code: 'ETIMEDOUT',
+                        exitCode: null,
+                        stdout: stdout,
+                        stderr: stderr,
+                        reason: 'timeout'
+                    }));
+                });
             }
 
             // Always close stdin, so a command that reads it doesn't wait forever
@@ -184,6 +222,7 @@
             this.cwd = null;
             this.outputCallback = null;
             this.input = null;
+            this.timeout = null;
         }
 
         /**
@@ -239,6 +278,18 @@
         }
 
         /**
+         * Set the most time the task may run for when it is run with run(). A task made with
+         * build() can be given a timeout with waitUntilExit() and terminateProcessGroup(), so
+         * build() throws if this has been set
+         * @param {number} seconds - The most time the task may run for, in seconds (see the timeout option of `hs.task.runAsync()`)
+         * @returns {TaskBuilder} This builder, for chaining
+         */
+        withTimeout(seconds) {
+            this.timeout = seconds;
+            return this;
+        }
+
+        /**
          * Build and run the task
          * @returns {Promise<{exitCode: number, stdout: string, stderr: string}>} The task's result
          */
@@ -247,7 +298,8 @@
                 environment: this.env,
                 workingDirectory: this.cwd,
                 onOutput: this.outputCallback,
-                input: this.input
+                input: this.input,
+                timeout: this.timeout
             };
             return hs.task.runAsync(this.launchPath, this.args, options);
         }
@@ -259,6 +311,9 @@
         build() {
             if (this.input !== null) {
                 throw new Error('hs.task.builder(): build() cannot use withInput(); call sendInput() and closeInput() after start(), or use run()');
+            }
+            if (this.timeout !== null) {
+                throw new Error('hs.task.builder(): build() cannot use withTimeout(); use waitUntilExit() and terminateProcessGroup() after start(), or use run()');
             }
 
             let streamCallback = null;
