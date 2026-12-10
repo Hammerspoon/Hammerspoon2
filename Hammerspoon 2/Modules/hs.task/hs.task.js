@@ -41,7 +41,7 @@
                 const terminationCallback = options;
                 streamCallback = legacyStreamCallback;
 
-                const task = hs.task.create.call(hs.task, launchPath, args, terminationCallback, streamCallback);
+                const task = hs.task.create.call(hs.task, launchPath, args, terminationCallback, null, streamCallback);
                 task.start();
                 return; // Legacy mode doesn't return a promise
             }
