@@ -44,7 +44,6 @@ function findUntypedObjects(text) {
         if (declaration) {
             container = declaration[1];
             member = null;
-            return;
         }
         // Members are indented one level; deeper lines continue the member above them
         const memberMatch = line.match(/^ {4}(?:(?:readonly|static|function|let|const)\s+)*(?:constructor|([\w$]+))\??\s*[(:<]/);

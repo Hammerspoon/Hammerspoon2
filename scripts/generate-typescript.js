@@ -54,7 +54,7 @@ interface HSSpoon {
  * \`message\` is optional: a string is shown when the hotkey is pressed, and \`true\` shows the
  * action's own message.
  */
-type HSSpoonHotkey = [mods: string[], key: string, message?: string | boolean] | { mods: string[]; key: string; message?: string | boolean };
+type HSSpoonHotkey = [mods: string[], key: string | number, message?: string | boolean] | { mods: string[]; key: string | number; message?: string | boolean };
 
 /**
  * The methods \`hs.spoons.load()\` gives a Spoon that exports \`bindings\`, whose actions are \`Action\`.

@@ -699,10 +699,13 @@ function show() { /* ... */ return greeter }
 ```
 
 To write `init.d.ts` without the template, have TypeScript's `tsc` generate declarations from
-`init.js` (`tsc --allowJs --declaration --emitDeclarationOnly init.js`, with Hammerspoon 2's
-`hammerspoon.d.ts` alongside), or write them by hand. Either way, end it with a block that adds
-the Spoon to the `HSSpoons` interface, which is what `hs.spoons` looks Spoons up in, where
-`_exports` is the name `init.d.ts` gives what `module.exports` is set to:
+`init.js`, giving it Hammerspoon 2's `hammerspoon.d.ts` too, so it knows `hs` and types such as
+`HSSpoonHotkey` (`tsc --allowJs --declaration --emitDeclarationOnly --lib es2025 init.js hammerspoon.d.ts`,
+where `--lib es2025` leaves out the web browser types, whose `console` clashes with Hammerspoon 2's),
+or write them by hand. Either way, end it with a block that adds the Spoon to the `HSSpoons`
+interface, which is what `hs.spoons` looks Spoons up in. Use the name from `init.d.ts`'s
+`export =` line in place of `_exports`: `tsc` calls what `module.exports` is set to `_exports`
+for a Spoon written in JavaScript, and keeps your variable's name for one written in TypeScript.
 
 ```typescript
 declare global {
@@ -750,7 +753,8 @@ export = greeter
 ```
 
 Compile it with `module` set to `commonjs` and `declaration` on, so `tsc` writes `init.d.ts` as
-well as `init.js`, then add the `declare global` block above to the end of `init.d.ts`.
+well as `init.js`, then add the `declare global` block above to the end of `init.d.ts`, with
+`typeof greeter` in place of `typeof _exports`, since `init.d.ts` ends with `export = greeter`.
 Spoons2Template does all of this for you: copy its `TypeScriptExample.spoon2`, and
 `npm run build` compiles every Spoon that has an `init.ts`.
 
