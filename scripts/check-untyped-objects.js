@@ -25,7 +25,8 @@ const ALLOWED = {
     'hs.plist.toFile': 'any property list',
     'hs.plist.toString': 'any property list',
     'hs.serial.availablePortDetails': 'raw IOKit registry properties, which vary by device',
-    'hs.spoons.use': 'config and hotkeys are defined by each Spoon',
+    'HSSpoonConfig': 'a Spoon without type declarations can have any settings',
+    'HSSpoonHotkeys': 'a Spoon without type declarations can have any hotkey actions',
     'HSNotificationResponse.userInfo': 'your own payload, passed back unchanged',
     'HSNotificationOptions.userInfo': 'your own payload, passed back unchanged',
 };
@@ -39,7 +40,7 @@ function findUntypedObjects(text) {
     let container = null;
     let member = null;
     text.split('\n').forEach((line, index) => {
-        const declaration = line.match(/^(?:declare\s+(?:namespace|class)|interface)\s+([\w.$]+)/);
+        const declaration = line.match(/^(?:declare\s+(?:namespace|class)|interface|type)\s+([\w.$]+)/);
         if (declaration) {
             container = declaration[1];
             member = null;

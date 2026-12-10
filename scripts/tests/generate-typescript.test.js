@@ -64,3 +64,55 @@ test('a module\'s event types are declared as named unions its on/off/once refer
     assert.match(output, /\/\*\*\n \* An event name for `hs\.foo\.on\(\)`\n \*\n \* - `"added"`: A foo was added\n \* - `"removed"`\n \*\/\ntype HSFooEvent/);
     assert.match(output, /function on\(event: HSFooEvent, listener: \(\) => void\): void;/);
 });
+
+test('hs.spoons declares the Spoon types, and load() and use() return the Spoon they name', () => {
+    const moduleData = {
+        name: 'hs.spoons',
+        description: 'Spoons',
+        methods: [
+            {
+                name: 'load', source: 'swift',
+                params: [{ name: 'name', type: 'String' }, { name: 'options', type: '[String: Any]?', optional: true, tsType: '{path?: string} | null' }],
+                returns: { type: 'Object', description: 'The Spoon' },
+            },
+            {
+                name: 'use', source: 'javascript',
+                params: [
+                    { name: 'name', type: 'any', tsType: 'string' },
+                    {
+                        name: 'options', type: 'any', optional: true,
+                        tsType: '{config?: Record<string, any>, fn?: (spoon: Object) => void, start?: boolean}',
+                        fields: [
+                            { name: 'config', description: 'Settings', optional: true, tsType: 'Record<string, any>' },
+                            { name: 'fn', description: 'Called with the Spoon', optional: true, tsType: '(spoon: Object) => void' },
+                            { name: 'start', description: 'Starts it', optional: true, tsType: 'boolean' },
+                        ],
+                    },
+                ],
+                returns: { type: 'Promise<Object | null>', description: 'The Spoon' },
+            },
+        ],
+        properties: [],
+    };
+    const output = generateModuleDefinitions(moduleData);
+    assert.match(output, /^interface HSSpoons \{\}$/m);
+    assert.match(output, /^type HSSpoonOf<Exports> = /m);
+    assert.ok(output.indexOf('interface HSSpoon {') < output.indexOf('declare namespace hs.spoons {'));
+    assert.match(output, /^ {4}function load<Name extends string>\(name: Name, options\?: \{path\?: string\} \| null\): HSSpoonNamed<Name>;$/m);
+    assert.match(output, /^ {4}function use<Name extends string>\(name: Name, options\?: \{$/m);
+    assert.match(output, /^ {8}config\?: HSSpoonConfig<Name>;$/m);
+    assert.match(output, /^ {8}fn\?: \(spoon: HSSpoonNamed<Name>\) => void;$/m);
+    assert.match(output, /^ {8}start\?: boolean;$/m);
+    assert.match(output, /^ {4}\}\): Promise<HSSpoonNamed<Name> \| null>;$/m);
+    // A `*\/` in the declarations' doc comments would end them early
+    assert.doesNotMatch(output.slice(0, output.indexOf('declare namespace')), /Spoons\/\*\/init/);
+});
+
+test('other modules get no Spoon types or type parameters', () => {
+    const output = generateModuleDefinitions({
+        name: 'hs.foo', description: 'Foo', properties: [],
+        methods: [{ name: 'load', source: 'swift', params: [{ name: 'name', type: 'String' }], returns: { type: 'Object' } }],
+    });
+    assert.doesNotMatch(output, /HSSpoon/);
+    assert.match(output, /^ {4}function load\(name: string\): Object;$/m);
+});

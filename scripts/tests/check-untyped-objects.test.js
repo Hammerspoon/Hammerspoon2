@@ -27,13 +27,17 @@ test('findUntypedObjects names the member each untyped object belongs to', () =>
         '}',
         'interface HSFooThing {',
         '    payload?: Record<string, any>;',
-        '}'
+        '}',
+        'type HSFooOptions<Name> = Name extends string',
+        '    ? { name: Name }',
+        '    : Record<string, any>;'
     ].join('\n');
     assert.deepEqual(findUntypedObjects(dts), [
         { line: 5, owner: 'hs.foo.bar' },
         { line: 8, owner: 'hs.foo.baz' },
         { line: 12, owner: 'HSFoo.info' },
         { line: 13, owner: 'HSFoo.constructor' },
-        { line: 16, owner: 'HSFooThing.payload' }
+        { line: 16, owner: 'HSFooThing.payload' },
+        { line: 20, owner: 'HSFooOptions' }
     ]);
 });
