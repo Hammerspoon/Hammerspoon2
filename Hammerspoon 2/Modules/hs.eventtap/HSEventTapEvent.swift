@@ -74,7 +74,7 @@ import Carbon
     /// const evt = hs.eventtap.makeKeyEvent("r", true)
     /// evt.flags = ["cmd"]
     /// ```
-    @objc var flags: [String] { get set }
+    @objc var flags: JSArray<String> { get set }
 
     /// The event's screen position as {x, y} in Hammerspoon screen coordinates
     /// (top-left origin of primary display, y increases downward, matching hs.screen).
@@ -85,7 +85,7 @@ import Carbon
     ///     console.log("Mouse at " + loc.x + ", " + loc.y)
     /// })
     /// ```
-    @objc var location: [String: Double] { get set }
+    @objc var location: JSDictionary<Double> { get set }
 
     /// The mouse button number for mouse events (0=left, 1=right, 2=middle)
     /// - Example:
@@ -214,19 +214,23 @@ import Carbon
         set { cgEvent.flags = CGEventFlags(rawValue: UInt64(bitPattern: Int64(newValue))) }
     }
 
-    @objc var flags: [String] {
-        get { CGEventFlags.modifierNames(from: cgEvent.flags) }
-        set { cgEvent.flags = cgEvent.flags.replacingModifiers(with: CGEventFlags.from(modifierNames: newValue)) }
+    @objc var flags: JSArray<String> {
+        get { JSValue.bridging(CGEventFlags.modifierNames(from: cgEvent.flags)) }
+        set {
+            guard let names = convertJSArguments("HSEventTapEvent", { try newValue.toArray(of: String.self, named: "flags") }) else { return }
+            cgEvent.flags = cgEvent.flags.replacingModifiers(with: CGEventFlags.from(modifierNames: names))
+        }
     }
 
-    @objc var location: [String: Double] {
+    @objc var location: JSDictionary<Double> {
         get {
             let loc = cgEvent.location
-            return ["x": Double(loc.x), "y": Double(loc.y)]
+            return JSValue.bridging(["x": Double(loc.x), "y": Double(loc.y)])
         }
         set {
-            let x = newValue["x"] ?? Double(cgEvent.location.x)
-            let y = newValue["y"] ?? Double(cgEvent.location.y)
+            guard let location = convertJSArguments("HSEventTapEvent", { try newValue.toDictionary(of: Double.self, named: "location") }) else { return }
+            let x = location["x"] ?? Double(cgEvent.location.x)
+            let y = location["y"] ?? Double(cgEvent.location.y)
             cgEvent.location = CGPoint(x: x, y: y)
         }
     }

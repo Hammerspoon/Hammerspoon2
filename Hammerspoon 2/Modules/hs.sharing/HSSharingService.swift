@@ -51,7 +51,7 @@ import AppKit
     /// ```js
     /// share.recipients = ['someone@example.com']
     /// ```
-    @objc var recipients: [String] { get set }
+    @objc var recipients: JSArray<String> { get set }
 
     /// The subject line, for services that support one, such as Mail.
     /// - Example:
@@ -171,9 +171,12 @@ import AppKit
     @objc var image: HSImage { service.image.toBridge() }
     @objc var alternateImage: HSImage? { service.alternateImage?.toBridge() }
 
-    @objc var recipients: [String] {
-        get { service.recipients ?? [] }
-        set { service.recipients = newValue }
+    @objc var recipients: JSArray<String> {
+        get { JSValue.bridging(service.recipients ?? []) }
+        set {
+            guard let recipients = convertJSArguments("HSSharingService", { try newValue.toArray(of: String.self, named: "recipients") }) else { return }
+            service.recipients = recipients
+        }
     }
 
     @objc var subject: String {

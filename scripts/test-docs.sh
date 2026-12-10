@@ -58,6 +58,12 @@ echo
 echo "Checking object lifetimes..."
 node scripts/check-object-lifetimes.js
 
+# Check no JS-visible member takes a typed Swift collection, whose bridging aborts the app when a
+# script passes the wrong element type
+echo
+echo "Checking bridged collections..."
+node scripts/check-bridged-collections.js
+
 # Run HTML generation
 echo
 echo "Running HTML documentation generation..."

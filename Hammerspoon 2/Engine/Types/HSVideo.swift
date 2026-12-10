@@ -57,7 +57,7 @@ import AVFoundation
     /// const clip = HSVideo.fromURLs(["~/Movies/clip.mp4"])
     /// const playlist = HSVideo.fromURLs(["~/Movies/intro.mp4", "https://example.com/video.mp4"])
     /// ```
-    @objc static func fromURLs(_ urls: [String]) -> HSVideo?
+    @objc static func fromURLs(_ urls: JSArray<String>) -> HSVideo?
 
     /// Start (or resume) playback
     /// - Returns: Self for chaining
@@ -129,7 +129,8 @@ import AVFoundation
 
     // MARK: - Factory Methods
 
-    @objc static func fromURLs(_ urls: [String]) -> HSVideo? {
+    @objc static func fromURLs(_ urls: JSArray<String>) -> HSVideo? {
+        guard let urls = convertJSArguments("HSVideo.fromURLs()", { try urls.toArray(of: String.self, named: "urls") }) else { return nil }
         guard !urls.isEmpty else {
             AKError("HSVideo: fromURLs requires at least one URL")
             return nil

@@ -15,7 +15,7 @@
 const fs = require('fs');
 const path = require('path');
 const { THROWS_DESCRIPTION } = require('./docs-strings');
-const { parseParamDescription, extractParamDescriptions, extractReturnDetails, separateTypedefs, substituteObjectType, locateObjectType, objectTypeFromFields } = require('./docs-params');
+const { expandCollectionAliases, parseParamDescription, extractParamDescriptions, extractReturnDetails, separateTypedefs, substituteObjectType, locateObjectType, objectTypeFromFields } = require('./docs-params');
 const { parseSwiftEventEnums, eventUnionType, eventMethodsOf } = require('./docs-event-names');
 
 const REPO_ROOT = path.join(__dirname, '..');
@@ -328,6 +328,7 @@ function parseSwiftFile(filePath, repoRoot) {
                     
                     // Clean up the signature - remove @objc but keep static
                     fullSignature = fullSignature.replace(/@objc(?:\([^)]*\))?\s*/, '').trim();
+                    fullSignature = expandCollectionAliases(fullSignature);
 
                     // Try to extract just the function signature without trailing junk
                     // Stop at the next function/variable declaration
@@ -411,7 +412,7 @@ function parseSwiftFile(filePath, repoRoot) {
                         protocol.properties.push({
                             name: propName,
                             protocol: protocolName,
-                            signature: trimmed.replace(/@objc\s*/, ''),
+                            signature: expandCollectionAliases(trimmed.replace(/@objc\s*/, '')),
                             rawDocumentation: rawDoc,
                             description: formatDocCToJSDoc(rawDoc),
                             tsType: propTsType,

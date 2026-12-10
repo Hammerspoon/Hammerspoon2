@@ -264,7 +264,22 @@ running after its `didFinish` event keeps firing `didUpdate` as matching files c
 were `hs.spotlight.group`/`hs.spotlight.item` are now plain objects returned by
 `q.groups()`/`q.results()`, not separate module names.
 
-**`hs.task`** — gained `runAsync()`, `shell(command)` (no manual `/bin/sh -c` wrapping),
+**`hs.task`** — `hs.task.new(path, callback, args)` became `hs.task.create(path, args,
+onTermination, environment, onOutput)`: **the arguments array now comes second**, before the
+callback, rather than last. A port that keeps v1's order passes the callback where the arguments
+belong, and `create()` throws. The callbacks changed too: `onTermination` receives `(exitCode,
+exitReason, error)` rather than v1's `(exitCode, stdOut, stdErr)`, and output arrives in pieces
+through `onOutput(stream, data)`. When all you want is a command's output, `hs.task.runAsync()` or
+`hs.task.shell()` hands it over at the end in a Promise, so there's nothing to collect yourself:
+
+```js
+// v1: hs.task.new("/usr/bin/pgrep", function(code, out, err) ... end, {"-x", "Finder"}):start()
+hs.task.create("/usr/bin/pgrep", ["-x", "Finder"], (exitCode, exitReason) => {
+    console.log(`pgrep exited with ${exitCode}`)
+}).start()
+```
+
+`hs.task` also gained `runAsync()`, `shell(command)` (no manual `/bin/sh -c` wrapping),
 `parallel()`, `sequence`, and a `builder()`/`TaskBuilder` fluent API. If your v1 code
 hand-tracked multiple concurrent `hs.task` objects and their completion callbacks, check
 `parallel()`/`sequence` before porting that orchestration logic by hand.

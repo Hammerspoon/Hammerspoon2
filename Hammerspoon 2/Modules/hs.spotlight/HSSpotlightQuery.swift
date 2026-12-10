@@ -101,7 +101,7 @@ import JavaScriptCore
     /// // Mix of predefined scope and a folder
     /// q.setScopes([hs.spotlight.scope.home, '/Volumes/ExternalDrive/Projects'])
     /// ```
-    @objc @discardableResult func setScopes(_ scopes: [String]) -> HSSpotlightQuery
+    @objc @discardableResult func setScopes(_ scopes: JSArray<String>) -> HSSpotlightQuery
 
     /// Sets sort descriptors that control the order of results.
     ///
@@ -114,7 +114,7 @@ import JavaScriptCore
     ///     { attribute: hs.spotlight.attribute.fileSize, ascending: false }
     /// ])
     /// ```
-    @objc @discardableResult func setSortDescriptors(_ descriptors: [[String: Any]]) -> HSSpotlightQuery
+    @objc @discardableResult func setSortDescriptors(_ descriptors: JSArray<[String: Any]>) -> HSSpotlightQuery
 
     /// Sets the attributes by which results will be grouped.
     ///
@@ -137,7 +137,7 @@ import JavaScriptCore
     ///  })
     ///  .start()
     /// ```
-    @objc @discardableResult func setGroupingAttributes(_ attrs: [String]) -> HSSpotlightQuery
+    @objc @discardableResult func setGroupingAttributes(_ attrs: JSArray<String>) -> HSSpotlightQuery
 
     /// Sets the attributes for which aggregate value-list summaries are computed.
     ///
@@ -160,7 +160,7 @@ import JavaScriptCore
     ///  })
     ///  .start()
     /// ```
-    @objc @discardableResult func setValueListAttributes(_ attrs: [String]) -> HSSpotlightQuery
+    @objc @discardableResult func setValueListAttributes(_ attrs: JSArray<String>) -> HSSpotlightQuery
 
     /// Registers a callback that receives query lifecycle events.
     ///
@@ -362,7 +362,8 @@ import JavaScriptCore
         return self
     }
 
-    @objc @discardableResult func setScopes(_ scopes: [String]) -> HSSpotlightQuery {
+    @objc @discardableResult func setScopes(_ scopes: JSArray<String>) -> HSSpotlightQuery {
+        guard let scopes = convertJSArguments("HSSpotlightQuery.setScopes()", { try scopes.toArray(of: String.self, named: "scopes") }) else { return self }
         query.searchScopes = scopes.map { scope -> Any in
             if scope.hasPrefix("/") || scope.hasPrefix("~") {
                 return URL(fileURLWithPath: (scope as NSString).expandingTildeInPath)
@@ -372,7 +373,8 @@ import JavaScriptCore
         return self
     }
 
-    @objc @discardableResult func setSortDescriptors(_ descriptors: [[String: Any]]) -> HSSpotlightQuery {
+    @objc @discardableResult func setSortDescriptors(_ descriptors: JSArray<[String: Any]>) -> HSSpotlightQuery {
+        guard let descriptors = convertJSArguments("HSSpotlightQuery.setSortDescriptors()", { try descriptors.toArray(of: [String: Any].self, named: "descriptors") }) else { return self }
         query.sortDescriptors = descriptors.compactMap { item -> NSSortDescriptor? in
             guard let attr = item["attribute"] as? String else { return nil }
             let ascending = item["ascending"] as? Bool ?? true
@@ -381,12 +383,14 @@ import JavaScriptCore
         return self
     }
 
-    @objc @discardableResult func setGroupingAttributes(_ attrs: [String]) -> HSSpotlightQuery {
+    @objc @discardableResult func setGroupingAttributes(_ attrs: JSArray<String>) -> HSSpotlightQuery {
+        guard let attrs = convertJSArguments("HSSpotlightQuery.setGroupingAttributes()", { try attrs.toArray(of: String.self, named: "attrs") }) else { return self }
         query.groupingAttributes = attrs
         return self
     }
 
-    @objc @discardableResult func setValueListAttributes(_ attrs: [String]) -> HSSpotlightQuery {
+    @objc @discardableResult func setValueListAttributes(_ attrs: JSArray<String>) -> HSSpotlightQuery {
+        guard let attrs = convertJSArguments("HSSpotlightQuery.setValueListAttributes()", { try attrs.toArray(of: String.self, named: "attrs") }) else { return self }
         query.valueListAttributes = attrs
         return self
     }

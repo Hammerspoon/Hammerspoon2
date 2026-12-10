@@ -143,7 +143,7 @@ import UniformTypeIdentifiers
     /// ```js
     /// server.setDirectoryIndex(["index.html", "default.html"])
     /// ```
-    @objc @discardableResult func setDirectoryIndex(_ files: [String]) -> HSHTTPServer
+    @objc @discardableResult func setDirectoryIndex(_ files: JSArray<String>) -> HSHTTPServer
 
     /// Enable or disable directory listing for requests that map to a directory with no index file.
     ///
@@ -411,7 +411,8 @@ struct ParsedHTTPRequest {
         return self
     }
 
-    @objc @discardableResult func setDirectoryIndex(_ files: [String]) -> HSHTTPServer {
+    @objc @discardableResult func setDirectoryIndex(_ files: JSArray<String>) -> HSHTTPServer {
+        guard let files = convertJSArguments("HSHTTPServer.setDirectoryIndex()", { try files.toArray(of: String.self, named: "files") }) else { return self }
         _directoryIndex = files
         return self
     }

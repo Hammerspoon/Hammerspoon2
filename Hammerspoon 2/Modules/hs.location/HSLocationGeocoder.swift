@@ -52,7 +52,7 @@ import MapKit
     /// hs.location.geocoder.lookupLocation({ latitude: 37.3349, longitude: -122.0090 })
     ///     .then(p => console.log(p[0].name))
     /// ```
-    @objc func lookupLocation(_ locationTable: [String: Double]) -> JSPromise?
+    @objc func lookupLocation(_ locationTable: JSDictionary<Double>) -> JSPromise?
 }
 
 // MARK: - Geocoder implementation
@@ -98,7 +98,8 @@ import MapKit
         }
     }
 
-    @objc func lookupLocation(_ locationTable: [String: Double]) -> JSPromise? {
+    @objc func lookupLocation(_ locationTable: JSDictionary<Double>) -> JSPromise? {
+        guard let locationTable = convertJSArguments("hs.location.geocoder.lookupLocation()", { try locationTable.toDictionary(of: Double.self, named: "locationTable") }) else { return nil }
         guard let loc = HSLocationModule.clLocation(from: locationTable) else {
             AKError("hs.location.geocoder.lookupLocation(): invalid locationTable — needs latitude and longitude")
             return nil

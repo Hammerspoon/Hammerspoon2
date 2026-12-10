@@ -179,7 +179,7 @@ import AXSwift
 
     /// A list of bundle identifiers to ignore when fetching a list of all windows
     /// Note: This property is writeable, but you cannot mutate the default list in-place. To add or remove entries, assign this to a variable in JavaScript, modify that, and assign it back to this property. Also, if you find commonly used processes that should belong in this by default, please file an issue on GitHub!
-    @objc var allWindowsIgnore: [String] { get set }
+    @objc var allWindowsIgnore: JSArray<String> { get set }
 
     /// How many seconds changes to a window's frame are animated over, when they don't give a
     /// duration of their own. Defaults to `0.2`, like Hammerspoon 1. Set it to `0` to change frames
@@ -272,7 +272,15 @@ import AXSwift
         MainActor.assumeIsolated { toString() }
     }
 
-    @objc var allWindowsIgnore: [String] = [
+    @objc var allWindowsIgnore: JSArray<String> {
+        get { JSValue.bridging(ignoredBundleIDs) }
+        set {
+            guard let bundleIDs = convertJSArguments("hs.window", { try newValue.toArray(of: String.self, named: "allWindowsIgnore") }) else { return }
+            ignoredBundleIDs = bundleIDs
+        }
+    }
+
+    private var ignoredBundleIDs: [String] = [
         "com.apple.WebKit.WebContent",
         "com.apple.WebKit.Networking",
         "com.apple.WebKit.GPU",
@@ -311,7 +319,7 @@ import AXSwift
     /// them stalls on a system timeout instead of returning quickly.
     private func candidateApplications() -> [NSRunningApplication] {
         return NSWorkspace.shared.runningApplications.filter {
-            if let bundleID = $0.bundleIdentifier, allWindowsIgnore.contains(bundleID) {
+            if let bundleID = $0.bundleIdentifier, ignoredBundleIDs.contains(bundleID) {
                 return false
             }
             return $0.activationPolicy != .prohibited

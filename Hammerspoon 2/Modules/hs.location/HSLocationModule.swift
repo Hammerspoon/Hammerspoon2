@@ -76,7 +76,7 @@ import CoreLocation
     ///     { latitude: 48.8566, longitude:  2.3522 }
     /// ) // → ~341,000 metres
     /// ```
-    @objc(distance::) func distance(_ from: [String: Double], _ to: [String: Double]) -> Double
+    @objc(distance::) func distance(_ from: JSDictionary<Double>, _ to: JSDictionary<Double>) -> Double
 
     /// Returns the time of sunrise for the given coordinates and date, or null if the sun does not rise on that date (polar night).
     /// - Parameters:
@@ -210,7 +210,10 @@ import CoreLocation
         return HSLocationModule.locationTable(from: loc)
     }
 
-    @objc(distance::) func distance(_ from: [String: Double], _ to: [String: Double]) -> Double {
+    @objc(distance::) func distance(_ from: JSDictionary<Double>, _ to: JSDictionary<Double>) -> Double {
+        guard case let (from, to)? = convertJSArguments("hs.location.distance()", {
+            (try from.toDictionary(of: Double.self, named: "from"), try to.toDictionary(of: Double.self, named: "to"))
+        }) else { return -1 }
         guard let fromLoc = Self.clLocation(from: from),
               let toLoc   = Self.clLocation(from: to) else { return -1 }
         return fromLoc.distance(from: toLoc)

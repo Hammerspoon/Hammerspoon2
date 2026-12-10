@@ -20,7 +20,7 @@ import JavaScriptCoreExtras
     ///   - onTermination?: {((exitCode: number, exitReason: string, error?: string) => void) | null} Optional callback called when the task terminates with exit code and reason. If the program could not be started, exitReason is "launchFailed", exitCode is -1, and error describes why
     ///   - environment?: Optional dictionary of environment variables for the task
     ///   - onOutput?: {((stream: string, data: string) => void) | null} Optional callback called when the task produces output; stream is "stdout" or "stderr"
-    /// - Returns: A task object. Call start() to begin execution.
+    /// - Returns: {HSTask} A task object. Call start() to begin execution.
     /// - Example:
     /// ```js
     /// const task = hs.task.create("/usr/bin/env", ["printenv", "PATH"], (code, reason) => {
@@ -29,7 +29,7 @@ import JavaScriptCoreExtras
     /// task.start()
     /// ```
     @objc(create:::::)
-    func create(_ launchPath: String, _ arguments: [String], _ onTermination: JSFunction?, _ environment: [String: String]?, _ onOutput: JSFunction?) -> HSTask
+    func create(_ launchPath: String, _ arguments: JSArray<String>, _ onTermination: JSFunction?, _ environment: JSDictionary<String>?, _ onOutput: JSFunction?) -> HSTask?
 
     /// SKIP_DOCS
     @objc var runAsync: JSFunction? { get set }
@@ -130,7 +130,11 @@ import JavaScriptCoreExtras
 
     // MARK: - Task constructors
 
-    @objc func create(_ launchPath: String, _ arguments: [String], _ onTermination: JSFunction? = nil, _ environment: [String: String]? = nil, _ onOutput: JSFunction? = nil) -> HSTask {
+    @objc func create(_ launchPath: String, _ arguments: JSArray<String>, _ onTermination: JSFunction? = nil, _ environment: JSDictionary<String>? = nil, _ onOutput: JSFunction? = nil) -> HSTask? {
+        guard case let (arguments, environment)? = convertJSArguments("hs.task.create()", {
+            (try arguments.toArray(of: String.self, named: "arguments"),
+             try environment?.toOptionalDictionary(of: String.self, named: "environment"))
+        }) else { return nil }
 
         let task = HSTask(
             launchPath: launchPath,

@@ -885,6 +885,37 @@ import JavaScriptCore
         await harness.cleanup()
     }
 
+    @Test("hs.task.runAsync() with legacy callbacks streams output and keeps the environment")
+    func testRunAsyncLegacyCallbacks() async {
+        // The legacy form used to pass its stream callback where create() takes the environment,
+        // which replaced the task's environment with an empty one and never streamed anything
+        let harness = JSTestHarness()
+        harness.loadModule(HSTaskModule.self, as: "task")
+
+        var streamed = ""
+        var exitCode: Int?
+        harness.registerCallback("onOutput") { (data: String) in
+            streamed += data
+        }
+        harness.registerCallback("onExit") { (code: Int) in
+            exitCode = code
+        }
+
+        harness.eval("""
+        hs.task.runAsync('/bin/sh', ['-c', 'echo "$HOME"'], function(code) {
+            onExit(code);
+        }, function(stream, data) {
+            onOutput(data);
+        });
+        """)
+        #expect(!harness.hasException)
+
+        let finished = await harness.waitForAsync(timeout: 2.0) { exitCode != nil && !streamed.isEmpty }
+        #expect(finished, "the task should finish and stream its output")
+        #expect(exitCode == 0)
+        #expect(streamed.trimmingCharacters(in: .whitespacesAndNewlines) == NSHomeDirectory())
+    }
+
     @Test("hs.task.runAsync() writes the input option to stdin")
     func testRunAsyncInput() async {
         let harness = JSTestHarness()

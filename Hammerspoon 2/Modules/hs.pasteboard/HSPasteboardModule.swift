@@ -277,7 +277,7 @@ import AppKit
     /// ```js
     /// hs.pasteboard.writeURLs(["file:///tmp/a.txt", "file:///tmp/b.txt"])
     /// ```
-    @objc func writeURLs(_ urls: [String]) -> Bool
+    @objc func writeURLs(_ urls: JSArray<String>) -> Bool
 
     /// Write an image to the pasteboard, replacing all current contents
     /// - Parameter image: An HSImage to write
@@ -618,7 +618,8 @@ nonisolated enum HSPasteboardEvent: String, HSEventName {
         return NSPasteboard.general.writeObjects([url as NSURL])
     }
 
-    @objc func writeURLs(_ urlStrings: [String]) -> Bool {
+    @objc func writeURLs(_ urlStrings: JSArray<String>) -> Bool {
+        guard let urlStrings = convertJSArguments("hs.pasteboard.writeURLs()", { try urlStrings.toArray(of: String.self, named: "urls") }) else { return false }
         guard !urlStrings.isEmpty else {
             AKWarning("hs.pasteboard.writeURLs(): Empty URL array")
             return false

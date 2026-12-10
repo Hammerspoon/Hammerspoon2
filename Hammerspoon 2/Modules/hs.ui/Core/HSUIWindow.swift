@@ -282,7 +282,7 @@ import SwiftUI
     ///     .text("Meeting starts now")
     ///     .show()
     /// ```
-    @objc func behaviorList(_ names: [String]) -> HSUIWindow
+    @objc func behaviorList(_ names: JSArray<String>) -> HSUIWindow
 
     /// Set the window's background color
     /// - Parameter colorValue: {string | HSColor} A hex color string (e.g. "#FF0000") or an HSColor object
@@ -730,8 +730,9 @@ import SwiftUI
         return setBehavior(value)
     }
 
-    @objc func behaviorList(_ names: [String]) -> HSUIWindow {
-        setBehavior(WindowCollectionBehavior.combining(names, caller: "hs.ui.window"))
+    @objc func behaviorList(_ names: JSArray<String>) -> HSUIWindow {
+        guard let names = convertJSArguments("HSUIWindow.behaviorList()", { try names.toArray(of: String.self, named: "names") }) else { return self }
+        return setBehavior(WindowCollectionBehavior.combining(names, caller: "hs.ui.window"))
     }
 
     private func setBehavior(_ behavior: NSWindow.CollectionBehavior) -> HSUIWindow {

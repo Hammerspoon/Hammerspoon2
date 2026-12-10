@@ -227,7 +227,7 @@ import AXSwift
     /// const item = app.findMenuItemByPath(["Edit", "Select All"])
     /// console.log(item.enabled)
     /// ```
-    @objc func findMenuItemByPath(_ path: [String]) -> [String: Any]?
+    @objc func findMenuItemByPath(_ path: JSArray<String>) -> [String: Any]?
 
     /// Click a menu item found by searching all menus for a matching title (case-insensitive)
     /// - Parameter name: The menu item title to search for
@@ -247,7 +247,7 @@ import AXSwift
     /// const safari = hs.application.matchingName("Safari")
     /// safari.selectMenuItemByPath(["File", "New Window"])
     /// ```
-    @objc func selectMenuItemByPath(_ path: [String]) -> Bool
+    @objc func selectMenuItemByPath(_ path: JSArray<String>) -> Bool
 
     /// Find windows whose title contains the given string (case-insensitive)
     /// - Parameter pattern: A string to search for in window titles
@@ -447,7 +447,8 @@ import AXSwift
         return menuElementToDict(element)
     }
 
-    @objc func findMenuItemByPath(_ path: [String]) -> [String: Any]? {
+    @objc func findMenuItemByPath(_ path: JSArray<String>) -> [String: Any]? {
+        guard let path = convertJSArguments("HSApplication.findMenuItemByPath()", { try path.toArray(of: String.self, named: "path") }) else { return nil }
         guard let element = findMenuElement(byPath: path) else { return nil }
         return menuElementToDict(element)
     }
@@ -457,7 +458,8 @@ import AXSwift
         return pressMenuElement(element, context: "selectMenuItemByName")
     }
 
-    @objc func selectMenuItemByPath(_ path: [String]) -> Bool {
+    @objc func selectMenuItemByPath(_ path: JSArray<String>) -> Bool {
+        guard let path = convertJSArguments("HSApplication.selectMenuItemByPath()", { try path.toArray(of: String.self, named: "path") }) else { return false }
         guard let element = findMenuElement(byPath: path) else { return false }
         return pressMenuElement(element, context: "selectMenuItemByPath")
     }

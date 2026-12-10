@@ -147,7 +147,7 @@ import JavaScriptCoreExtras
     /// t.environment = { FOO: "bar" }
     /// t.start()
     /// ```
-    @objc var environment: [String: String] { get set }
+    @objc var environment: JSDictionary<String> { get set }
 
     /// The working directory for the task
     /// - Note: Can only be modified before calling start()
@@ -252,14 +252,17 @@ import JavaScriptCoreExtras
     private weak var tracker: HSObjectTracker<HSTask>?
 
     /// The environment variables for the task
-    @objc var environment: [String: String] {
-        get { _environment }
+    @objc var environment: JSDictionary<String> {
+        get { JSValue.bridging(_environment) }
         set {
+            guard let environment = convertJSArguments("HSTask", {
+                try newValue.toDictionary(of: String.self, named: "environment")
+            }) else { return }
             guard !hasStarted else {
                 AKWarning("hs.task.environment: Cannot modify environment after task has started")
                 return
             }
-            _environment = newValue
+            _environment = environment
         }
     }
 
