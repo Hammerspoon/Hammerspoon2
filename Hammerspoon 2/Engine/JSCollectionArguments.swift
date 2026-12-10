@@ -28,25 +28,56 @@ typealias JSDictionary<Value> = JSValue
 
 /// A type that the elements of a ``JSArray``, or the values of a ``JSDictionary``, can be
 /// converted to.
+///
+/// Arrays and string-keyed dictionaries conform whatever they hold, so collections nest:
+/// `toArray(of: [String].self, …)` takes an array of arrays of strings, and
+/// `toDictionary(of: [String: Any].self, …)` an object whose values are objects. Every element at
+/// every depth is checked when its type conforms. Collections of `Any` (`[Any]`, `[String: Any]`)
+/// check only that the value is an array or object, and leave what's inside it unchecked, as
+/// JavaScriptCore converted it.
 protocol JSCollectionElement {
+    /// What one of these is called in an error message, e.g. "a string"
+    static var singularDescription: String { get }
+
     /// What several of these are called in an error message, e.g. "strings"
     static var pluralDescription: String { get }
 }
 
 extension String: JSCollectionElement {
+    static var singularDescription: String { "a string" }
     static var pluralDescription: String { "strings" }
 }
 
 extension Int: JSCollectionElement {
+    static var singularDescription: String { "an integer" }
     static var pluralDescription: String { "integers" }
 }
 
 extension Double: JSCollectionElement {
+    static var singularDescription: String { "a number" }
     static var pluralDescription: String { "numbers" }
 }
 
-extension Dictionary: JSCollectionElement where Key == String, Value == Any {
-    static var pluralDescription: String { "objects" }
+extension Array: JSCollectionElement {
+    static var singularDescription: String { "an array\(Self.elementSuffix(" of "))" }
+    static var pluralDescription: String { "arrays\(Self.elementSuffix(" of "))" }
+
+    /// `prefix` and what the elements are, or nothing if they can be anything
+    private static func elementSuffix(_ prefix: String) -> String {
+        (Element.self as? any JSCollectionElement.Type).map { prefix + $0.pluralDescription } ?? ""
+    }
+}
+
+// Unconstrained on Value, rather than one conformance for [String: Any] and another for typed
+// values, because a type can only conform once
+extension Dictionary: JSCollectionElement where Key == String {
+    static var singularDescription: String { "an object\(Self.valueSuffix)" }
+    static var pluralDescription: String { "objects\(Self.valueSuffix)" }
+
+    /// What the values are, or nothing if they can be anything
+    private static var valueSuffix: String {
+        (Value.self as? any JSCollectionElement.Type).map { " whose values are " + $0.pluralDescription } ?? ""
+    }
 }
 
 /// Why a ``JSArray`` or ``JSDictionary`` argument couldn't be converted. `message` begins with the
@@ -79,14 +110,15 @@ extension JSValue {
     /// - Throws: ``JSArgumentError`` (naming the argument `name`) if this isn't an array, or any of
     ///   its elements isn't an `Element`
     func toArray<Element: JSCollectionElement>(of _: Element.Type, named name: String) throws -> [Element] {
-        let expected = "an array of \(Element.pluralDescription)"
+        let expected = [Element].singularDescription
         guard isArray, let items = toArray() else {
             throw JSArgumentError(message: "\(name) must be \(expected), not \(typeDescription)")
         }
         return try items.enumerated().map { index, item in
+            // A conditional cast checks every element of a nested collection, and fails rather than traps
             guard let element = item as? Element else {
-                let actual = atIndex(index)?.typeDescription ?? "the wrong type"
-                throw JSArgumentError(message: "\(name) must be \(expected), but item \(index) is \(actual)")
+                let problem = Self.mismatch(atIndex(index), expected: Element.self)
+                throw JSArgumentError(message: "\(name) must be \(expected), but item \(index) \(problem)")
             }
             return element
         }
@@ -102,14 +134,14 @@ extension JSValue {
     /// - Throws: ``JSArgumentError`` (naming the argument `name`) if this isn't a plain object, or
     ///   any of its values isn't a `Value`
     func toDictionary<Value: JSCollectionElement>(of _: Value.Type, named name: String) throws -> [String: Value] {
-        let expected = "an object whose values are \(Value.pluralDescription)"
+        let expected = [String: Value].singularDescription
         guard isObject, !isArray, !isFunction, let object = toDictionary() as? [String: Any] else {
             throw JSArgumentError(message: "\(name) must be \(expected), not \(typeDescription)")
         }
         return try object.reduce(into: [:]) { result, entry in
             guard let value = entry.value as? Value else {
-                let actual = forProperty(entry.key)?.typeDescription ?? "the wrong type"
-                throw JSArgumentError(message: "\(name) must be \(expected), but its \"\(entry.key)\" value is \(actual)")
+                let problem = Self.mismatch(forProperty(entry.key), expected: Value.self)
+                throw JSArgumentError(message: "\(name) must be \(expected), but its \"\(entry.key)\" value \(problem)")
             }
             result[entry.key] = value
         }
@@ -126,6 +158,13 @@ extension JSValue {
     /// there's always a current context; the fallback just avoids crashing if Swift ever does.
     static func bridging(_ object: Any) -> JSValue {
         JSValue(object: object, in: JSContext.current() ?? JSContext())
+    }
+
+    /// Why `value` isn't an `expected`, to follow "item 1" or "its "x" value": "is a number", or
+    /// for a collection of the right kind with the wrong contents, "isn't an array of strings"
+    private static func mismatch(_ value: JSValue?, expected: any JSCollectionElement.Type) -> String {
+        guard let actual = value?.typeDescription else { return "isn't \(expected.singularDescription)" }
+        return expected.singularDescription.hasPrefix(actual) ? "isn't \(expected.singularDescription)" : "is \(actual)"
     }
 
     /// This value's kind, for an error message: "a string", "null", "a function" and so on

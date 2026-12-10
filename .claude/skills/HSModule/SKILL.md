@@ -393,6 +393,8 @@ Declare them with the `JSArray<Element>` / `JSDictionary<Value>` aliases from `E
 }
 ```
 
+Collections nest: `JSArray<[String]>` with `toArray(of: [String].self, …)`, `JSDictionary<[String: Double]>` with `toDictionary(of: [String: Double].self, …)` and so on check every element at every depth, while `[String: Any]` / `[Any]` elements check only that they're an object / array. A failure names the outer item ("item 1 isn't an array of strings").
+
 `[Any]`, `[String: Any]` and return types are safe (their casts can't fail, or only go Swift → JS). `npm run docs:test` (`scripts/check-bridged-collections.js`) fails on any other typed collection.
 
 If a parameter needs to accept two different concrete types (e.g. a string OR an array), do not reach for `JSValue` — instead split into two separate methods with descriptive names:

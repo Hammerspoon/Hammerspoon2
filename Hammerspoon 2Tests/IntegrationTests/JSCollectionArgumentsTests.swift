@@ -71,6 +71,44 @@ struct JSCollectionArgumentsTests {
                     == "items must be an array of objects, but item 1 is an array")
         }
 
+        @Test("Nested collections convert, checking every element at every depth")
+        func testNestedConverts() throws {
+            #expect(try value("[['a', 'b'], [], ['c']]").toArray(of: [String].self, named: "rows") == [["a", "b"], [], ["c"]])
+            #expect(try value("[[[1]], [[2, 3]]]").toArray(of: [[Int]].self, named: "cube") == [[[1]], [[2, 3]]])
+            #expect(try value("{a: ['x'], b: []}").toDictionary(of: [String].self, named: "groups") == ["a": ["x"], "b": []])
+            #expect(try value("[{A: 'a'}, {}]").toArray(of: [String: String].self, named: "envs") == [["A": "a"], [:]])
+            #expect(try value("{outer: {inner: 1.5}}").toDictionary(of: [String: Double].self, named: "table") == ["outer": ["inner": 1.5]])
+            #expect(try value("{a: [{x: 1}]}").toDictionary(of: [[String: Int]].self, named: "points") == ["a": [["x": 1]]])
+        }
+
+        @Test("Collections of Any check only the outer kind, and leave their contents as converted")
+        func testUntypedNestedConverts() throws {
+            let objects = try value("{a: {b: [1, 'two', null]}, c: {}}").toDictionary(of: [String: Any].self, named: "objects")
+            #expect(objects.keys.sorted() == ["a", "c"])
+            let inner = try #require(objects["a"]?["b"] as? [Any])
+            #expect(inner.count == 3)
+            #expect(inner[1] as? String == "two")
+            #expect(try value("[[1, 'a'], []]").toArray(of: [Any].self, named: "lists").count == 2)
+            #expect(errorMessage { try value("{a: 'x'}").toDictionary(of: [String: Any].self, named: "objects") }
+                    == "objects must be an object whose values are objects, but its \"a\" value is a string")
+        }
+
+        @Test("A nested collection with the wrong contents is rejected, naming the outer item")
+        func testNestedWrongContentsRejected() {
+            #expect(errorMessage { try value("[['a'], ['b', 2]]").toArray(of: [String].self, named: "rows") }
+                    == "rows must be an array of arrays of strings, but item 1 isn't an array of strings")
+            #expect(errorMessage { try value("[['a'], 'b']").toArray(of: [String].self, named: "rows") }
+                    == "rows must be an array of arrays of strings, but item 1 is a string")
+            #expect(errorMessage { try value("{a: ['x'], b: [1]}").toDictionary(of: [String].self, named: "groups") }
+                    == "groups must be an object whose values are arrays of strings, but its \"b\" value isn't an array of strings")
+            #expect(errorMessage { try value("[{A: 1}]").toArray(of: [String: String].self, named: "envs") }
+                    == "envs must be an array of objects whose values are strings, but item 0 isn't an object whose values are strings")
+            #expect(errorMessage { try value("[[]]").toArray(of: [String: String].self, named: "envs") }
+                    == "envs must be an array of objects whose values are strings, but item 0 is an array")
+            #expect(errorMessage { try value("{t: {x: 'a'}}").toOptionalDictionary(of: [String: Double].self, named: "table") }
+                    == "table must be an object whose values are objects whose values are numbers, but its \"t\" value isn't an object whose values are numbers")
+        }
+
         @Test("An optional array accepts null and undefined as nil")
         func testOptionalArray() throws {
             #expect(try value("null").toOptionalArray(of: String.self, named: "ids") == nil)
