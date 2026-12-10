@@ -40,10 +40,9 @@ import AXSwift
 
     /// Get the window with the given ID
     ///
-    /// This is much faster than searching `allWindows()` for the ID, because it only asks the
-    /// application that owns the window for its windows. Like `allWindows()`, this can find
-    /// minimized windows, windows of hidden applications, and windows in native fullscreen and on
-    /// other Spaces, with the same limitation.
+    /// Like `allWindows()`, this can find minimized windows, windows of hidden applications, and
+    /// windows in native fullscreen and on other Spaces, with the same limitation. A window
+    /// Hammerspoon isn't already watching is looked for in the application that owns it.
     /// - Parameter id: The window's ID (see the `id` property on `hs.window` objects)
     /// - Returns: The window, or null if there is no window with that ID
     /// - Example:
@@ -57,18 +56,20 @@ import AXSwift
 
     /// Get all windows from all applications
     ///
+    /// Hammerspoon watches every application's windows from the moment `hs.window`, or anything
+    /// else that needs windows, is first used, so this returns straight away, without waiting for
+    /// applications to answer.
+    ///
     /// This includes windows in native fullscreen and on other Spaces, with one limitation: macOS
     /// only reveals a window on a Space that isn't visible if its app has already handed that
-    /// window to an accessibility client, e.g. because Hammerspoon listed it while its Space was
-    /// visible. Once Hammerspoon has listed windows once, it notes each window regular apps create
-    /// from then on, so those are always included. A window created before that, which no
-    /// accessibility client has looked at since, is missing until its Space is next visible (or
-    /// a few seconds after another accessibility client looks at it), unless it's its app's main
-    /// or focused window, which are always included.
+    /// window to an accessibility client. Every window created while Hammerspoon is watching is
+    /// included, as are each app's main and focused windows. A window that was already on
+    /// another Space when Hammerspoon started watching, and that no accessibility client has
+    /// looked at, is missing until its Space is next visible.
     ///
-    /// An app that's too busy to answer in time (e.g. one whose main thread is stuck on some work)
-    /// gives the windows it had when it last answered, leaving out any that have since closed; a
-    /// window it opened in the meantime is missing until it answers again.
+    /// An app that's too busy to answer (e.g. one whose main thread is stuck on some work) keeps
+    /// the windows it had when it last answered, leaving out any that have since closed; a window
+    /// it opened in the meantime appears once it answers again.
     /// - Returns: An array of all windows
     /// - Example:
     /// ```js
@@ -241,6 +242,8 @@ import AXSwift
         self.engineID = engineID
         super.init()
         AKGarbage("Init of \(moduleName): \(engineID)")
+        // Start watching windows now, so the first request for them finds the picture ready
+        WindowStore.shared.startIfNeeded()
     }
 
     func shutdown() {
@@ -353,55 +356,23 @@ import AXSwift
 
     @objc func forID(_ id: Int) -> HSWindow? {
         guard id > 0, let windowID = CGWindowID(exactly: id), checkAccessibility() else { return nil }
-        return Self.window(withID: windowID)
-    }
-
-    /// The window with this WindowServer ID, or nil if it's gone or Accessibility can't reach it
-    static func window(withID windowID: CGWindowID) -> HSWindow? {
-        // A window found before (e.g. by allWindows()) needs no lookup, if it's still there
-        if let known = WindowEnumerator.knownWindow(id: windowID),
-           let app = NSRunningApplication(processIdentifier: known.pid) {
-            return AXObjectCache.shared.window(element: known.element, app: app, id: Int(windowID))
-        }
-
-        // Ask the WindowServer which process owns the window, so only that app has to be asked for its windows
-        guard let pid = WindowEnumerator.ownerPID(of: windowID),
-              let app = NSRunningApplication(processIdentifier: pid) else {
-            return nil
-        }
-
-        return withAXTimeoutLimit(0.25) {
-            guard let element = WindowEnumerator.windowElements(for: app).first(where: { WindowEnumerator.windowID(of: $0) == windowID }) else {
-                return nil
-            }
-            return AXObjectCache.shared.window(element: element, app: app)
-        }
+        return WindowStore.shared.window(forID: Int(windowID))
     }
 
     @objc func allWindows() -> [HSWindow] {
         guard checkAccessibility() else { return [] }
 
-        // Reduce the Accessibility API timeout to avoid weird/dead apps from making this take ages to respond
-        return withAXTimeoutLimit(0.25) {
-            var windows: [HSWindow] = []
-            let windowServer = WindowEnumerator.windowServerWindows()
-            for app in candidateApplications() {
-                let windowElements = WindowEnumerator.windowElements(for: app, windowServer: windowServer)
-                windows.append(contentsOf: windowElements.map { AXObjectCache.shared.window(element: $0, app: app) })
-            }
-            return windows
-        }
+        return WindowStore.shared.windows(of: candidateApplications())
     }
 
     @objc func visibleWindows() -> [HSWindow] {
-        return allWindows().filter { !$0.isMinimized }
+        guard checkAccessibility() else { return [] }
+        return WindowStore.shared.entries(of: candidateApplications()).filter { !$0.state.isMinimized }.map(\.window)
     }
 
     @objc func windowsForApp(_ app: HSApplication?) -> [HSWindow] {
         guard let app, checkAccessibility() else { return [] }
-
-        let windowElements = WindowEnumerator.windowElements(for: app.runningApplication)
-        return windowElements.map { AXObjectCache.shared.window(element: $0, app: app.runningApplication) }
+        return WindowStore.shared.windows(of: [app.runningApplication])
     }
 
     @objc func windowsOnScreen(_ screenIndex: Int) -> [HSWindow] {

@@ -12,7 +12,7 @@ import AXSwift
 import ScreenCaptureKit
 
 // Expose some private API, per https://github.com/saagarjha/Ensemble/blob/27f3fd77c261660c1f469a246858d23d06aa8c1f/macOS/SPI.swift#L21
-let _AXUIElementGetWindow = unsafe unsafeBitCast(dlsym(dlopen(nil, RTLD_LAZY), "_AXUIElementGetWindow"), to: (@convention(c) (AXUIElement, UnsafeMutablePointer<CGWindowID>) -> AXError)?.self)
+nonisolated let _AXUIElementGetWindow = unsafe unsafeBitCast(dlsym(dlopen(nil, RTLD_LAZY), "_AXUIElementGetWindow"), to: (@convention(c) (AXUIElement, UnsafeMutablePointer<CGWindowID>) -> AXError)?.self)
 
 /// Captures the current on-screen contents of the window with the given ID.
 ///
@@ -543,7 +543,7 @@ func captureWindowSnapshot(windowID: CGWindowID, keepTransparency: Bool) -> JSPr
         self.element = element
         self.app = app
 
-        self.id = Int(WindowEnumerator.windowID(of: element))
+        self.id = Int(element.windowID)
 
         super.init()
     }
@@ -566,7 +566,7 @@ func captureWindowSnapshot(windowID: CGWindowID, keepTransparency: Bool) -> JSPr
     /// it) doesn't replace one that still does.
     func adoptElement(_ newElement: UIElement) {
         guard !CFEqual(newElement.element, element.element) else { return }
-        if WindowEnumerator.windowID(of: newElement) == 0, WindowEnumerator.windowID(of: element) != 0 {
+        if newElement.windowID == 0, element.windowID != 0 {
             return
         }
         AKDebug("HSWindow: window \(id) of \(app.localizedName ?? "unknown") has a new accessibility element")

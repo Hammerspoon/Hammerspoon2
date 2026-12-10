@@ -141,14 +141,14 @@ struct HSWindowFilterIntegrationTests {
         private let start = ContinuousClock.now
 
         private func reconcile(_ read: String?, previous: String?, isVisible: Bool = true,
-                               _ freshness: WindowTracker.SubroleFreshness, after elapsed: Duration = .zero) -> (subrole: String?, freshness: WindowTracker.SubroleFreshness, readAgain: Bool) {
-            WindowTracker.reconcileSubrole(read: read, previous: previous, isVisible: isVisible, freshness: freshness,
+                               _ freshness: WindowStore.SubroleFreshness, after elapsed: Duration = .zero) -> (subrole: String?, freshness: WindowStore.SubroleFreshness, readAgain: Bool) {
+            WindowStore.reconcileSubrole(read: read, previous: previous, isVisible: isVisible, freshness: freshness,
                                            now: start + elapsed, grace: grace)
         }
 
         @Test("a minimized or hidden window keeps its subrole")
         func testNotVisibleKeepsSubrole() {
-            for freshness in [WindowTracker.SubroleFreshness.fresh, .stale, .shown(since: start)] {
+            for freshness in [WindowStore.SubroleFreshness.fresh, .stale, .shown(since: start)] {
                 let result = reconcile(dialog, previous: standard, isVisible: false, freshness)
                 #expect(result.subrole == standard && result.freshness == .stale && !result.readAgain)
             }
@@ -585,7 +585,7 @@ struct HSWindowFilterIntegrationTests {
             let app = AXUIElementCreateApplication(getpid())
             try #require(unsafe AXUIElementCopyAttributeValue(app, kAXWindowsAttribute as CFString, &value) == .success)
             let elements = try #require(value as? [AXUIElement]).map { UIElement($0) }
-            let element = try #require(elements.first { Int(WindowEnumerator.windowID(of: $0)) == window.windowNumber })
+            let element = try #require(elements.first { Int($0.windowID) == window.windowNumber })
             return (window, AXObjectCache.shared.window(element: element, app: .current, id: window.windowNumber))
         }
 
@@ -649,7 +649,7 @@ struct HSWindowFilterIntegrationTests {
             (AXError.failure, true, false),
         ])
         func testFinalRefusal(error: AXError, isTrusted: Bool, isFinal: Bool) {
-            #expect(WindowTracker.isFinalRefusal(error, isTrusted: isTrusted) == isFinal)
+            #expect(WindowStore.isFinalRefusal(error, isTrusted: isTrusted) == isFinal)
         }
     }
 
@@ -863,7 +863,7 @@ struct HSWindowFilterIntegrationTests {
             let windows = AXObjectCache.shared.application(for: testApp).allWindows
             func firstSeen(_ id: Int) throws -> (window: HSWindow, state: WindowState) {
                 let window = try #require(windows.first { $0.id == id })
-                let state = try #require(WindowTracker.readState(of: window.element, app: testApp, id: id, currentSpaces: nil,
+                let state = try #require(WindowStore.readState(of: window.element, app: testApp, id: id, currentSpaces: nil,
                                                                  focusedWindowID: nil, activePID: nil))
                 return (window, state)
             }
@@ -931,13 +931,13 @@ struct HSWindowFilterIntegrationTests {
             #expect(await harness.waitForAsync(timeout: 3) { harness.eval("events.some(e => e.startsWith('windowCreated'))") as? Bool == true })
             let newID = try #require(harness.evalInt("Number(events.find(e => e.startsWith('windowCreated')).split(':')[1])"))
 
-            WindowTracker.shared.stopListening(toWindowWithID: newID)
+            WindowStore.shared.stopListening(toWindowWithID: newID)
             TestAppControl.closeWindows()
             try await Task.sleep(for: .milliseconds(500))
             // Without its notification, the window is still thought to exist
             harness.expectFalse("events.includes('windowDestroyed:\(newID)')")
 
-            WindowTracker.shared.sweep()
+            WindowStore.shared.sweepAndWait()
             harness.expectTrue("events.includes('windowDestroyed:\(newID)')")
             harness.expectFalse("wf.windows().some(w => w.id === \(newID))")
             harness.eval("wf.off('windowCreated', record); wf.off('windowDestroyed', record)")
@@ -952,9 +952,9 @@ struct HSWindowFilterIntegrationTests {
             TestAppControl.openWindow()
             let id = try #require(await createdWindowID(harness))
             let pid = try #require(TestAppControl.pid)
-            let real = try #require(WindowTracker.shared.window(withID: id)?.element)
+            let real = try #require(WindowStore.shared.element(ofWindowWithID: id))
             let standIn: UIElement = try #require(try real.attribute(.closeButton))
-            WindowTracker.shared.substituteElement(ofWindowWithID: id, with: standIn)
+            WindowStore.shared.substituteElement(ofWindowWithID: id, with: standIn)
             harness.eval("events = []")
             return (id, real, standIn, pid)
         }
@@ -965,8 +965,8 @@ struct HSWindowFilterIntegrationTests {
             defer { TestAppControl.closeWindows() }
             let (id, real, standIn, pid) = try await trackUnderStandIn(harness)
 
-            WindowTracker.shared.receive(kAXWindowCreatedNotification as String, element: real, pid: pid)
-            WindowTracker.shared.receive(kAXUIElementDestroyedNotification as String, element: standIn, pid: pid)
+            WindowStore.shared.receive(kAXWindowCreatedNotification as String, element: real, pid: pid)
+            WindowStore.shared.receive(kAXUIElementDestroyedNotification as String, element: standIn, pid: pid)
             harness.expectTrue("wf.windows().some(w => w.id === \(id))")
             harness.expectTrue("events.length === 0")
 
@@ -988,10 +988,12 @@ struct HSWindowFilterIntegrationTests {
             defer { TestAppControl.closeWindows() }
             let (id, real, standIn, pid) = try await trackUnderStandIn(harness)
 
-            WindowTracker.shared.receive(kAXUIElementDestroyedNotification as String, element: standIn, pid: pid)
+            WindowStore.shared.receive(kAXUIElementDestroyedNotification as String, element: standIn, pid: pid)
             harness.expectTrue("events.includes('windowDestroyed:\(id)')")
-            harness.expectFalse("wf.windows().some(w => w.id === \(id))")
-            WindowTracker.shared.receive(kAXWindowCreatedNotification as String, element: real, pid: pid)
+            // Asked for windows now, the store would find the window again under its new element,
+            // since the WindowServer still has it on screen: what's checked is that it was dropped
+            #expect(WindowStore.shared.trackedWindow(withID: id) == nil)
+            WindowStore.shared.receive(kAXWindowCreatedNotification as String, element: real, pid: pid)
             harness.expectTrue("events.includes('windowCreated:\(id)')")
             harness.expectTrue("wf.windows().some(w => w.id === \(id))")
             harness.eval("wf.off('windowCreated', record); wf.off('windowDestroyed', record); wf.off('windowTitleChanged', record)")
@@ -1026,7 +1028,7 @@ struct HSWindowFilterIntegrationTests {
             #expect(filter == nil)
         }
 
-        @Test("a listening filter is released after shutdown, and stops watching the app")
+        @Test("a listening filter is released after shutdown")
         func testFilterDoesNotLeakAfterReload() throws {
             let pid = try #require(TestAppControl.pid)
             let tracker = WeakLeakTracker()
@@ -1036,14 +1038,11 @@ struct HSWindowFilterIntegrationTests {
                 if let filter = harness.evalValue("wf")?.toObjectOf(HSWindowFilter.self) as? HSWindowFilter {
                     tracker.track(filter)
                 }
-                #expect(AXObserverHub.shared.hasObserver(for: pid))
+                #expect(WindowStore.shared.isWatching(pid))
                 harness.eval("wf = null")
                 harness.shutdownForLeakTest()
             }
             tracker.assertNoLeaks()
-            // This suite's copy of the test app is watched by nothing else, so its observer only
-            // goes once the shared window tracker has stopped and released its registrations
-            #expect(!AXObserverHub.shared.hasObserver(for: pid))
         }
 
         @Test("the test app isn't inaccessible, with or without anything watching")
@@ -1057,17 +1056,16 @@ struct HSWindowFilterIntegrationTests {
             #expect(!harness.hasException)
         }
 
-        @Test("a module listening for inaccessible applications watches windows, and stops after shutdown")
+        @Test("a module listening for inaccessible applications watches windows, and shuts down cleanly")
         func testModuleListenerStopsAfterReload() throws {
             let pid = try #require(TestAppControl.pid)
             autoreleasepool {
                 let harness = makeHarness()
                 harness.eval("hs.windowfilter.on('inaccessibleApplication', app => {})")
                 #expect(!harness.hasException)
-                #expect(AXObserverHub.shared.hasObserver(for: pid))
+                #expect(WindowStore.shared.isWatching(pid))
                 harness.shutdownForLeakTest()
             }
-            #expect(!AXObserverHub.shared.hasObserver(for: pid))
         }
     }
 }

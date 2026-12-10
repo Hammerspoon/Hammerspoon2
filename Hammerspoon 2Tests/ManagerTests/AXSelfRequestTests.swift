@@ -24,7 +24,7 @@ struct AXSelfRequestTests {
         window.orderFrontRegardless()
         let app = UIElement(AXUIElementCreateApplication(getpid()))
         let windows: [UIElement] = try #require(try app.arrayAttribute(.windows))
-        let element = try #require(windows.first { Int(WindowEnumerator.windowID(of: $0)) == window.windowNumber })
+        let element = try #require(windows.first { Int($0.windowID) == window.windowNumber })
         return (window, element)
     }
 
@@ -139,7 +139,7 @@ struct AXSelfRequestTests {
             received.removeAll()
             window.orderFrontRegardless()
             #expect(await AXSelfRequestTests.waitUntil {
-                received.contains { $0.name == kAXWindowCreatedNotification && Int(WindowEnumerator.windowID(of: $0.element)) == window.windowNumber }
+                received.contains { $0.name == kAXWindowCreatedNotification && Int($0.element.windowID) == window.windowNumber }
             })
             let reshown = try #require(received.first { $0.name == kAXWindowCreatedNotification }?.element)
 

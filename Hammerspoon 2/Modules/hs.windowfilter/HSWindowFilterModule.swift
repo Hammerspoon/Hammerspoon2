@@ -257,7 +257,7 @@ nonisolated enum HSWindowFilterModuleEvent: String, HSEventName {
     @objc var off: JSFunction?
     @objc var once: JSFunction?
     private var watcherCallback: JSCallback?
-    private var inaccessibleSubscription: WindowTracker.Subscription?
+    private var inaccessibleSubscription: WindowStore.Subscription?
 
     // MARK: - Module lifecycle
 
@@ -265,6 +265,8 @@ nonisolated enum HSWindowFilterModuleEvent: String, HSEventName {
         self.engineID = engineID
         super.init()
         AKGarbage("Init of \(moduleName): \(engineID)")
+        // Start watching windows now, so the first request for them finds the picture ready
+        WindowStore.shared.startIfNeeded()
     }
 
     func shutdown() {
@@ -398,7 +400,7 @@ nonisolated enum HSWindowFilterModuleEvent: String, HSEventName {
     // MARK: - Inaccessible applications
 
     @objc func inaccessibleApplications() -> [HSApplication] {
-        WindowTracker.shared.inaccessibleApplications().map { AXObjectCache.shared.application(for: $0) }
+        WindowStore.shared.inaccessibleApplications().map { AXObjectCache.shared.application(for: $0) }
     }
 
     // MARK: - Events
@@ -409,7 +411,7 @@ nonisolated enum HSWindowFilterModuleEvent: String, HSEventName {
             return false
         }
         watcherCallback = JSCallback(value: callback, owner: self)
-        inaccessibleSubscription = WindowTracker.shared.subscribeToInaccessibleApplications { [weak self] app in
+        inaccessibleSubscription = WindowStore.shared.subscribeToInaccessibleApplications { [weak self] app in
             self?.applicationFoundInaccessible(app)
         }
         AKDebug("hs.windowfilter._addWatcher: started")
