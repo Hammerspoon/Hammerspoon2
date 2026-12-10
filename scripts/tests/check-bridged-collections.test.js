@@ -52,3 +52,16 @@ test('findBridgedCollections finds settable typed collection properties, but not
         { line: 2, member: 'var flags', type: '[String]' },
     ]);
 });
+
+test('findBridgedCollections still finds parameters after a closure parameter', () => {
+    const source = [
+        '@objc protocol HSFooAPI: JSExport {',
+        '    @objc func install(_ callback: () -> Void, _ names: [String])',
+        '    @objc func map(_ transform: ([String]) -> [Int], _ codes: Set<Int>?) -> Bool',
+        '}',
+    ].join('\n');
+    assert.deepEqual(findBridgedCollections(source), [
+        { line: 2, member: 'install(names:)', type: '[String]' },
+        { line: 3, member: 'map(codes:)', type: 'Set<Int>?' },
+    ]);
+});

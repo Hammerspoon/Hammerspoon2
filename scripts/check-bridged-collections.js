@@ -49,9 +49,10 @@ function splitParams(list) {
     const parts = [];
     let depth = 0;
     let current = '';
-    for (const char of list) {
+    for (const [i, char] of [...list].entries()) {
         if ('([<'.includes(char)) depth++;
-        else if (')]>'.includes(char)) depth--;
+        // The > of a closure type's -> closes nothing
+        else if (')]'.includes(char) || (char === '>' && list[i - 1] !== '-')) depth--;
         if (char === ',' && depth === 0) {
             parts.push(current);
             current = '';
