@@ -30,7 +30,7 @@ import JavaScriptCore
     /// ```js
     /// hs.http.get("https://httpbin.org/get").then(r => console.log(r.status))
     /// ```
-    @objc func get(_ url: String, _ headers: [String: String]?) -> JSPromise?
+    @objc func get(_ url: String, _ headers: JSDictionary<String>?) -> JSPromise?
 
     /// Perform an HTTP POST request.
     /// - Parameter url: The URL to request.
@@ -41,7 +41,7 @@ import JavaScriptCore
     /// ```js
     /// hs.http.post("https://httpbin.org/post", '{"key":"val"}', {"Content-Type": "application/json"}).then(r => console.log(r.status))
     /// ```
-    @objc func post(_ url: String, _ body: String?, _ headers: [String: String]?) -> JSPromise?
+    @objc func post(_ url: String, _ body: String?, _ headers: JSDictionary<String>?) -> JSPromise?
 
     /// Perform an HTTP PUT request.
     /// - Parameter url: The URL to request.
@@ -52,7 +52,7 @@ import JavaScriptCore
     /// ```js
     /// hs.http.put("https://httpbin.org/put", "updated data", null).then(r => console.log(r.status))
     /// ```
-    @objc func put(_ url: String, _ body: String?, _ headers: [String: String]?) -> JSPromise?
+    @objc func put(_ url: String, _ body: String?, _ headers: JSDictionary<String>?) -> JSPromise?
 
     /// Perform an HTTP request with any method (GET, POST, PUT, DELETE, PATCH, etc.).
     ///
@@ -67,7 +67,7 @@ import JavaScriptCore
     /// ```js
     /// hs.http.doRequest("https://httpbin.org/delete", "DELETE", null, null).then(r => console.log(r.status))
     /// ```
-    @objc func doRequest(_ url: String, _ method: String, _ body: String?, _ headers: [String: String]?) -> JSPromise?
+    @objc func doRequest(_ url: String, _ method: String, _ body: String?, _ headers: JSDictionary<String>?) -> JSPromise?
 
     /// URL-encode a string for use as a query parameter value.
     ///
@@ -224,22 +224,26 @@ import JavaScriptCore
 
     // MARK: - HSHTTPModuleAPI
 
-    @objc func get(_ url: String, _ headers: [String: String]?) -> JSPromise? {
+    @objc func get(_ url: String, _ headers: JSDictionary<String>?) -> JSPromise? {
+        guard let headers = convertJSArguments("hs.http.get()", { try headers?.toOptionalDictionary(of: String.self, named: "headers") }) else { return nil }
         guard let context = JSContext.current() else { return nil }
         return performRequest(urlString: url, method: "GET", body: nil, headers: headers, context: context)
     }
 
-    @objc func post(_ url: String, _ body: String?, _ headers: [String: String]?) -> JSPromise? {
+    @objc func post(_ url: String, _ body: String?, _ headers: JSDictionary<String>?) -> JSPromise? {
+        guard let headers = convertJSArguments("hs.http.post()", { try headers?.toOptionalDictionary(of: String.self, named: "headers") }) else { return nil }
         guard let context = JSContext.current() else { return nil }
         return performRequest(urlString: url, method: "POST", body: body, headers: headers, context: context)
     }
 
-    @objc func put(_ url: String, _ body: String?, _ headers: [String: String]?) -> JSPromise? {
+    @objc func put(_ url: String, _ body: String?, _ headers: JSDictionary<String>?) -> JSPromise? {
+        guard let headers = convertJSArguments("hs.http.put()", { try headers?.toOptionalDictionary(of: String.self, named: "headers") }) else { return nil }
         guard let context = JSContext.current() else { return nil }
         return performRequest(urlString: url, method: "PUT", body: body, headers: headers, context: context)
     }
 
-    @objc func doRequest(_ url: String, _ method: String, _ body: String?, _ headers: [String: String]?) -> JSPromise? {
+    @objc func doRequest(_ url: String, _ method: String, _ body: String?, _ headers: JSDictionary<String>?) -> JSPromise? {
+        guard let headers = convertJSArguments("hs.http.doRequest()", { try headers?.toOptionalDictionary(of: String.self, named: "headers") }) else { return nil }
         guard let context = JSContext.current() else { return nil }
         return performRequest(urlString: url, method: method, body: body, headers: headers, context: context)
     }

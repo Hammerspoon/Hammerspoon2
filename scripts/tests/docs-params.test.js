@@ -8,6 +8,7 @@ const test = require('node:test');
 const assert = require('node:assert/strict');
 
 const {
+    expandCollectionAliases,
     extractParamDescriptions,
     extractReturnDetails,
     separateTypedefs,
@@ -218,4 +219,15 @@ test('a field named [key] documents an index signature', () => {
         '    [key: string]: any;',
         '}'
     ].join('\n'));
+});
+
+test('expandCollectionAliases documents JSArray and JSDictionary as the collections they hold', () => {
+    assert.equal(
+        expandCollectionAliases('func create(_ path: String, _ arguments: JSArray<String>, _ environment: JSDictionary<String>?) -> HSTask?'),
+        'func create(_ path: String, _ arguments: [String], _ environment: [String: String]?) -> HSTask?'
+    );
+    assert.equal(expandCollectionAliases('var elements: JSArray<[String: Any]> { get set }'), 'var elements: [[String: Any]] { get set }');
+    assert.equal(expandCollectionAliases('JSArray<JSDictionary<Double>>'), '[[String: Double]]');
+    assert.equal(expandCollectionAliases('func f(_ a: JSFunction?, _ b: MyJSArray) -> JSValue'), 'func f(_ a: JSFunction?, _ b: MyJSArray) -> JSValue');
+    assert.equal(expandCollectionAliases(undefined), undefined);
 });

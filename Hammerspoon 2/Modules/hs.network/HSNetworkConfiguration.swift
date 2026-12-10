@@ -55,7 +55,7 @@ private nonisolated func scConfigWatcherCallback(
     ///   .setCallback((w, keys) => console.log("Changed: " + keys.join(", ")))
     ///   .start()
     /// ```
-    @objc @discardableResult func setKeys(_ keys: [String], _ pattern: Bool) -> HSNetworkConfigurationWatcher
+    @objc @discardableResult func setKeys(_ keys: JSArray<String>, _ pattern: Bool) -> HSNetworkConfigurationWatcher
 
     /// Sets the callback invoked when a watched key changes.
     ///
@@ -144,7 +144,8 @@ private nonisolated func scConfigWatcherCallback(
 
     // MARK: - HSNetworkConfigurationWatcherAPI
 
-    @objc @discardableResult func setKeys(_ keys: [String], _ pattern: Bool) -> HSNetworkConfigurationWatcher {
+    @objc @discardableResult func setKeys(_ keys: JSArray<String>, _ pattern: Bool) -> HSNetworkConfigurationWatcher {
+        guard let keys = convertJSArguments("HSNetworkConfigurationWatcher.setKeys()", { try keys.toArray(of: String.self, named: "keys") }) else { return self }
         guard let store = store else { return self }
         if pattern {
             SCDynamicStoreSetNotificationKeys(store, nil, keys as CFArray)

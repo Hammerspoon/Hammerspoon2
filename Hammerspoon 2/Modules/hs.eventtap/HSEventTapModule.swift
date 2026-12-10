@@ -150,7 +150,7 @@ import Carbon
     /// )
     /// listener.start()
     /// ```
-    @objc func addWatcher(_ types: [Int], _ callback: JSFunction, _ listenOnly: Bool) -> HSEventTap?
+    @objc func addWatcher(_ types: JSArray<Int>, _ callback: JSFunction, _ listenOnly: Bool) -> HSEventTap?
 
     /// Stop and remove a previously created watcher
     /// - Parameter tap: The HSEventTap returned by `addWatcher`
@@ -180,7 +180,7 @@ import Carbon
     /// const evt = hs.eventtap.makeKeyEvent("a", true, ["cmd"])
     /// evt.post()
     /// ```
-    @objc func makeKeyEvent(_ key: Any?, _ isDown: Bool, _ mods: [String]?) -> HSEventTapEvent?
+    @objc func makeKeyEvent(_ key: Any?, _ isDown: Bool, _ mods: JSArray<String>?) -> HSEventTapEvent?
 
     /// Create a keyboard event using a raw key code
     ///
@@ -197,7 +197,7 @@ import Carbon
     /// const evt = hs.eventtap.makeKeyEventWithCode(0, true, ["ctrl"])  // key code 0 = "a"
     /// evt.post()
     /// ```
-    @objc func makeKeyEventWithCode(_ keyCode: Int, _ isDown: Bool, _ mods: [String]?) -> HSEventTapEvent?
+    @objc func makeKeyEventWithCode(_ keyCode: Int, _ isDown: Bool, _ mods: JSArray<String>?) -> HSEventTapEvent?
 
     /// Create a mouse event at the given position.
     ///
@@ -287,7 +287,7 @@ import Carbon
     /// const firefox = hs.application.fromBundleID("org.mozilla.firefox")
     /// if (firefox) hs.eventtap.keyStroke(["cmd"], "r", firefox)
     /// ```
-    @objc func keyStroke(_ mods: [String], _ key: Any?, _ app: HSApplication?)
+    @objc func keyStroke(_ mods: JSArray<String>, _ key: Any?, _ app: HSApplication?)
 
     /// Type a string of characters as individual key events.
     ///
@@ -527,7 +527,7 @@ import Carbon
     ///     console.log("Left Cmd+H!")
     /// }, null)
     /// ```
-    @objc func bindHotkey(_ mods: [String], _ key: Any?, _ onPressed: JSFunction, _ onReleased: JSFunction) -> HSEventTapHotkey?
+    @objc func bindHotkey(_ mods: JSArray<String>, _ key: Any?, _ onPressed: JSFunction, _ onReleased: JSFunction) -> HSEventTapHotkey?
 
     /// Remove a previously bound hotkey and stop it from firing
     /// - Parameter hotkey: The HSEventTapHotkey returned by `bindHotkey`
@@ -716,7 +716,8 @@ import Carbon
 
     // MARK: - Watcher management
 
-    @objc func addWatcher(_ types: [Int], _ callback: JSFunction, _ listenOnly: Bool) -> HSEventTap? {
+    @objc func addWatcher(_ types: JSArray<Int>, _ callback: JSFunction, _ listenOnly: Bool) -> HSEventTap? {
+        guard let types = convertJSArguments("hs.eventtap.addWatcher()", { try types.toArray(of: Int.self, named: "types") }) else { return nil }
         guard !types.isEmpty else {
             AKError("hs.eventtap.addWatcher: types array must not be empty")
             return nil
@@ -735,12 +736,18 @@ import Carbon
 
     // MARK: - Event constructors
 
-    @objc func makeKeyEvent(_ key: Any?, _ isDown: Bool, _ mods: [String]?) -> HSEventTapEvent? {
-        guard let keyCode = resolveKeyCode(key, caller: "makeKeyEvent") else { return nil }
-        return makeKeyEventWithCode(Int(keyCode), isDown, mods)
+    @objc func makeKeyEvent(_ key: Any?, _ isDown: Bool, _ mods: JSArray<String>?) -> HSEventTapEvent? {
+        guard let mods = convertJSArguments("hs.eventtap.makeKeyEvent()", { try mods?.toOptionalArray(of: String.self, named: "mods") }),
+              let keyCode = resolveKeyCode(key, caller: "makeKeyEvent") else { return nil }
+        return makeKeyEvent(keyCode: Int(keyCode), isDown: isDown, mods: mods)
     }
 
-    @objc func makeKeyEventWithCode(_ keyCode: Int, _ isDown: Bool, _ mods: [String]?) -> HSEventTapEvent? {
+    @objc func makeKeyEventWithCode(_ keyCode: Int, _ isDown: Bool, _ mods: JSArray<String>?) -> HSEventTapEvent? {
+        guard let mods = convertJSArguments("hs.eventtap.makeKeyEventWithCode()", { try mods?.toOptionalArray(of: String.self, named: "mods") }) else { return nil }
+        return makeKeyEvent(keyCode: keyCode, isDown: isDown, mods: mods)
+    }
+
+    private func makeKeyEvent(keyCode: Int, isDown: Bool, mods: [String]?) -> HSEventTapEvent? {
         let source = CGEventSource(stateID: .hidSystemState)
         guard let event = CGEvent(keyboardEventSource: source,
                                   virtualKey: CGKeyCode(keyCode),
@@ -830,7 +837,8 @@ import Carbon
 
     // MARK: - Convenience senders
 
-    @objc func keyStroke(_ mods: [String], _ key: Any?, _ app: HSApplication?) {
+    @objc func keyStroke(_ mods: JSArray<String>, _ key: Any?, _ app: HSApplication?) {
+        guard let mods = convertJSArguments("hs.eventtap.keyStroke()", { try mods.toArray(of: String.self, named: "mods") }) else { return }
         guard let keyCode = resolveKeyCode(key, caller: "keyStroke") else { return }
         PermissionsManager.shared.warnIfEventPostingDenied("hs.eventtap.keyStroke")
         let flags = CGEventFlags.from(modifierNames: mods)
@@ -1076,7 +1084,8 @@ import Carbon
 
     // MARK: - Hotkey binding
 
-    @objc func bindHotkey(_ mods: [String], _ key: Any?, _ onPressed: JSFunction, _ onReleased: JSFunction) -> HSEventTapHotkey? {
+    @objc func bindHotkey(_ mods: JSArray<String>, _ key: Any?, _ onPressed: JSFunction, _ onReleased: JSFunction) -> HSEventTapHotkey? {
+        guard let mods = convertJSArguments("hs.eventtap.bindHotkey()", { try mods.toArray(of: String.self, named: "mods") }) else { return nil }
         guard let (flags, deviceBits) = EventTapModifierMapper.parse(mods) else {
             AKError("hs.eventtap.bindHotkey: Invalid modifiers")
             return nil

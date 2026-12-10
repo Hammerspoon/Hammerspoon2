@@ -132,7 +132,7 @@ import AppKit
     /// ```js
     /// hs.windowfilter.allowedWindowRoles = [...hs.windowfilter.allowedWindowRoles, "AXFloatingWindow"]
     /// ```
-    @objc var allowedWindowRoles: [String] { get set }
+    @objc var allowedWindowRoles: JSArray<String> { get set }
 
     /// Focuses the nearest window to the right of the focused one, among those in
     /// `hs.windowfilter.currentSpaceFilter`, only considering windows within 45° of that direction
@@ -376,9 +376,12 @@ nonisolated enum HSWindowFilterModuleEvent: String, HSEventName {
         return filter
     }
 
-    @objc var allowedWindowRoles: [String] {
-        get { settings.allowedRoles.sorted() }
-        set { settings.allowedRoles = Set(newValue) }
+    @objc var allowedWindowRoles: JSArray<String> {
+        get { JSValue.bridging(settings.allowedRoles.sorted()) }
+        set {
+            guard let roles = convertJSArguments("hs.windowfilter", { try newValue.toArray(of: String.self, named: "allowedWindowRoles") }) else { return }
+            settings.allowedRoles = Set(roles)
+        }
     }
 
     // MARK: - Focusing

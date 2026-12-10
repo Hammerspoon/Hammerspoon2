@@ -56,7 +56,7 @@ import AppKit
     /// ```js
     /// hs.ui.textPrompt("Confirm?").buttons(["Yes", "No"]).show()
     /// ```
-    @objc func buttons(_ labels: [String]) -> HSUITextPrompt
+    @objc func buttons(_ labels: JSArray<String>) -> HSUITextPrompt
 
     /// Set the callback for button presses
     /// - Parameter callback: {(buttonIndex: number, inputText: string) => void} Function receiving the 0-based button index and the text the user entered
@@ -115,7 +115,8 @@ import AppKit
         return self
     }
 
-    @objc func buttons(_ labels: [String]) -> HSUITextPrompt {
+    @objc func buttons(_ labels: JSArray<String>) -> HSUITextPrompt {
+        guard let labels = convertJSArguments("HSUITextPrompt.buttons()", { try labels.toArray(of: String.self, named: "labels") }) else { return self }
         if !labels.isEmpty {
             self.buttons = labels
         }

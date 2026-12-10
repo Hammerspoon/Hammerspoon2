@@ -30,7 +30,7 @@ import Carbon
     ///     console.log("Hello!")
     /// }, null, () => console.log("still held"))
     /// ```
-    @objc func bind(_ mods: [String], _ key: Any?, _ onPressed: JSFunction, _ onReleased: JSFunction, _ onRepeat: JSFunction) -> HSHotkey?
+    @objc func bind(_ mods: JSArray<String>, _ key: Any?, _ onPressed: JSFunction, _ onReleased: JSFunction, _ onRepeat: JSFunction) -> HSHotkey?
 
     /// Get the mapping of key names to key codes that hotkeys use, following the current keyboard layout
     /// - Returns: A dictionary mapping key names to numeric key codes (the same as `hs.keycodes.map`)
@@ -66,7 +66,7 @@ import Carbon
     /// })
     /// hk.enable()
     /// ```
-    @objc func create(_ mods: [String], _ key: Any?, _ onPressed: JSFunction, _ onReleased: JSFunction, _ onRepeat: JSFunction) -> HSHotkey?
+    @objc func create(_ mods: JSArray<String>, _ key: Any?, _ onPressed: JSFunction, _ onReleased: JSFunction, _ onRepeat: JSFunction) -> HSHotkey?
 
     /// Get a list of all currently-enabled hotkeys
     /// - Returns: The enabled hotkeys
@@ -93,7 +93,7 @@ import Carbon
     /// ```js
     /// console.log(hs.hotkey.systemAssigned(["cmd","space"], "space"))
     /// ```
-    @objc func systemAssigned(_ mods: [String], _ key: Any?) -> [String: Any]?
+    @objc func systemAssigned(_ mods: JSArray<String>, _ key: Any?) -> [String: Any]?
 
     /// Check whether a key combination is available to be bound (i.e. not already claimed by macOS)
     /// - Parameters:
@@ -104,7 +104,7 @@ import Carbon
     /// ```js
     /// console.log(hs.hotkey.assignable(["cmd","shift"], "h"))
     /// ```
-    @objc func assignable(_ mods: [String], _ key: Any?) -> Bool
+    @objc func assignable(_ mods: JSArray<String>, _ key: Any?) -> Bool
 
     /// Disable and remove every hotkey currently bound to a key combination
     /// - Parameters:
@@ -114,7 +114,7 @@ import Carbon
     /// ```js
     /// hs.hotkey.deleteAll(["cmd","shift"], "h")
     /// ```
-    @objc func deleteAll(_ mods: [String], _ key: Any?)
+    @objc func deleteAll(_ mods: JSArray<String>, _ key: Any?)
 
     /// Disable every hotkey currently bound to a key combination, without removing them
     /// - Parameters:
@@ -124,7 +124,7 @@ import Carbon
     /// ```js
     /// hs.hotkey.disableAll(["cmd","shift"], "h")
     /// ```
-    @objc func disableAll(_ mods: [String], _ key: Any?)
+    @objc func disableAll(_ mods: JSArray<String>, _ key: Any?)
 
     /// {number} Duration in seconds for the on-screen toast shown when a hotkey with a
     /// `message` set fires. Default is 1.
@@ -243,7 +243,9 @@ import Carbon
 
     // MARK: - Hotkey binding
 
-    @objc func bind(_ mods: [String], _ key: Any?, _ onPressed: JSFunction, _ onReleased: JSFunction, _ onRepeat: JSFunction) -> HSHotkey? {
+    @objc func bind(_ mods: JSArray<String>, _ key: Any?, _ onPressed: JSFunction, _ onReleased: JSFunction, _ onRepeat: JSFunction) -> HSHotkey? {
+        guard let mods = convertJSArguments("hs.hotkey.bind()", { try mods.toArray(of: String.self, named: "mods") }) else { return nil }
+
         // bind() enables the hotkey immediately, so a hotkey with no callbacks at all would
         // silently claim the key combination and do nothing. Require at least one callback.
         // (create() stays permissive so callers can build a hotkey and assign callbacks later.)
@@ -252,7 +254,7 @@ import Carbon
             return nil
         }
 
-        guard let hotkey = create(mods, key, onPressed, onReleased, onRepeat) else { return nil }
+        guard let hotkey = makeHotkey(mods, key, onPressed, onReleased, onRepeat) else { return nil }
 
         guard hotkey.enable() else {
             AKError("hs.hotkey.bind(): failed to enable hotkey: " + mods.joined(separator: ",") + ", " + (KeyArgument(key)?.logDescription ?? "?"))
@@ -266,7 +268,12 @@ import Carbon
 
     // MARK: - Hotkey creation (without enabling)
 
-    @objc func create(_ mods: [String], _ key: Any?, _ onPressed: JSFunction, _ onReleased: JSFunction, _ onRepeat: JSFunction) -> HSHotkey? {
+    @objc func create(_ mods: JSArray<String>, _ key: Any?, _ onPressed: JSFunction, _ onReleased: JSFunction, _ onRepeat: JSFunction) -> HSHotkey? {
+        guard let mods = convertJSArguments("hs.hotkey.create()", { try mods.toArray(of: String.self, named: "mods") }) else { return nil }
+        return makeHotkey(mods, key, onPressed, onReleased, onRepeat)
+    }
+
+    private func makeHotkey(_ mods: [String], _ key: Any?, _ onPressed: JSFunction, _ onReleased: JSFunction, _ onRepeat: JSFunction) -> HSHotkey? {
         guard let modifierFlags = parseModifiers(mods) else {
             AKError("hs.hotkey.create: Invalid modifiers")
             return nil
@@ -323,7 +330,8 @@ import Carbon
             }
     }
 
-    @objc func systemAssigned(_ mods: [String], _ key: Any?) -> [String: Any]? {
+    @objc func systemAssigned(_ mods: JSArray<String>, _ key: Any?) -> [String: Any]? {
+        guard let mods = convertJSArguments("hs.hotkey.systemAssigned()", { try mods.toArray(of: String.self, named: "mods") }) else { return nil }
         guard let modifierFlags = parseModifiers(mods) else {
             AKError("hs.hotkey.systemAssigned: Invalid modifiers")
             return nil
@@ -356,7 +364,8 @@ import Carbon
         return nil
     }
 
-    @objc func assignable(_ mods: [String], _ key: Any?) -> Bool {
+    @objc func assignable(_ mods: JSArray<String>, _ key: Any?) -> Bool {
+        guard let mods = convertJSArguments("hs.hotkey.assignable()", { try mods.toArray(of: String.self, named: "mods") }) else { return false }
         guard let modifierFlags = parseModifiers(mods) else {
             AKError("hs.hotkey.assignable: Invalid modifiers")
             return false
@@ -376,11 +385,13 @@ import Carbon
         return true
     }
 
-    @objc func deleteAll(_ mods: [String], _ key: Any?) {
+    @objc func deleteAll(_ mods: JSArray<String>, _ key: Any?) {
+        guard let mods = convertJSArguments("hs.hotkey.deleteAll()", { try mods.toArray(of: String.self, named: "mods") }) else { return }
         forEachMatchingHotkey(mods, key) { $0.destroy() }
     }
 
-    @objc func disableAll(_ mods: [String], _ key: Any?) {
+    @objc func disableAll(_ mods: JSArray<String>, _ key: Any?) {
+        guard let mods = convertJSArguments("hs.hotkey.disableAll()", { try mods.toArray(of: String.self, named: "mods") }) else { return }
         forEachMatchingHotkey(mods, key) { $0.disable() }
     }
 

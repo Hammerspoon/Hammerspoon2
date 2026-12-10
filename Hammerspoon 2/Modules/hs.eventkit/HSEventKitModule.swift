@@ -73,7 +73,7 @@ import EventKit
     ///     console.error(err.message)
     /// }
     /// ```
-    @objc func events(_ start: Date, _ end: Date, _ calendarIDs: [String]?) -> [HSCalendarEvent]
+    @objc func events(_ start: Date, _ end: Date, _ calendarIDs: JSArray<String>?) -> [HSCalendarEvent]
 
     /// The events in a date range whose title, location, notes or URL contain some text
     /// (ignoring case), sorted by start date.
@@ -93,7 +93,7 @@ import EventKit
     ///     console.error(err.message)
     /// }
     /// ```
-    @objc func search(_ query: String, _ start: Date, _ end: Date, _ calendarIDs: [String]?) -> [HSCalendarEvent]
+    @objc func search(_ query: String, _ start: Date, _ end: Date, _ calendarIDs: JSArray<String>?) -> [HSCalendarEvent]
 
     /// The events that overlap today (from midnight to midnight, including any that have already
     /// finished), sorted by start date.
@@ -108,7 +108,7 @@ import EventKit
     ///     console.error(err.message)
     /// }
     /// ```
-    @objc func eventsToday(_ calendarIDs: [String]?) -> [HSCalendarEvent]
+    @objc func eventsToday(_ calendarIDs: JSArray<String>?) -> [HSCalendarEvent]
 
     /// The events that overlap tomorrow (from midnight to midnight), sorted by start date.
     /// - Parameter calendarIDs?: The `id`s of the calendars to search (default: all of them)
@@ -122,7 +122,7 @@ import EventKit
     ///     console.error(err.message)
     /// }
     /// ```
-    @objc func eventsTomorrow(_ calendarIDs: [String]?) -> [HSCalendarEvent]
+    @objc func eventsTomorrow(_ calendarIDs: JSArray<String>?) -> [HSCalendarEvent]
 
     /// The lists that hold reminders.
     ///
@@ -149,7 +149,7 @@ import EventKit
     /// ```js
     /// hs.eventkit.reminders().then(r => console.log(r.length + " reminders"))
     /// ```
-    @objc func reminders(_ listIDs: [String]?) -> JSPromise?
+    @objc func reminders(_ listIDs: JSArray<String>?) -> JSPromise?
 
     /// The reminders that haven't been completed, sorted by due date (those without one last),
     /// then by when they were created.
@@ -161,7 +161,7 @@ import EventKit
     ///     reminders.forEach(r => console.log(r.title + (r.dueDate ? " (due " + r.dueDate.toLocaleString() + ")" : "")))
     /// })
     /// ```
-    @objc func incompleteReminders(_ listIDs: [String]?) -> JSPromise?
+    @objc func incompleteReminders(_ listIDs: JSArray<String>?) -> JSPromise?
 
     /// The reminders that were completed during a date range, sorted by when they were completed.
     /// - Parameter start: The start of the range
@@ -173,7 +173,7 @@ import EventKit
     /// const weekAgo = new Date(Date.now() - 7 * 86400000)
     /// hs.eventkit.completedReminders(weekAgo, new Date()).then(r => console.log(r.length + " done this week"))
     /// ```
-    @objc func completedReminders(_ start: Date, _ end: Date, _ listIDs: [String]?) -> JSPromise?
+    @objc func completedReminders(_ start: Date, _ end: Date, _ listIDs: JSArray<String>?) -> JSPromise?
 
     /// The reminder with an identifier, such as one saved from a reminder's `id` earlier.
     /// - Parameter id: The reminder's `id`
@@ -280,23 +280,27 @@ import EventKit
         }
     }
 
-    @objc func events(_ start: Date, _ end: Date, _ calendarIDs: [String]?) -> [HSCalendarEvent] {
+    @objc func events(_ start: Date, _ end: Date, _ calendarIDs: JSArray<String>?) -> [HSCalendarEvent] {
+        guard let calendarIDs = convertJSArguments("hs.eventkit.events()", { try calendarIDs?.toOptionalArray(of: String.self, named: "calendarIDs") }) else { return [] }
         guard checkAccess("events") else { return [] }
         return fetch(start, end, calendarIDs)
     }
 
-    @objc func search(_ query: String, _ start: Date, _ end: Date, _ calendarIDs: [String]?) -> [HSCalendarEvent] {
+    @objc func search(_ query: String, _ start: Date, _ end: Date, _ calendarIDs: JSArray<String>?) -> [HSCalendarEvent] {
+        guard let calendarIDs = convertJSArguments("hs.eventkit.search()", { try calendarIDs?.toOptionalArray(of: String.self, named: "calendarIDs") }) else { return [] }
         guard checkAccess("search") else { return [] }
         return fetch(start, end, calendarIDs) { HSCalendarEvent.event($0, matches: query) }
     }
 
-    @objc func eventsToday(_ calendarIDs: [String]?) -> [HSCalendarEvent] {
+    @objc func eventsToday(_ calendarIDs: JSArray<String>?) -> [HSCalendarEvent] {
+        guard let calendarIDs = convertJSArguments("hs.eventkit.eventsToday()", { try calendarIDs?.toOptionalArray(of: String.self, named: "calendarIDs") }) else { return [] }
         guard checkAccess("eventsToday") else { return [] }
         let day = Self.day(offsetFromToday: 0)
         return fetch(day.start, day.end, calendarIDs)
     }
 
-    @objc func eventsTomorrow(_ calendarIDs: [String]?) -> [HSCalendarEvent] {
+    @objc func eventsTomorrow(_ calendarIDs: JSArray<String>?) -> [HSCalendarEvent] {
+        guard let calendarIDs = convertJSArguments("hs.eventkit.eventsTomorrow()", { try calendarIDs?.toOptionalArray(of: String.self, named: "calendarIDs") }) else { return [] }
         guard checkAccess("eventsTomorrow") else { return [] }
         let day = Self.day(offsetFromToday: 1)
         return fetch(day.start, day.end, calendarIDs)
@@ -311,20 +315,23 @@ import EventKit
         }
     }
 
-    @objc func reminders(_ listIDs: [String]?) -> JSPromise? {
-        fetchReminders("reminders", listIDs, sortedBy: Self.dueOrder) { store, lists in
+    @objc func reminders(_ listIDs: JSArray<String>?) -> JSPromise? {
+        guard let listIDs = convertJSArguments("hs.eventkit.reminders()", { try listIDs?.toOptionalArray(of: String.self, named: "listIDs") }) else { return nil }
+        return fetchReminders("reminders", listIDs, sortedBy: Self.dueOrder) { store, lists in
             store.predicateForReminders(in: lists)
         }
     }
 
-    @objc func incompleteReminders(_ listIDs: [String]?) -> JSPromise? {
-        fetchReminders("incompleteReminders", listIDs, sortedBy: Self.dueOrder) { store, lists in
+    @objc func incompleteReminders(_ listIDs: JSArray<String>?) -> JSPromise? {
+        guard let listIDs = convertJSArguments("hs.eventkit.incompleteReminders()", { try listIDs?.toOptionalArray(of: String.self, named: "listIDs") }) else { return nil }
+        return fetchReminders("incompleteReminders", listIDs, sortedBy: Self.dueOrder) { store, lists in
             store.predicateForIncompleteReminders(withDueDateStarting: nil, ending: nil, calendars: lists)
         }
     }
 
-    @objc func completedReminders(_ start: Date, _ end: Date, _ listIDs: [String]?) -> JSPromise? {
-        fetchReminders("completedReminders", listIDs, sortedBy: Self.completionOrder) { store, lists in
+    @objc func completedReminders(_ start: Date, _ end: Date, _ listIDs: JSArray<String>?) -> JSPromise? {
+        guard let listIDs = convertJSArguments("hs.eventkit.completedReminders()", { try listIDs?.toOptionalArray(of: String.self, named: "listIDs") }) else { return nil }
+        return fetchReminders("completedReminders", listIDs, sortedBy: Self.completionOrder) { store, lists in
             store.predicateForCompletedReminders(withCompletionDateStarting: start, ending: end, calendars: lists)
         }
     }

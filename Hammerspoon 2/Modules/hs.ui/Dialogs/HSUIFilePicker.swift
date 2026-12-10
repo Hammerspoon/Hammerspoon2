@@ -101,7 +101,7 @@ import UniformTypeIdentifiers
     /// ```js
     /// hs.ui.filePicker().allowedFileTypes(["txt", "md"]).show()
     /// ```
-    @objc func allowedFileTypes(_ types: [String]) -> HSUIFilePicker
+    @objc func allowedFileTypes(_ types: JSArray<String>) -> HSUIFilePicker
 
     /// Set whether to resolve symbolic links
     /// - Parameter value: true to resolve aliases (default: true)
@@ -186,7 +186,8 @@ import UniformTypeIdentifiers
         return self
     }
 
-    @objc func allowedFileTypes(_ types: [String]) -> HSUIFilePicker {
+    @objc func allowedFileTypes(_ types: JSArray<String>) -> HSUIFilePicker {
+        guard let types = convertJSArguments("HSUIFilePicker.allowedFileTypes()", { try types.toArray(of: String.self, named: "types") }) else { return self }
         self.allowedFileTypes = types.isEmpty ? nil : types
         return self
     }

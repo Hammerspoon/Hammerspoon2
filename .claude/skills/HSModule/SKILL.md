@@ -356,8 +356,8 @@ The HSFooModuleAPI protocol should observe the following rules:
 | `JSValue` (string)  | `String` or `String?`   |
 | `JSValue` (number)  | `Int`, `Double`, etc.   |
 | `JSValue` (boolean) | `Bool`                  |
-| `JSValue` (array)   | `[String]`, `[Any]`, etc. |
-| `JSValue` (object)  | `[String: Any]`         |
+| `JSValue` (array)   | `JSArray<String>`, `JSArray<Int>`, `[Any]`, etc. |
+| `JSValue` (object)  | `[String: Any]`, `JSDictionary<String>`, etc. |
 
 `JSValue` is only acceptable for JavaScript **function callbacks** (there is no concrete Swift type for a JS function). Examples where `JSValue` is correct:
 
@@ -369,6 +369,32 @@ The HSFooModuleAPI protocol should observe the following rules:
 
 Binary data is the other exception: JSExport has no bridging for typed arrays, so a `Uint8Array`/`ArrayBuffer` parameter is a `JSValue` read with `typedArrayBytes`, and a `Uint8Array` return is a `JSValue?` built with `JSContext.makeUint8Array` (both in `Engine/Types/JSTypedArray.swift`), with a `{Uint8Array | ArrayBuffer}` / `{Uint8Array | null}` hint in the docstring. The same goes for an object or array whose values can be binary (e.g. `hs.pasteboard.writeItems()`): `[String: Any]` would mangle the typed arrays, so take a `JSValue` and read its keys with `ownEnumerableKeys` (`Engine/JSValueOwnKeys.swift`), not by calling `Object.keys`.
 
+### Never use typed Swift collections for parameters or settable properties
+
+A parameter or settable property typed as a Swift collection of anything but `Any` (`[String]`, `[Int]`, `[String: String]`, `[[String: Any]]`, `Set<String>`, ...) **aborts the whole app** when a script passes the wrong element type: JavaScriptCore converts whatever it's given into an `NSArray`/`NSDictionary`, and Swift's bridging force-casts each element. A script can't catch that, and a config that does it at load time crashes Hammerspoon on every launch (this happened with `hs.task.create(path, callback, args)`, v1's argument order).
+
+Declare them with the `JSArray<Element>` / `JSDictionary<Value>` aliases from `Engine/JSCollectionArguments.swift` instead. They're plain `JSValue`s to JavaScriptCore, and the docs pipeline documents them as `[Element]` / `[String: Value]`, so docs and TypeScript are unaffected. Convert them as the first thing the member does, inside `convertJSArguments`, which throws a catchable error into the script (prefixed with the member's name) and returns nil on a mismatch:
+
+```swift
+@objc func create(_ path: String, _ arguments: JSArray<String>, _ environment: JSDictionary<String>?) -> HSTask? {
+    guard case let (arguments, environment)? = convertJSArguments("hs.task.create()", {
+        (try arguments.toArray(of: String.self, named: "arguments"),
+         try environment?.toOptionalDictionary(of: String.self, named: "environment"))
+    }) else { return nil }
+    // arguments is [String], environment is [String: String]?
+}
+
+@objc var flags: JSArray<String> {   // a settable property: the getter bridges the Swift value back
+    get { JSValue.bridging(flagNames) }
+    set {
+        guard let names = convertJSArguments("HSEventTapEvent", { try newValue.toArray(of: String.self, named: "flags") }) else { return }
+        flagNames = names
+    }
+}
+```
+
+`[Any]`, `[String: Any]` and return types are safe (their casts can't fail, or only go Swift → JS). `npm run docs:test` (`scripts/check-bridged-collections.js`) fails on any other typed collection.
+
 If a parameter needs to accept two different concrete types (e.g. a string OR an array), do not reach for `JSValue` — instead split into two separate methods with descriptive names:
 
 ```swift
@@ -377,7 +403,7 @@ If a parameter needs to accept two different concrete types (e.g. a string OR an
 
 // GOOD — clear types, two separate entry points
 @objc func findMenuItemByName(_ name: String) -> [String: Any]?
-@objc func findMenuItemByPath(_ path: [String]) -> [String: Any]?
+@objc func findMenuItemByPath(_ path: JSArray<String>) -> [String: Any]?
 ```
 
 ### Bool parameters default to false when omitted

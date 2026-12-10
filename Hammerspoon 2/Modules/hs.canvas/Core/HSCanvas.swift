@@ -255,7 +255,7 @@ import SwiftUI
     /// ```js
     /// c.behaviorList(["canJoinAllSpaces", "stationary"])
     /// ```
-    @objc func behaviorList(_ names: [String]) -> HSCanvas
+    @objc func behaviorList(_ names: JSArray<String>) -> HSCanvas
 
     /// Set the window's Spaces/Exposé collection behavior to a raw bitmask
     ///
@@ -305,7 +305,7 @@ import SwiftUI
     /// ```js
     /// c.appendElements([{ type: "circle", action: "fill", fillColor: { alpha: 1 } }])
     /// ```
-    @objc func appendElements(_ elements: [[String: Any]]) -> HSCanvas
+    @objc func appendElements(_ elements: JSArray<[String: Any]>) -> HSCanvas
 
     /// Insert an element at a specific index
     /// - Parameters:
@@ -336,7 +336,7 @@ import SwiftUI
     /// - Parameter elements: {HSCanvasElement[]} The new full element list
     /// - Returns: Self for chaining
     /// - Throws: true
-    @objc func replaceElements(_ elements: [[String: Any]]) -> HSCanvas
+    @objc func replaceElements(_ elements: JSArray<[String: Any]>) -> HSCanvas
 
     /// The number of elements on the canvas
     /// - Returns: The current element count
@@ -1009,8 +1009,9 @@ import SwiftUI
         return setBehavior(value)
     }
 
-    @objc func behaviorList(_ names: [String]) -> HSCanvas {
-        setBehavior(WindowCollectionBehavior.combining(names, caller: "hs.canvas"))
+    @objc func behaviorList(_ names: JSArray<String>) -> HSCanvas {
+        guard let names = convertJSArguments("HSCanvas.behaviorList()", { try names.toArray(of: String.self, named: "names") }) else { return self }
+        return setBehavior(WindowCollectionBehavior.combining(names, caller: "hs.canvas"))
     }
 
     @objc func behaviorValue(_ value: Int) -> HSCanvas {
@@ -1050,7 +1051,14 @@ import SwiftUI
 
     // MARK: - Element management
 
-    @objc func appendElements(_ elements: [[String: Any]]) -> HSCanvas {
+    @objc func appendElements(_ elements: JSArray<[String: Any]>) -> HSCanvas {
+        guard let elements = convertJSArguments("HSCanvas.appendElements()", { try elements.toArray(of: [String: Any].self, named: "elements") }) else { return self }
+        return appendElements(elements)
+    }
+
+    /// Appends already-converted elements, for Swift callers
+    @discardableResult
+    func appendElements(_ elements: [[String: Any]]) -> HSCanvas {
         if rejectIfDestroyed("appendElements") { return self }
         elements.forEach { CanvasElementDrawing.warnAboutInvalidAttributes($0, caller: "appendElements") }
         elementStore.append(elements)
@@ -1093,7 +1101,8 @@ import SwiftUI
         return self
     }
 
-    @objc func replaceElements(_ elements: [[String: Any]]) -> HSCanvas {
+    @objc func replaceElements(_ elements: JSArray<[String: Any]>) -> HSCanvas {
+        guard let elements = convertJSArguments("HSCanvas.replaceElements()", { try elements.toArray(of: [String: Any].self, named: "elements") }) else { return self }
         if rejectIfDestroyed("replaceElements") { return self }
         elements.forEach { CanvasElementDrawing.warnAboutInvalidAttributes($0, caller: "replaceElements") }
         elementStore.replaceAll(elements)
