@@ -69,17 +69,21 @@ final class WindowStore {
     /// Keeps a subscriber's handler registered until it's cancelled or released
     final class Subscription {
         fileprivate weak var store: WindowStore?
+        /// Never reused, unlike an object's address, so a change queued for a cancelled
+        /// subscription can't reach a later one
+        fileprivate let id: Int
 
-        fileprivate init(store: WindowStore) {
+        fileprivate init(store: WindowStore, id: Int) {
             self.store = store
+            self.id = id
         }
 
         isolated deinit {
-            store?.unsubscribe(ObjectIdentifier(self))
+            store?.unsubscribe(id)
         }
 
         func cancel() {
-            store?.unsubscribe(ObjectIdentifier(self))
+            store?.unsubscribe(id)
         }
     }
 
@@ -150,13 +154,16 @@ final class WindowStore {
     }
 
     /// Something for subscribers, waiting to be handed to them
+    /// Something for subscribers, waiting to be handed to them: the subscriptions it's for are
+    /// those there were when it happened, and it's only handed to those still there
     private enum Outgoing {
-        case change(Change, handlers: [Handler])
-        case inaccessible(NSRunningApplication, handlers: [InaccessibleHandler])
+        case change(Change, subscriptions: [Int])
+        case inaccessible(NSRunningApplication, subscriptions: [Int])
     }
 
-    private var handlers: [ObjectIdentifier: Handler] = [:]
-    private var inaccessibleHandlers: [ObjectIdentifier: InaccessibleHandler] = [:]
+    private var handlers: [Int: Handler] = [:]
+    private var inaccessibleHandlers: [Int: InaccessibleHandler] = [:]
+    private var nextSubscriptionID = 0
     private var workspaceObservers: [any NSObjectProtocol] = []
     private var screenObserver: (any NSObjectProtocol)?
     private var applicationsSubscription: RunningApplicationsMonitor.Subscription?
@@ -197,6 +204,10 @@ final class WindowStore {
     private var isFlushing = false
     private var isFlushScheduled = false
 
+    /// Scans waiting to look again for windows of applications that were too busy to answer, and
+    /// how many times each has been too busy in a row
+    private var busyRescans: [pid_t: (task: Task<Void, Never>, attempts: Int)] = [:]
+
     /// Pending work: per-window settle delays, the Space-change refresh, the sweep and the poll
     private var settleTasks: [Int: Task<Void, Never>] = [:]
     /// Windows that couldn't be read on their last refresh, and how many times that's happened
@@ -220,8 +231,8 @@ final class WindowStore {
 
     /// Registers `handler` for every window change, starting to watch windows if nothing was
     func subscribe(_ handler: @escaping Handler) -> Subscription {
-        let subscription = Subscription(store: self)
-        handlers[ObjectIdentifier(subscription)] = handler
+        let subscription = makeSubscription()
+        handlers[subscription.id] = handler
         startIfNeeded()
         return subscription
     }
@@ -230,20 +241,25 @@ final class WindowStore {
     /// on (the ones already known are in `inaccessibleApplications()`), starting to watch windows
     /// if nothing was
     func subscribeToInaccessibleApplications(_ handler: @escaping InaccessibleHandler) -> Subscription {
-        let subscription = Subscription(store: self)
-        inaccessibleHandlers[ObjectIdentifier(subscription)] = handler
+        let subscription = makeSubscription()
+        inaccessibleHandlers[subscription.id] = handler
         startIfNeeded()
         return subscription
     }
 
-    private func unsubscribe(_ id: ObjectIdentifier) {
+    private func makeSubscription() -> Subscription {
+        nextSubscriptionID += 1
+        return Subscription(store: self, id: nextSubscriptionID)
+    }
+
+    private func unsubscribe(_ id: Int) {
         handlers.removeValue(forKey: id)
         inaccessibleHandlers.removeValue(forKey: id)
     }
 
     private func deliver(_ change: Change) {
         guard !handlers.isEmpty else { return }
-        outbox.append(.change(change, handlers: Array(handlers.values)))
+        outbox.append(.change(change, subscriptions: Array(handlers.keys)))
     }
 
     /// Hands subscribers what's waiting for them. Not while already doing so: a subscriber that
@@ -255,13 +271,14 @@ final class WindowStore {
         defer { isFlushing = false }
         while !outbox.isEmpty {
             switch outbox.removeFirst() {
-            case let .change(change, handlers):
-                for handler in handlers {
-                    handler(change)
+            case let .change(change, subscriptions):
+                // Looked up each time: an earlier handler may have cancelled a later subscription
+                for id in subscriptions {
+                    handlers[id]?(change)
                 }
-            case let .inaccessible(app, handlers):
-                for handler in handlers {
-                    handler(app)
+            case let .inaccessible(app, subscriptions):
+                for id in subscriptions {
+                    inaccessibleHandlers[id]?(app)
                 }
             }
         }
@@ -301,7 +318,7 @@ final class WindowStore {
         inaccessibleApps[pid] = app
         AKDebug("WindowStore: \(app.localizedName ?? "PID \(pid)") has turned Accessibility off; not asking again until it quits")
         guard announce, !inaccessibleHandlers.isEmpty else { return }
-        outbox.append(.inaccessible(app, handlers: Array(inaccessibleHandlers.values)))
+        outbox.append(.inaccessible(app, subscriptions: Array(inaccessibleHandlers.keys)))
     }
 
     // MARK: - Asking for windows
@@ -521,8 +538,14 @@ final class WindowStore {
         case .gaveUp(let pid):
             // Watching it is tried again if it's activated
             dropWorker(pid)
-        case let .scanned(pid, found, focusedID, announce, _):
+        case let .scanned(pid, found, focusedID, announce, isBusy):
             guard apps[pid] != nil else { return }
+            if isBusy {
+                // Nothing could be looked for, so look again once it may answer
+                scheduleRescan(of: pid)
+                return
+            }
+            busyRescans.removeValue(forKey: pid)?.task.cancel()
             if pid == activePID, let focusedID {
                 setFocusedWindow(focusedID)
             }
@@ -654,7 +677,23 @@ final class WindowStore {
         return barrier(worker)
     }
 
+    /// Looks for an application's windows again after a scan it was too busy to answer, backing
+    /// off from one second to 30 while it stays busy. Windows looked for meanwhile stay looked
+    /// for, so asking for windows doesn't wait on it each time.
+    private func scheduleRescan(of pid: pid_t) {
+        let attempts = (busyRescans[pid]?.attempts ?? 0) + 1
+        busyRescans[pid]?.task.cancel()
+        let delay = min(30, 1 << min(attempts - 1, 5))
+        let task = Task { [weak self] in
+            try? await Task.sleep(for: .seconds(delay))
+            guard !Task.isCancelled, let self, let worker = self.workers[pid], self.apps[pid] != nil else { return }
+            worker.scan(announce: true, probing: self.probeTargets(of: pid, in: WindowServerSnapshot.current()))
+        }
+        busyRescans[pid] = (task, attempts)
+    }
+
     private func dropWorker(_ pid: pid_t) {
+        busyRescans.removeValue(forKey: pid)?.task.cancel()
         workers.removeValue(forKey: pid)?.stop()
         runningApps.removeValue(forKey: pid)
         lookedFor.removeValue(forKey: pid)
