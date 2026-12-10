@@ -24,8 +24,7 @@
     "noImplicitReturns": true,
     "noFallthroughCasesInSwitch": true,
 
-    // Module resolution
-    "moduleResolution": "node",
+    // Module interop
     "esModuleInterop": true,
     "allowSyntheticDefaultImports": true,
     "resolveJsonModule": true,
@@ -41,10 +40,12 @@
     "types": []
   },
 
-  // Include your TypeScript config files
+  // Include your TypeScript config files (and the hammerspoon.d.ts symlinked next to them), and
+  // the type declarations of any installed Spoons that ship them
   "include": [
     "*.ts",
-    "src/**/*.ts"
+    "src/**/*.ts",
+    "Spoons/*/init.d.ts"
   ],
 
   // Exclude output and dependencies

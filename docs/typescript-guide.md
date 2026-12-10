@@ -54,7 +54,8 @@ ln -s "/Applications/Hammerspoon 2.app/Contents/Resources/hammerspoon.d.ts" hamm
 
 Then save [tsconfig.example.json](../tsconfig.example.json) as `tsconfig.json` in the same
 directory. Its `"*.ts"` include pattern picks up the symlinked `hammerspoon.d.ts`
-automatically.
+automatically, and `"Spoons/*/init.d.ts"` picks up the type declarations of any Spoons you've
+installed (see [Spoons](#spoons)).
 
 Everything `hammerspoon.d.ts` declares is also browsable as rendered documentation, in actual
 TypeScript syntax rather than the API reference's JS-flavored view — useful for seeing the
@@ -67,7 +68,7 @@ and `strict` mode on. Point its `include` at wherever your `.ts` files actually 
 
 ```json
 {
-  "include": ["*.ts", "src/**/*.ts"]
+  "include": ["*.ts", "src/**/*.ts", "Spoons/*/init.d.ts"]
 }
 ```
 
@@ -177,6 +178,25 @@ Note the plain `export`/no-`import` mix here: `window-management.ts` uses TypeSc
 shape `require()` expects), while anything reaching into `hs` itself needs no import at all —
 `hammerspoon.d.ts` declares those as ambient globals, available everywhere once it's on your
 TypeScript `include`/`files` list.
+
+## Spoons
+
+Installed Spoons that ship type declarations (an `init.d.ts`, which Spoons made from
+[Spoons2Template](https://github.com/Hammerspoon/Spoons2Template) do) are typed as well, once
+`Spoons/*/init.d.ts` is in your `include`:
+
+```typescript
+hs.spoons.use("Greeter", {
+    config: { mesage: "Time for a break!" },
+    //        ~~~~~~ 'mesage' does not exist... Did you mean 'message'?
+    hotkeys: "default",
+})
+hs.spoons.Greeter.show()
+```
+
+A Spoon without declarations is still usable through the object `hs.spoons.load()` returns,
+just without the checks. The [Spoons guide](spoons-guide.html#spoons-and-typescript) covers
+both using typed Spoons and writing your own in TypeScript.
 
 ## Editor setup
 

@@ -30,6 +30,146 @@ const NAMES_NOT_DECLARABLE_IN_NAMESPACE = new Set([
 ]);
 
 /**
+ * The types of a Spoon, for hs.spoons. A Spoon is whatever its init.js exports, so there's no
+ * Swift type to document: instead, a Spoon that ships an init.d.ts (as Spoons made from the
+ * Spoons2Template repository do) adds itself to the HSSpoons interface with `declare global`,
+ * and hs.spoons.load() and use() return the Spoon they're given the name of.
+ */
+const SPOON_DECLARATIONS = `/**
+ * What every loaded Spoon has: the details \`hs.spoons.load()\` sets on it from its \`spoon.json\`.
+ */
+interface HSSpoon {
+    /** The Spoon's name */
+    readonly name: string;
+    /** Who wrote the Spoon */
+    readonly author: string;
+    /** The Spoon's version */
+    readonly version: string;
+    /** What the Spoon does */
+    readonly description: string;
+}
+
+/**
+ * A hotkey for one of a Spoon's actions, as \`[mods, key, message]\` or \`{ mods, key, message }\`.
+ * \`message\` is optional: a string is shown when the hotkey is pressed, and \`true\` shows the
+ * action's own message.
+ */
+type HSSpoonHotkey = [mods: string[], key: string | number, message?: string | boolean] | { mods: string[]; key: string | number; message?: string | boolean };
+
+/**
+ * The methods \`hs.spoons.load()\` gives a Spoon that exports \`bindings\`, whose actions are \`Action\`.
+ */
+interface HSSpoonHotkeyMethods<Action extends string> {
+    /**
+     * Binds hotkeys to the Spoon's actions. A hotkey of \`null\` or \`false\` unbinds the action's hotkey.
+     * @param mapping The hotkey for each action, keyed by the action's name
+     * @returns The Spoon, so calls can be chained
+     */
+    bindHotkeys(mapping: { [A in Action]?: HSSpoonHotkey | null | false }): this;
+
+    /**
+     * Unbinds the hotkeys of some or all of the Spoon's actions.
+     * @param actions The actions whose hotkeys to unbind, or all of them if it's left out
+     * @returns The Spoon, so calls can be chained
+     */
+    unbindHotkeys(actions?: Action[]): this;
+}
+
+/**
+ * The Spoon whose init.js exports \`Exports\`, once \`hs.spoons.load()\` has loaded it. A Spoon's
+ * init.d.ts registers itself as \`HSSpoons[name]: HSSpoonOf<typeof its exports>\`.
+ */
+type HSSpoonOf<Exports> = HSSpoon & (Exports extends { bindings: infer Bindings }
+    ? Omit<Exports, keyof HSSpoon | "bindHotkeys" | "unbindHotkeys"> & HSSpoonHotkeyMethods<Extract<keyof Bindings, string>>
+    : Omit<Exports, keyof HSSpoon>);
+
+/**
+ * The Spoons that ship type declarations, keyed by name. Each Spoon's init.d.ts adds itself, with
+ * \`declare global { interface HSSpoons { Name: HSSpoonOf<...> } }\`, so including \`Spoons/*\\/init.d.ts\`
+ * in your tsconfig.json types \`hs.spoons.load("Name")\`, \`hs.spoons.use("Name", ...)\` and
+ * \`hs.spoons.Name\`.
+ */
+interface HSSpoons {}
+
+/**
+ * A Spoon that doesn't ship type declarations: its details, and anything else.
+ */
+type HSUntypedSpoon = HSSpoon & { [property: string]: any };
+
+/**
+ * The Spoon named \`Name\`: its declared type if it ships one, or else \`HSUntypedSpoon\`.
+ */
+type HSSpoonNamed<Name extends string> = Name extends keyof HSSpoons ? HSSpoons[Name] : HSUntypedSpoon;
+
+/**
+ * The settings \`hs.spoons.use()\`'s \`config\` can set on the Spoon named \`Name\`: the properties it
+ * exports that aren't methods.
+ */
+type HSSpoonConfig<Name extends string> = Name extends keyof HSSpoons
+    ? { [K in keyof HSSpoons[Name] as K extends keyof HSSpoon ? never : HSSpoons[Name][K] extends (...args: any[]) => any ? never : K]?: HSSpoons[Name][K] }
+    : Record<string, any>;
+
+/**
+ * The hotkeys \`hs.spoons.use()\`'s \`hotkeys\` can bind for the Spoon named \`Name\`: what its
+ * \`bindHotkeys()\` takes.
+ */
+type HSSpoonHotkeys<Name extends string> = Name extends keyof HSSpoons
+    ? (HSSpoons[Name] extends { bindHotkeys(mapping: infer Mapping): any } ? Mapping : Record<string, any>)
+    : Record<string, any>;
+
+`;
+
+/**
+ * TypeScript-only additions to modules whose types their doc comments can't express:
+ * `declarations` go before the module, and each of `methods` can have `typeParameters`, and
+ * replace the types of parameters (`params`), of an object parameter's fields (`fields`), and of
+ * what it returns (`returns`).
+ */
+const MODULE_TYPESCRIPT_EXTRAS = {
+    'hs.spoons': {
+        declarations: SPOON_DECLARATIONS,
+        methods: {
+            load: {
+                typeParameters: 'Name extends string',
+                params: { name: 'Name' },
+                returns: 'HSSpoonNamed<Name>',
+            },
+            use: {
+                typeParameters: 'Name extends string',
+                params: { name: 'Name' },
+                fields: {
+                    options: {
+                        config: 'HSSpoonConfig<Name>',
+                        hotkeys: 'HSSpoonHotkeys<Name> | "default"',
+                        fn: '(spoon: HSSpoonNamed<Name>) => void',
+                    },
+                },
+                returns: 'Promise<HSSpoonNamed<Name> | null>',
+            },
+        },
+    },
+};
+
+/**
+ * A module's method with its TypeScript-only extras (see MODULE_TYPESCRIPT_EXTRAS) applied: its
+ * replaced parameter and field types become `tsType`s, which win over the Swift-derived types.
+ */
+function methodWithExtras(method, extras) {
+    if (!extras) return method;
+    return {
+        ...method,
+        params: (method.params || []).map(p => {
+            const fields = extras.fields?.[p.name];
+            return {
+                ...p,
+                tsType: extras.params?.[p.name] ?? p.tsType,
+                fields: fields && p.fields ? p.fields.map(f => ({ ...f, tsType: fields[f.name] ?? f.tsType })) : p.fields,
+            };
+        }),
+    };
+}
+
+/**
  * Whether every member of a module can be declared in a `declare namespace` block. A module
  * with a member that can't be is declared as an interface instead, whose members can have any
  * name.
@@ -207,11 +347,15 @@ function generateModuleDefinitions(moduleData) {
     // interface, and the module a constant of that type in its parent namespace
     const fitsNamespace = moduleFitsNamespace(moduleData);
     const interfaceName = moduleInterfaceName(moduleData.name);
+    const moduleExtras = MODULE_TYPESCRIPT_EXTRAS[moduleData.name];
+    output += moduleExtras?.declarations ?? '';
     output += moduleDoc;
     output += fitsNamespace ? `declare namespace ${moduleData.name} {\n` : `interface ${interfaceName} {\n`;
 
     // Module methods
-    for (const method of moduleData.methods || []) {
+    for (const documentedMethod of moduleData.methods || []) {
+        const extras = moduleExtras?.methods?.[documentedMethod.name];
+        const method = methodWithExtras(documentedMethod, extras);
         output += `    /**\n`;
         if (method.description) {
             output += docCommentLines(method.description, '     ');
@@ -239,16 +383,18 @@ function generateModuleDefinitions(moduleData) {
             return paramDeclaration(p, '    ', method.source === 'swift');
         }).join(', ');
 
+        const documentedReturnType = method.source === 'swift' ? swiftTypeToTS(method.returns?.type, method.returns?.promiseType) : method.returns?.type;
         const returnType = method.returns
-            ? returnDeclaration(method.returns, method.source === 'swift' ? swiftTypeToTS(method.returns.type, method.returns.promiseType) : method.returns.type, '    ')
+            ? returnDeclaration(method.returns, extras?.returns ?? documentedReturnType, '    ')
             : 'void';
+        const typeParameters = extras?.typeParameters ? `<${extras.typeParameters}>` : '';
 
         // In an interface, a bare `new(...)` is a construct signature, not a method named `new`,
         // so the names that don't fit a namespace are quoted there
         const interfaceMethodName = NAMES_NOT_DECLARABLE_IN_NAMESPACE.has(method.name) ? `"${method.name}"` : method.name;
         output += fitsNamespace
-            ? `    function ${method.name}(${params}): ${returnType};\n\n`
-            : `    ${interfaceMethodName}(${params}): ${returnType};\n\n`;
+            ? `    function ${method.name}${typeParameters}(${params}): ${returnType};\n\n`
+            : `    ${interfaceMethodName}${typeParameters}(${params}): ${returnType};\n\n`;
     }
 
     // Module properties

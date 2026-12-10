@@ -214,6 +214,10 @@ Greeter/
   init.js
 ```
 
+It can also hold anything else it needs, such as more `.js` files for `init.js` to `require()`,
+images, or an `init.d.ts` that gives configs written in TypeScript its types (see
+[Spoons and TypeScript](#spoons-and-typescript)).
+
 **`spoon.json`** carries the Spoon's identity. All four fields are required and must be
 non-empty, or `hs.spoons.load()` refuses to load it:
 
@@ -634,6 +638,126 @@ A few things to know:
 
 `hs.spoons.load("Greeter", { path: "..." })` does the same for a Spoon you load yourself.
 
+## Spoons and TypeScript
+
+If your config is written in TypeScript (see the [TypeScript guide](typescript-guide.html)),
+Spoons that ship type declarations are typed too. A Spoon's declarations are an `init.d.ts`
+next to its `init.js`, and the [example tsconfig.json](../tsconfig.example.json) already
+includes every installed Spoon's:
+
+```json
+{
+  "include": ["*.ts", "src/**/*.ts", "Spoons/*/init.d.ts"]
+}
+```
+
+`hs.spoons.load()`, `hs.spoons.use()` and `hs.spoons.<name>` then know the Spoon's settings,
+methods and hotkey actions, so mistakes are caught when you compile, not when your config runs:
+
+```typescript
+const greeter = hs.spoons.load("Greeter")
+greeter.show()                                     // autocompleted, with its documentation
+console.log(hs.spoons.Greeter.version)
+
+hs.spoons.use("Greeter", {
+    config: { message: "Time for a break!", intervl: 1800 },
+    //                                      ~~~~~~~ 'intervl' does not exist... Did you mean 'interval'?
+    hotkeys: { show: [["cmd", "alt"], "g"] },      // only the Spoon's own actions
+})
+```
+
+A Spoon without declarations still works, with fewer checks: `load()` and `use()` give you an
+object with the Spoon's `name`, `author`, `version` and `description`, and anything else
+unchecked. TypeScript doesn't know it's on `hs.spoons` either, so use the object `load()`
+returns, rather than `hs.spoons.<name>`.
+
+Spoons install their declarations along with everything else, so `hs.spoons.update()` keeps
+them up to date too.
+
+### Shipping type declarations with your Spoon
+
+The easiest way is to start from [Spoons2Template](#starting-from-the-template), whose
+`npm run build` writes each Spoon's `init.d.ts` for you, from its code and its `/** */`
+comments: the types of settings come from their defaults (or a JSDoc `@type`), and the types
+of methods from their `@param` and `@returns` tags. A few JSDoc tags make them more useful:
+
+```js
+const greeter = module.exports = {
+    /**
+     * Suggested hotkeys, which users can bind with `hotkeys: "default"`.
+     * @satisfies {Record<string, HSSpoonHotkey>}
+     */
+    defaultHotkeys: { show: [["cmd", "alt"], "g"] },
+    show,
+}
+
+/**
+ * Shows a greeting.
+ * @returns {typeof greeter} The Spoon, so calls can be chained
+ */
+function show() { /* ... */ return greeter }
+```
+
+To write `init.d.ts` without the template, have TypeScript's `tsc` generate declarations from
+`init.js`, giving it Hammerspoon 2's `hammerspoon.d.ts` too, so it knows `hs` and types such as
+`HSSpoonHotkey` (`tsc --allowJs --declaration --emitDeclarationOnly --lib es2025 init.js hammerspoon.d.ts`,
+where `--lib es2025` leaves out the web browser types, whose `console` clashes with Hammerspoon 2's),
+or write them by hand. Either way, end it with a block that adds the Spoon to the `HSSpoons`
+interface, which is what `hs.spoons` looks Spoons up in. Use the name from `init.d.ts`'s
+`export =` line in place of `_exports`: `tsc` calls what `module.exports` is set to `_exports`
+for a Spoon written in JavaScript, and keeps your variable's name for one written in TypeScript.
+
+```typescript
+declare global {
+    interface HSSpoons { Greeter: HSSpoonOf<typeof _exports> }
+    namespace hs.spoons { const Greeter: HSSpoons["Greeter"] }
+}
+```
+
+`HSSpoonOf` adds what `hs.spoons.load()` gives every Spoon: its `spoon.json` details, and the
+`bindHotkeys()` and `unbindHotkeys()` it makes from `bindings`.
+
+### Writing a Spoon in TypeScript
+
+Hammerspoon 2 only ever runs `init.js`, so a Spoon written in TypeScript has to be compiled to
+one, and both the compiled `init.js` and its `init.d.ts` shipped in the Spoon. Write `init.ts`
+just as you would `init.js`, except that it ends with `export =`, which TypeScript compiles to
+`module.exports =`:
+
+```typescript
+// Greeter/init.ts
+/**
+ * Shows a friendly notification on a hotkey.
+ * @example
+ * hs.spoons.use("Greeter", { hotkeys: "default" })
+ */
+const greeter = {
+    /** The notification's text */
+    message: "Hello from Greeter!",
+    bindings: {
+        show: { pressed: () => show(), message: "Show a greeting" },
+    },
+    defaultHotkeys: {
+        show: [["cmd", "alt"], "g"],
+    } satisfies Record<string, HSSpoonHotkey>,
+    show,
+}
+
+/** Shows a greeting. */
+function show(): typeof greeter {
+    hs.notify.show("Greeter", greeter.message)
+    return greeter
+}
+
+export = greeter
+```
+
+Compile it with `module` set to `commonjs` and `declaration` on, so `tsc` writes `init.d.ts` as
+well as `init.js`, then add the `declare global` block above to the end of `init.d.ts`, with
+`typeof greeter` in place of `typeof _exports`, since `init.d.ts` ends with `export = greeter`.
+Spoons2Template does all of this for you: copy its `TypeScriptExample.spoon2`, and
+`npm run build` compiles every Spoon that has an `init.ts`.
+
 ## Sharing a Spoon
 
 Rename the `Greeter` folder to `Greeter.spoon2` — that's the whole packaging step, since a
@@ -643,7 +767,8 @@ Hammerspoon 2 recognize it as installable. Then either:
 - **Push it to a GitHub repository.** Put `Greeter.spoon2` at the top of the repository (or in
   a `Spoons` directory, alongside any others you've written), and people can install it with
   `hs.spoons.use("Greeter", { source: "you/your-repo" })`. There's no build step and nothing to
-  generate. Tag your releases, so people can pin a version with `ref`, and add the
+  generate, unless you ship [type declarations](#spoons-and-typescript) or write the Spoon in
+  TypeScript. Tag your releases, so people can pin a version with `ref`, and add the
   `hammerspoon2-spoon` topic to the repository, so it shows up in the
   [list of Spoons on GitHub](https://github.com/topics/hammerspoon2-spoon). Posting about it on
   [r/Hammerspoon](https://www.reddit.com/r/Hammerspoon) helps people find it too.
@@ -656,7 +781,8 @@ If you're publishing on GitHub, the quickest way to set up a repository is
 [Spoons2Template](https://github.com/Hammerspoon/Spoons2Template). Click **Use this template**
 to make your own copy, then copy its `Example.spoon2` to `YourSpoon.spoon2` and use it as a
 reference for structure and conventions. The template adds linting, an optional type check
-against Hammerspoon 2's API, and workflows that generate your README's list of Spoons and
+against Hammerspoon 2's API, [type declarations](#shipping-type-declarations-with-your-spoon)
+for your users, support for Spoons written in TypeScript, and workflows that generate your README's list of Spoons and
 publish per-Spoon docs to GitHub Pages from your `/** */` comments. Its
 [README](https://github.com/Hammerspoon/Spoons2Template#readme) covers the few repository
 settings those workflows need.
