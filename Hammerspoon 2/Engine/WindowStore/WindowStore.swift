@@ -206,7 +206,7 @@ final class WindowStore {
 
     /// Scans waiting to look again for windows of applications that were too busy to answer, and
     /// how many times each has been too busy in a row
-    private var busyRescans: [pid_t: (task: Task<Void, Never>, attempts: Int)] = [:]
+    private var busyRescans: [pid_t: (task: Task<Void, Never>, attempts: Int, announce: Bool)] = [:]
 
     /// Pending work: per-window settle delays, the Space-change refresh, the sweep and the poll
     private var settleTasks: [Int: Task<Void, Never>] = [:]
@@ -542,7 +542,7 @@ final class WindowStore {
             guard apps[pid] != nil else { return }
             if isBusy {
                 // Nothing could be looked for, so look again once it may answer
-                scheduleRescan(of: pid)
+                scheduleRescan(of: pid, announce: announce)
                 return
             }
             busyRescans.removeValue(forKey: pid)?.task.cancel()
@@ -680,16 +680,20 @@ final class WindowStore {
     /// Looks for an application's windows again after a scan it was too busy to answer, backing
     /// off from one second to 30 while it stays busy. Windows looked for meanwhile stay looked
     /// for, so asking for windows doesn't wait on it each time.
-    private func scheduleRescan(of pid: pid_t) {
+    /// - Parameter announce: Whether the busy scan was for new windows. Windows that already
+    ///   existed stay unannounced if any scan being retried was for them: a window that's really
+    ///   new announces itself with its own AXWindowCreated anyway.
+    private func scheduleRescan(of pid: pid_t, announce: Bool) {
         let attempts = (busyRescans[pid]?.attempts ?? 0) + 1
+        let announce = announce && (busyRescans[pid]?.announce ?? true)
         busyRescans[pid]?.task.cancel()
         let delay = min(30, 1 << min(attempts - 1, 5))
         let task = Task { [weak self] in
             try? await Task.sleep(for: .seconds(delay))
             guard !Task.isCancelled, let self, let worker = self.workers[pid], self.apps[pid] != nil else { return }
-            worker.scan(announce: true, probing: self.probeTargets(of: pid, in: WindowServerSnapshot.current()))
+            worker.scan(announce: announce, probing: self.probeTargets(of: pid, in: WindowServerSnapshot.current()))
         }
-        busyRescans[pid] = (task, attempts)
+        busyRescans[pid] = (task, attempts, announce)
     }
 
     private func dropWorker(_ pid: pid_t) {
