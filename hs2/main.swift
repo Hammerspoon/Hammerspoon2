@@ -59,8 +59,7 @@ private nonisolated func writeStderr(_ s: String) {
 
 private nonisolated func printLogEntry(level: Int, message: String) {
     guard let logLevel = HammerspoonLogType(rawValue: level) else { return }
-    // '\n' before the message keeps output clean even when a readline prompt is showing.
-    print("\n\(logLevel.textProperties.apply(to: "[\(logLevel.label)]")) \(message)")
+    TerminalOutput.shared.log("\(logLevel.textProperties.apply(to: "[\(logLevel.label)]")) \(message)")
 }
 
 private nonisolated func handleBrokerMessage(_ message: HSIPCBrokerToClient) -> (any Encodable)? {
@@ -72,7 +71,7 @@ private nonisolated func handleBrokerMessage(_ message: HSIPCBrokerToClient) -> 
         // On a pipe, stdout carries only results, so the notice goes to stderr instead.
         // (isInteractive is main-actor isolated; this runs on an XPC queue.)
         if isatty(STDIN_FILENO) != 0 {
-            print("\n" + TextProperties(.blue, nil).apply(to: text))
+            TerminalOutput.shared.log(TextProperties(.blue, nil).apply(to: text))
         } else {
             writeStderr(text + "\n")
         }
@@ -270,15 +269,20 @@ do {
 
 // The greeting is for a person; on a pipe it would be mixed in with the results scripts read.
 if isInteractive {
-    print(TextProperties(.blue, nil).apply(to: "Connected to Hammerspoon 2"))
-    if showPrompt { print("Type JavaScript to evaluate. Use --help for options.") }
+    TerminalOutput.shared.writeLine(TextProperties(.blue, nil).apply(to: "Connected to Hammerspoon 2"))
+    if showPrompt { TerminalOutput.shared.writeLine("Type JavaScript to evaluate. Use --help for options.") }
 }
 
 let completionTable = await completionLoad
 
+// LineReader writes to a pipe rather than stdout, so it can no longer flush stdio's buffer
+// before it starts drawing the prompt. Flush anything still buffered here.
+fflush(stdout)
+
 // REPL loop — LineReader provides readline-style editing and history when stdin is a
 // terminal. For piped input or --no-prompt mode, fall back to plain readLine().
-private let lineReader = showPrompt ? LineReader() : nil
+private let lineReader = showPrompt ? LineReader(outputFile: TerminalOutput.shared.writeFD) : nil
+private let promptProperties = TextProperties(.blue, nil, .bold)
 
 if let lr = lineReader, let table = completionTable {
     // Synchronous IPC round-trip for live JS reflection (tab-completion only).
@@ -312,16 +316,18 @@ while true {
     let rawLine: String?
 
     if let lr = lineReader {
+        TerminalOutput.shared.beginEditing(prompt: "hs2> ", properties: promptProperties)
         do {
             rawLine = try lr.readLine(
                 prompt: "hs2> ",
-                promptProperties: TextProperties(.blue, nil, .bold)
+                promptProperties: promptProperties
             )
         } catch LineReaderError.CTRLC {
             rawLine = nil
         } catch {
             rawLine = nil
         }
+        TerminalOutput.shared.endEditing()
     } else {
         rawLine = readLine(strippingNewline: true)
     }
@@ -338,13 +344,13 @@ while true {
 
     switch await client.eval(code: code) {
     case .value(let result):
-        if result != "undefined" { print(result) }
+        if result != "undefined" { TerminalOutput.shared.writeLine(result) }
     case .javaScriptError(let message):
-        print(TextProperties(.red, nil).apply(to: message))
+        TerminalOutput.shared.writeLine(TextProperties(.red, nil).apply(to: message))
         sawJavaScriptError = true
     case .transportError(let message):
         if isInteractive {
-            print(TextProperties(.red, nil).apply(to: message))
+            TerminalOutput.shared.writeLine(TextProperties(.red, nil).apply(to: message))
         } else {
             // Later lines can't be evaluated either, so stop rather than report each one.
             writeStderr("Error: \(message)\n")
