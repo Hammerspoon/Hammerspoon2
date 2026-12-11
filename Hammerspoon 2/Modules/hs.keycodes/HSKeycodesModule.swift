@@ -141,6 +141,9 @@ import AppKit
 
     /// Returns the localized names of all currently enabled input methods.
     ///
+    /// Includes both input methods with modes (e.g. each of Japanese's Hiragana and Katakana) and
+    /// input methods with a single mode.
+    ///
     /// - Returns: An array of input method name strings. May be empty if none are enabled.
     /// - Example:
     /// ```js
@@ -163,6 +166,9 @@ import AppKit
 
     /// Switches the active input method to the one with the given localized name.
     ///
+    /// The app with keyboard focus is asked to switch, the way the Input menu does it, so the
+    /// input method is ready for typing straight away even though Hammerspoon isn't focused.
+    ///
     /// - Parameter methodName: The localized name of the input method to activate.
     ///   Use `methods()` to enumerate valid names.
     /// - Returns: `true` if the method was found and selected, `false` otherwise.
@@ -173,6 +179,10 @@ import AppKit
     func setMethod(_ methodName: String) -> Bool
 
     /// Switches the active input source to the one with the given reverse-DNS identifier.
+    ///
+    /// When the source is an input method, the app with keyboard focus is asked to switch, the way
+    /// the Input menu does it, so the input method is ready for typing straight away even though
+    /// Hammerspoon isn't focused.
     ///
     /// - Parameter sourceID: The input source ID to activate (e.g. `"com.apple.keylayout.British"`).
     ///   Use `currentSourceID()` to see the current value.
@@ -293,8 +303,7 @@ nonisolated enum HSKeycodesEvent: String, HSEventName {
         guard let category = tisStringProperty(of: source, key: kTISPropertyInputSourceCategory),
               category == (kTISCategoryKeyboardInputSource as String) else { return nil }
 
-        guard let type = tisStringProperty(of: source, key: kTISPropertyInputSourceType),
-              type == (kTISTypeKeyboardInputMode as String) else { return nil }
+        guard HSFocusedAppInputSourceSelector.isKeyboardInputMethod(source) else { return nil }
 
         return tisStringProperty(of: source, key: kTISPropertyLocalizedName)
     }
@@ -307,13 +316,13 @@ nonisolated enum HSKeycodesEvent: String, HSEventName {
     // MARK: - Available sources
 
     func layouts() -> [String] {
-        return inputSources(ofType: kTISTypeKeyboardLayout as String).compactMap {
+        return inputSources(where: isKeyboardLayout).compactMap {
             tisStringProperty(of: $0, key: kTISPropertyLocalizedName)
         }
     }
 
     func methods() -> [String] {
-        return inputSources(ofType: kTISTypeKeyboardInputMode as String).compactMap {
+        return inputSources(where: HSFocusedAppInputSourceSelector.isKeyboardInputMethod).compactMap {
             tisStringProperty(of: $0, key: kTISPropertyLocalizedName)
         }
     }
@@ -321,13 +330,11 @@ nonisolated enum HSKeycodesEvent: String, HSEventName {
     // MARK: - Source switching
 
     func setLayout(_ layoutName: String) -> Bool {
-        return selectInputSource(where: kTISPropertyLocalizedName, equals: layoutName,
-                                 ofType: kTISTypeKeyboardLayout as String)
+        return selectInputSource(named: layoutName, where: isKeyboardLayout)
     }
 
     func setMethod(_ methodName: String) -> Bool {
-        return selectInputSource(where: kTISPropertyLocalizedName, equals: methodName,
-                                 ofType: kTISTypeKeyboardInputMode as String)
+        return selectInputSource(named: methodName, where: HSFocusedAppInputSourceSelector.isKeyboardInputMethod)
     }
 
     func setSourceID(_ sourceID: String) -> Bool {
@@ -337,13 +344,7 @@ nonisolated enum HSKeycodesEvent: String, HSEventName {
             guard let ptr = unsafe CFArrayGetValueAtIndex(listRef, i) else { continue }
             let source = unsafe Unmanaged<TISInputSource>.fromOpaque(ptr).takeUnretainedValue()
             if tisStringProperty(of: source, key: kTISPropertyInputSourceID) == sourceID {
-                let status = TISSelectInputSource(source)
-                if status == noErr {
-                    AKDebug("hs.keycodes.setSourceID: selected \(sourceID)")
-                    return true
-                }
-                AKError("hs.keycodes.setSourceID: TISSelectInputSource failed (\(status))")
-                return false
+                return select(source, label: sourceID)
             }
         }
 
@@ -383,33 +384,46 @@ nonisolated enum HSKeycodesEvent: String, HSEventName {
         return (unsafe Unmanaged<CFString>.fromOpaque(ptr).takeUnretainedValue()) as String
     }
 
-    private func inputSources(ofType type: String) -> [TISInputSource] {
+    private func isKeyboardLayout(_ source: TISInputSource) -> Bool {
+        tisStringProperty(of: source, key: kTISPropertyInputSourceType) == (kTISTypeKeyboardLayout as String)
+    }
+
+    private func inputSources(where matches: (TISInputSource) -> Bool) -> [TISInputSource] {
         guard let listRef = unsafe TISCreateInputSourceList(nil, false)?.takeRetainedValue() else { return [] }
         var result: [TISInputSource] = []
         for i in 0..<CFArrayGetCount(listRef) {
             guard let ptr = unsafe CFArrayGetValueAtIndex(listRef, i) else { continue }
             let source = unsafe Unmanaged<TISInputSource>.fromOpaque(ptr).takeUnretainedValue()
             guard let category = tisStringProperty(of: source, key: kTISPropertyInputSourceCategory),
-                  category == (kTISCategoryKeyboardInputSource as String) else { continue }
-            guard let sourceType = tisStringProperty(of: source, key: kTISPropertyInputSourceType),
-                  sourceType == type else { continue }
+                  category == (kTISCategoryKeyboardInputSource as String),
+                  matches(source) else { continue }
             result.append(source)
         }
         return result
     }
 
-    private func selectInputSource(where propertyKey: CFString, equals value: String, ofType type: String) -> Bool {
-        let candidates = inputSources(ofType: type)
-        for source in candidates where tisStringProperty(of: source, key: propertyKey) == value {
-            let status = TISSelectInputSource(source)
-            if status == noErr {
-                AKDebug("hs.keycodes: selected input source '\(value)'")
-                return true
-            }
-            AKError("hs.keycodes: TISSelectInputSource('\(value)') failed (\(status))")
-            return false
+    private func selectInputSource(named name: String, where matches: (TISInputSource) -> Bool) -> Bool {
+        for source in inputSources(where: matches) where tisStringProperty(of: source, key: kTISPropertyLocalizedName) == name {
+            return select(source, label: name)
         }
-        AKWarning("hs.keycodes: no input source found matching '\(value)'")
+        AKWarning("hs.keycodes: no input source found matching '\(name)'")
+        return false
+    }
+
+    /// Select an input source, asking the focused app to switch input methods itself (see
+    /// HSFocusedAppInputSourceSelector) and falling back to TISSelectInputSource.
+    private func select(_ source: TISInputSource, label: String) -> Bool {
+        if HSFocusedAppInputSourceSelector.shouldUse(for: source),
+           HSFocusedAppInputSourceSelector.select(source) {
+            AKDebug("hs.keycodes: selected input method '\(label)' in the focused app")
+            return true
+        }
+        let status = TISSelectInputSource(source)
+        if status == noErr {
+            AKDebug("hs.keycodes: selected input source '\(label)'")
+            return true
+        }
+        AKError("hs.keycodes: TISSelectInputSource('\(label)') failed (\(status))")
         return false
     }
 }

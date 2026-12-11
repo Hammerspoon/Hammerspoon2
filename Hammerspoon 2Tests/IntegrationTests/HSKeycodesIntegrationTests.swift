@@ -5,6 +5,7 @@
 
 import Testing
 import JavaScriptCore
+import Carbon
 @testable import Hammerspoon_2
 
 @Suite("hs.keycodes tests")
@@ -344,6 +345,60 @@ struct HSKeycodesTests {
                     var id = hs.keycodes.currentSourceID();
                     if (!id) return false;
                     return hs.keycodes.setSourceID(id);
+                })()
+            """)
+            #expect(!harness.hasException)
+        }
+    }
+
+    // MARK: - Selecting input methods through the focused app (issue #610)
+
+    @Suite("hs.keycodes focused-app input method selection tests")
+    @MainActor
+    struct HSKeycodesFocusedAppSelectionTests {
+
+        /// An installed input source with the given ID, whether or not it's enabled
+        private func installedSource(_ sourceID: String) -> TISInputSource? {
+            let filter = [kTISPropertyInputSourceID as String: sourceID] as CFDictionary
+            guard let list = unsafe TISCreateInputSourceList(filter, true)?.takeRetainedValue() as? [TISInputSource] else {
+                return nil
+            }
+            return list.first
+        }
+
+        @Test("the private TSM symbols resolve on this version of macOS")
+        func testSymbolsAvailable() {
+            // If this fails, macOS has dropped one of the symbols and input methods are being
+            // selected with TISSelectInputSource again, which leaves IMKit input methods inactive.
+            #expect(HSFocusedAppInputSourceSelector.isAvailable)
+        }
+
+        @Test("keyboard layouts and palettes aren't input methods")
+        func testLayoutsAreNotInputMethods() throws {
+            let layout = try #require(installedSource("com.apple.keylayout.ABC"))
+            #expect(!HSFocusedAppInputSourceSelector.isKeyboardInputMethod(layout))
+            #expect(!HSFocusedAppInputSourceSelector.shouldUse(for: layout))
+
+            let palette = try #require(installedSource("com.apple.CharacterPaletteIM"))
+            #expect(!HSFocusedAppInputSourceSelector.isKeyboardInputMethod(palette))
+            #expect(!HSFocusedAppInputSourceSelector.shouldUse(for: palette))
+        }
+
+        @Test("an input method mode is an input method")
+        func testInputModeIsInputMethod() throws {
+            // Pinyin - Simplified ships with macOS, though it isn't enabled by default
+            let pinyin = try #require(installedSource("com.apple.inputmethod.SCIM.ITABC"))
+            #expect(HSFocusedAppInputSourceSelector.isKeyboardInputMethod(pinyin))
+        }
+
+        @Test("currentMethod is listed in methods() whenever there is one")
+        func testCurrentMethodInMethods() {
+            let harness = JSTestHarness()
+            harness.loadModule(HSKeycodesModule.self, as: "keycodes")
+            harness.expectTrue("""
+                (function() {
+                    var m = hs.keycodes.currentMethod();
+                    return m === null || hs.keycodes.methods().includes(m);
                 })()
             """)
             #expect(!harness.hasException)
