@@ -353,7 +353,11 @@ import AXSwift
 
     @objc func forID(_ id: Int) -> HSWindow? {
         guard id > 0, let windowID = CGWindowID(exactly: id), checkAccessibility() else { return nil }
+        return Self.window(withID: windowID)
+    }
 
+    /// The window with this WindowServer ID, or nil if it's gone or Accessibility can't reach it
+    static func window(withID windowID: CGWindowID) -> HSWindow? {
         // A window found before (e.g. by allWindows()) needs no lookup, if it's still there
         if let known = WindowEnumerator.knownWindow(id: windowID),
            let app = NSRunningApplication(processIdentifier: known.pid) {
