@@ -234,6 +234,30 @@ func captureWindowSnapshot(windowID: CGWindowID, keepTransparency: Bool) -> JSPr
     /// ```
     @objc var screen: HSScreen? { get }
 
+    /// Move the window to another screen, keeping its place on the screen
+    ///
+    /// The window keeps its position relative to the usable area of the screen (`HSScreen.frame`),
+    /// so a window filling the left half of one screen fills the left half of the other. Its size
+    /// is scaled with the screen, unless `resize` is `false`, in which case it keeps its size and
+    /// its centre keeps its relative position instead.
+    ///
+    /// The window moves from the screen holding most of it (`screen`). Moving it to that same
+    /// screen leaves it where it is, unless `ensureInBounds` brings it on screen.
+    /// - Parameters:
+    ///   - screen: The screen to move the window to
+    ///   - options?: How to move the window
+    ///     - resize?: {boolean} `false` to keep the window's size, rather than scaling it with the screen. Defaults to `true`
+    ///     - ensureInBounds?: {boolean} `true` to shrink and move the window so that all of it is inside the screen's usable area. Defaults to `false`
+    ///     - duration?: {number} How many seconds to animate the move over. Defaults to `hs.window.animationDuration`; `0` moves it straight away
+    /// - Returns: true if the window was moved (or, for an animated move, started moving), otherwise false
+    /// - Example:
+    /// ```js
+    /// // Send the focused window to the next screen, keeping its size and all of it visible
+    /// const win = hs.window.focusedWindow()
+    /// win.moveToScreen(win.screen.next(), { resize: false, ensureInBounds: true })
+    /// ```
+    @objc func moveToScreen(_ screen: HSScreen, _ options: [String: Any]?) -> Bool
+
     // MARK: - Spaces
 
     /// The spaces this window is on. That's usually one, but windows set to appear on every
@@ -823,6 +847,56 @@ func captureWindowSnapshot(windowID: CGWindowID, keepTransparency: Bool) -> JSPr
             let bArea = bInter.isNull ? 0 : bInter.width * bInter.height
             return aArea < bArea
         }
+    }
+
+    @objc func moveToScreen(_ screen: HSScreen, _ options: [String: Any]?) -> Bool {
+        guard let windowFrame = currentFrame,
+              let sourceScreen = Self.screen(containing: windowFrame) else {
+            AKError("HSWindow.moveToScreen(): couldn't find the window's frame or screen")
+            return false
+        }
+        let resize = options?["resize"] as? Bool ?? true
+        let ensureInBounds = options?["ensureInBounds"] as? Bool ?? false
+        let duration = (options?["duration"] as? NSNumber)?.doubleValue ?? .nan
+
+        let target = Self.frame(windowFrame,
+                                movedFrom: HSScreen(screen: sourceScreen).frame.rect,
+                                to: screen.frame.rect,
+                                resize: resize,
+                                ensureInBounds: ensureInBounds)
+        return moveAndResize(target.toBridge(), duration)
+    }
+
+    /// Where a window with `frame` on a screen whose usable area is `source` goes on a screen
+    /// whose usable area is `destination` (all with a top-left origin), as `moveToScreen()` says
+    nonisolated static func frame(_ frame: CGRect, movedFrom source: CGRect, to destination: CGRect,
+                                  resize: Bool, ensureInBounds: Bool) -> CGRect {
+        guard source.width > 0, source.height > 0 else { return frame }
+        let scaleX = destination.width / source.width
+        let scaleY = destination.height / source.height
+
+        var result: CGRect
+        if resize {
+            result = CGRect(x: destination.minX + (frame.minX - source.minX) * scaleX,
+                            y: destination.minY + (frame.minY - source.minY) * scaleY,
+                            width: frame.width * scaleX,
+                            height: frame.height * scaleY)
+        } else {
+            let centerX = destination.minX + (frame.midX - source.minX) * scaleX
+            let centerY = destination.minY + (frame.midY - source.minY) * scaleY
+            result = CGRect(x: centerX - frame.width / 2, y: centerY - frame.height / 2,
+                            width: frame.width, height: frame.height)
+        }
+
+        if ensureInBounds {
+            result.size.width = min(result.width, destination.width)
+            result.size.height = min(result.height, destination.height)
+            result.origin.x = min(max(result.minX, destination.minX), destination.maxX - result.width)
+            result.origin.y = min(max(result.minY, destination.minY), destination.maxY - result.height)
+        }
+
+        return CGRect(x: result.minX.rounded(), y: result.minY.rounded(),
+                      width: result.width.rounded(), height: result.height.rounded())
     }
 
     // MARK: - Spaces
