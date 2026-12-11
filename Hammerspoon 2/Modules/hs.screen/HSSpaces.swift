@@ -154,7 +154,7 @@ final class HSSpaces {
             return context.createResolvedPromise(with: JSValue(undefinedIn: context))
         }
 
-        let owner = Self.ownerPID(of: window)
+        let owner = WindowEnumerator.ownerPID(of: window)
         if let owner, locate(sources[0])?.display.currentSpace == sources[0] {
             handOffFocus(from: window, ownedBy: owner, onSpace: sources[0])
         }
@@ -187,12 +187,6 @@ final class HSSpaces {
         }
     }
 
-    /// The process that owns a window
-    private static func ownerPID(of window: CGWindowID) -> pid_t? {
-        let info = CGWindowListCopyWindowInfo(.optionIncludingWindow, window) as? [[String: Any]]
-        return info?.first?[kCGWindowOwnerPID as String] as? pid_t
-    }
-
     /// If `window` is the focused window, focuses the next window on `space` (the visible space
     /// it's about to leave), or nothing at all if there isn't one.
     ///
@@ -212,9 +206,12 @@ final class HSSpaces {
         let next = windowIDs(onSpace: space)
             .compactMap { CGWindowID(exactly: $0) }
             .first { $0 != window }
-        if let next, let nextOwner = Self.ownerPID(of: next), HSWindowBringToFront(nextOwner, next) {
-            if !HSWindowMakeKey(nextOwner, next) {
-                AKDebug("Spaces: couldn't post the key-window events to window \(next)")
+        // A full focus(), not only the key-window events: the window must become its app's main
+        // window too, or when it belongs to the same app as the moved window, the app keeps the
+        // moved window main and both show an active title bar on the destination space.
+        if let next, let nextWindow = HSWindowModule.window(withID: next) {
+            if !nextWindow.focus() {
+                AKDebug("Spaces: couldn't fully focus window \(next)")
             }
             return
         }

@@ -453,6 +453,52 @@ struct HSSpacesTests {
             }
         }
 
+        @Test("Moving two windows of one app to another desktop in turn leaves only one looking active (#590)")
+        func testMoveSameAppWindowsInTurn() async throws {
+            let app = try #require(await TestAppControl.launch(detail: "Hammerspoon moves both of this app's windows to another desktop"))
+            defer { app.terminate() }
+            TestAppControl.openWindow(in: app.processIdentifier)
+            let harness = makeHarness()
+            harness.eval("var windows = []")
+            let opened = await harness.waitForAsync(timeout: 5) {
+                harness.evalBool("""
+                    (windows = hs.window.allWindows().filter(w => w.application.pid === \(app.processIdentifier))).length === 2
+                """) == true
+            }
+            try #require(opened, "the test app didn't open its second window")
+
+            try await withSpacesRestored(in: harness) {
+                harness.eval("var testApp = windows[0].application; var [first, second] = windows.map(w => w.id)")
+                try await addDesktop(in: harness, screen: "hs.window.forID(first).screen")
+                harness.eval("hs.window.forID(first).focus()")
+                try await Task.sleep(for: .seconds(1))
+                try #require(harness.evalBool("hs.window.focusedWindow()?.id === first") == true,
+                             "the test app's first window didn't take focus, so there's nothing to hand off")
+
+                // Focus has to go to the other window, as its app's main window as well as its key
+                // one: left main, the moved window still has an active title bar on its new space
+                #expect(await settle("hs.window.moveToSpaceForID(first, added)", in: harness) == "resolved:undefined")
+                try await Task.sleep(for: .milliseconds(500))
+                harness.expectTrue("hs.window.focusedWindow()?.id === second")
+                harness.expectTrue("testApp.mainWindow?.id === second")
+
+                #expect(await settle("hs.window.moveToSpaceForID(second, added)", in: harness) == "resolved:undefined")
+                try await Task.sleep(for: .milliseconds(500))
+                #expect(!app.isActive)
+
+                // There, one of them is key and main, and the other is neither
+                #expect(await settle("added.goto()", in: harness) == "resolved:undefined")
+                try await Task.sleep(for: .seconds(1))
+                #expect(app.isActive)
+                harness.expectTrue("[first, second].includes(testApp.focusedWindow?.id)")
+                harness.expectTrue("testApp.mainWindow?.id === testApp.focusedWindow?.id")
+
+                #expect(await settle("hs.window.moveToSpaceForID(first, original)", in: harness) == "resolved:undefined")
+                #expect(await settle("hs.window.moveToSpaceForID(second, original)", in: harness) == "resolved:undefined")
+                #expect(!harness.hasException)
+            }
+        }
+
         @Test("A fullscreen space is reported as one, and windows can't be moved into or out of it")
         func testFullscreenSpace() async throws {
             let app = try #require(await TestAppControl.launch(detail: "Hammerspoon checks this app's fullscreen space"))
