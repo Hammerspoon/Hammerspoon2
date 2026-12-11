@@ -362,7 +362,8 @@ import AXSwift
     }
 
     @objc var allWindows: [HSWindow] {
-        return WindowEnumerator.windowElements(for: runningApplication).map { AXObjectCache.shared.window(element: $0, app: runningApplication) }
+        guard AXIsProcessTrusted() else { return [] }
+        return WindowStore.shared.windows(of: [runningApplication])
     }
 
     @objc var visibleWindows: [HSWindow] {

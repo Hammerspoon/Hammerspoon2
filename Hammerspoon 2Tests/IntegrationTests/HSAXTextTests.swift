@@ -45,7 +45,7 @@ struct HSAXTextTests {
             let app = UIElement(AXUIElementCreateApplication(getpid()))
             let windows: [UIElement] = try #require(try app.arrayAttribute(.windows))
             let windowElement = try #require(windows.first {
-                Int(WindowEnumerator.windowID(of: $0)) == window.windowNumber
+                Int($0.windowID) == window.windowNumber
             })
             let textArea = try #require(Self.find(role: "AXTextArea", under: windowElement))
 

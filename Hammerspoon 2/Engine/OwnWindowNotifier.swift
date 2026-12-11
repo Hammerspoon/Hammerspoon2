@@ -104,7 +104,7 @@ final class OwnWindowNotifier {
     private static func element(for window: NSWindow) -> UIElement? {
         let app = UIElement(AXUIElementCreateApplication(AXSelfRequestGuard.ownProcessID))
         let windows: [UIElement] = (try? app.arrayAttribute(.windows)) ?? []
-        return windows.first { Int(WindowEnumerator.windowID(of: $0)) == window.windowNumber }
+        return windows.first { Int($0.windowID) == window.windowNumber }
     }
 
     private func remember(_ window: NSWindow, element: UIElement) {

@@ -60,10 +60,10 @@ struct AXObjectCacheTests {
             let pid = try #require(TestAppControl.pid)
             let app = try #require(NSRunningApplication(processIdentifier: pid))
             let live = try #require(try Application(app)?.windows()?.first)
-            let id = Int(WindowEnumerator.windowID(of: live))
+            let id = Int(live.windowID)
             try #require(id > 0)
             let noID = UIElement(AXUIElementCreateApplication(pid))
-            #expect(WindowEnumerator.windowID(of: noID) == 0)
+            #expect(noID.windowID == 0)
 
             let window = AXObjectCache.shared.window(element: live, app: app, id: id)
             #expect(AXObjectCache.shared.window(element: noID, app: app, id: id) === window)

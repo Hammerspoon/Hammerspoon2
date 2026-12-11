@@ -154,7 +154,7 @@ final class HSSpaces {
             return context.createResolvedPromise(with: JSValue(undefinedIn: context))
         }
 
-        let owner = WindowEnumerator.ownerPID(of: window)
+        let owner = WindowServerSnapshot.ownerPID(of: window)
         if let owner, locate(sources[0])?.display.currentSpace == sources[0] {
             handOffFocus(from: window, ownedBy: owner, onSpace: sources[0])
         }
@@ -196,7 +196,7 @@ final class HSSpaces {
     /// does the same before it moves the focused window.
     private func handOffFocus(from window: CGWindowID, ownedBy owner: pid_t, onSpace space: HSSkyLight.SpaceID) {
         guard let frontApp = NSWorkspace.shared.frontmostApplication, frontApp.processIdentifier == owner,
-              WindowTracker.focusedWindowID(of: frontApp) == Int(window) else {
+              WindowStore.focusedWindowID(of: frontApp) == Int(window) else {
             return
         }
 
@@ -209,7 +209,7 @@ final class HSSpaces {
         // A full focus(), not only the key-window events: the window must become its app's main
         // window too, or when it belongs to the same app as the moved window, the app keeps the
         // moved window main and both show an active title bar on the destination space.
-        if let next, let nextWindow = HSWindowModule.window(withID: next) {
+        if let next, let nextWindow = WindowStore.shared.window(forID: Int(next)) {
             if !nextWindow.focus() {
                 AKDebug("Spaces: couldn't fully focus window \(next)")
             }

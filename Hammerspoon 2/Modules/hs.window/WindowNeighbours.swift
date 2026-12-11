@@ -111,27 +111,14 @@ enum WindowNeighbours {
     }
 
     /// The windows on screen, front to back, in the WindowServer's stacking order. Used by
-    /// `hs.window.orderedWindows()` too. Windows come from `AXObjectCache`, so they're the same
+    /// `hs.window.orderedWindows()` too. Windows come from `WindowStore`, so they're the same
     /// objects other lookups return.
     @MainActor
     static func onScreenWindows() -> [HSWindow] {
         let ordered = onScreenWindowIDs()
-
-        return withAXTimeoutLimit(0.25) {
-            let windowServer = WindowEnumerator.windowServerWindows()
-            var byID: [CGWindowID: HSWindow] = [:]
-            var seenPIDs = Set<pid_t>()
-            for (pid, _) in ordered where seenPIDs.insert(pid).inserted {
-                guard let app = NSRunningApplication(processIdentifier: pid) else { continue }
-                for element in WindowEnumerator.windowElements(for: app, windowServer: windowServer) {
-                    let id = WindowEnumerator.windowID(of: element)
-                    if id != 0 {
-                        byID[id] = AXObjectCache.shared.window(element: element, app: app, id: Int(id))
-                    }
-                }
-            }
-            return ordered.compactMap { byID[$0.id] }
-        }
+        let entries = WindowStore.shared.entries(ofPIDs: Set(ordered.map(\.pid)))
+        let byID = Dictionary(entries.map { (CGWindowID($0.state.id), $0.window) }, uniquingKeysWith: { first, _ in first })
+        return ordered.compactMap { byID[$0.id] }
     }
 
     /// The windows in `direction` from `window`, nearest first.

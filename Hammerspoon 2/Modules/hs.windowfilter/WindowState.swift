@@ -8,7 +8,7 @@ import CoreGraphics
 
 /// Everything a window filter's rules can look at for one window, captured at one moment.
 ///
-/// `WindowTracker` keeps one of these up to date for every window it tracks, and the events
+/// `WindowStore` keeps one of these up to date for every window it tracks, and the events
 /// filters emit are worked out by comparing a window's state before and after a change (see
 /// `HSWindowFilterEvent.changes(from:to:)`), so the same logic covers every kind of change.
 nonisolated struct WindowState: Equatable {

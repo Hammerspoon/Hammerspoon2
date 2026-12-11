@@ -853,7 +853,7 @@ extension HSWindowIntegrationTests {
             let app = try #require(await TestAppControl.launch(detail: "Makes its window \(offScreen.rawValue) and looks it up with forID()"))
             defer { app.terminate() }
             let window = try #require(try Application(app)?.windows()?.first)
-            let id = WindowEnumerator.windowID(of: window)
+            let id = window.windowID
             try #require(id > 0)
 
             let harness = JSTestHarness()
@@ -878,46 +878,46 @@ extension HSWindowIntegrationTests {
 
             // The public-API fallback, used if SkyLight's private API goes away or stops answering,
             // finds the owner too
-            #expect(WindowEnumerator.windowListOwnerPID(of: id) == app.processIdentifier)
+            #expect(WindowServerSnapshot.windowListOwnerPID(of: id) == app.processIdentifier)
         }
 
         @Test("The public-API owner lookup finds nothing for a window that doesn't exist")
         func testWindowListOwnerPIDMissingWindow() {
-            #expect(WindowEnumerator.windowListOwnerPID(of: 999_999_999) == nil)
+            #expect(WindowServerSnapshot.windowListOwnerPID(of: 999_999_999) == nil)
         }
 
-        /// Background helpers (e.g. Electron helpers run as Node) own no windows and never answer
-        /// Accessibility requests, so asking them only waits out the timeout (#572)
-        @Test("Applications that own no windows in the WindowServer aren't asked for any")
-        func testSkipsApplicationsWithoutWindows() async throws {
-            let app = try #require(await TestAppControl.launch(detail: "Is enumerated with and without WindowServer windows"))
-            defer { app.terminate() }
-
-            let windowServer = WindowEnumerator.windowServerWindows()
-            #expect(windowServer.ownsWindows(app.processIdentifier))
-            #expect(!windowServer.ownsWindows(999_999_999))
-            #expect(!WindowEnumerator.WindowServerWindows(windowIDs: [app.processIdentifier: []], offScreenIDs: [:]).ownsWindows(app.processIdentifier))
-            #expect(!WindowEnumerator.windowElements(for: app, windowServer: windowServer).isEmpty)
-
-            // The same app, as if the WindowServer had no windows for it: it isn't asked
-            let noWindows = WindowEnumerator.WindowServerWindows(windowIDs: [:], offScreenIDs: [:])
-            #expect(WindowEnumerator.windowElements(for: app, windowServer: noWindows).isEmpty)
-        }
-
-        /// A regular application whose main thread is busy can't answer `AXWindows` in time. Its
-        /// windows shouldn't vanish from the results meanwhile, nor should it be asked anything
-        /// else, each request waiting out the timeout again (#584).
-        @Test("An application too busy to answer gets its last known windows, still in the WindowServer, quickly")
-        func testBusyApplicationKeepsLastKnownWindows() async throws {
-            let app = try #require(await TestAppControl.launch(detail: "Blocks its main thread while its windows are enumerated"))
+        @Test("The WindowServer snapshot says which applications own windows")
+        func testSnapshotKnowsWhichApplicationsOwnWindows() async throws {
+            let app = try #require(await TestAppControl.launch(detail: "Is looked for in the WindowServer's windows"))
             defer { app.terminate() }
             let pid = app.processIdentifier
 
-            let before = withAXTimeoutLimit(0.25) { WindowEnumerator.windowElements(for: app) }
-            let ids = before.map { WindowEnumerator.windowID(of: $0) }
-            try #require(!ids.isEmpty && !ids.contains(0))
+            let snapshot = WindowServerSnapshot.current()
+            #expect(snapshot.ownsWindows(pid))
+            #expect(!snapshot.ownsWindows(999_999_999))
+            #expect(!WindowServerSnapshot(windowIDs: [pid: []], offScreenIDs: [:]).ownsWindows(pid))
+            #expect(snapshot.onScreenIDs[pid]?.isEmpty == false)
+        }
+
+        /// A regular application whose main thread is busy can't answer Accessibility requests in
+        /// time. Its windows shouldn't vanish from the results meanwhile (#584), and listing windows
+        /// shouldn't wait for it (#603): the window store's picture doesn't depend on it answering.
+        @Test("An application too busy to answer keeps its windows, and doesn't slow down listing them")
+        func testBusyApplicationKeepsWindows() async throws {
+            let app = try #require(await TestAppControl.launch(detail: "Blocks its main thread while its windows are listed"))
+            defer { app.terminate() }
+            let pid = app.processIdentifier
 
             let harness = JSTestHarness()
+            harness.loadModule(HSApplicationModule.self, as: "application")
+            harness.loadModule(HSWindowModule.self, as: "window")
+            harness.eval("""
+                var app = hs.application.fromPID(\(pid));
+                function ids() { return hs.window.windowsForApp(app).map(w => w.id).sort().join(); }
+                """)
+            let before = try #require(harness.evalString("ids()"))
+            try #require(!before.isEmpty, "the test app's windows weren't listed")
+
             TestAppControl.makeBusy(for: 4, in: pid)
             let axApp = try #require(Application(app))
             let busy = await harness.waitForAsync(timeout: 2.0) {
@@ -934,32 +934,22 @@ extension HSWindowIntegrationTests {
             }
             try #require(busy, "the test app never stopped answering")
 
-            // The WindowServer still has its windows: they're returned, after one timeout, not several
-            let start = Date()
-            let during = withAXTimeoutLimit(0.25) { WindowEnumerator.windowElements(for: app) }
-            let elapsed = Date().timeIntervalSince(start)
-            #expect(during.count == before.count && zip(during, before).allSatisfy { CFEqual($0.element, $1.element) })
-            // Asking for its main and focused windows too would have waited at least 0.75s
-            #expect(elapsed < 0.6, "took \(elapsed)s")
+            var start = Date()
+            #expect(harness.evalString("ids()") == before)
+            var elapsed = Date().timeIntervalSince(start)
+            #expect(elapsed < 0.2, "windowsForApp() took \(elapsed)s")
 
-            // As if the WindowServer no longer had them (they closed, leaving some other window): they aren't returned
-            let closed = WindowEnumerator.WindowServerWindows(windowIDs: [pid: [CGWindowID.max]], offScreenIDs: [:])
-            #expect(withAXTimeoutLimit(0.25) { WindowEnumerator.windowElements(for: app, windowServer: closed) }.isEmpty)
+            start = Date()
+            harness.expectTrue("hs.window.allWindows().filter(w => w.pid === \(pid)).length === \(before.split(separator: ",").count)")
+            elapsed = Date().timeIntervalSince(start)
+            #expect(elapsed < 0.5, "allWindows() took \(elapsed)s")
 
-            // Nor did that call forget them: while the app is still busy, they're returned again
-            let stillBusy = withAXTimeoutLimit(0.25) { WindowEnumerator.windowElements(for: app) }
-            #expect(stillBusy.count == before.count && zip(stillBusy, before).allSatisfy { CFEqual($0.element, $1.element) })
-            #expect(throws: AXError.cannotComplete, "the test app answered before the cache could be checked again") {
-                try withAXTimeoutLimit(0.1) { try axApp.windows() }
-            }
-
-            // And once it answers again, the same windows are found
             let answering = await harness.waitForAsync(timeout: 5.0) {
                 withAXTimeoutLimit(0.25) { (try? axApp.windows()) != nil }
             }
             try #require(answering, "the test app never answered again")
-            let after = withAXTimeoutLimit(0.25) { WindowEnumerator.windowElements(for: app) }
-            #expect(Set(after.map { WindowEnumerator.windowID(of: $0) }) == Set(ids))
+            #expect(harness.evalString("ids()") == before)
+            #expect(!harness.hasException)
         }
     }
 }
@@ -1042,86 +1032,43 @@ extension HSWindowIntegrationTests {
         }
     }
 
-    /// Windows the remote-token probe couldn't find are left out of later probes, but only for a
-    /// while: another accessibility client may be handed their elements since (#594).
-    @Suite("hs.window unresolvable-window bookkeeping")
-    struct HSWindowUnresolvableTests {
-        private let pid: pid_t = 4242
-        private let start = Date(timeIntervalSinceReferenceDate: 1_000)
-
-        @Test("a window the probe couldn't find is skipped until the retry interval has passed")
-        func testUnresolvableWindowsExpire() {
-            var unresolvable = WindowEnumerator.UnresolvableWindows()
-            unresolvable.insert([1, 2], pid: pid, at: start)
-
-            #expect(unresolvable.ids(of: pid, at: start.addingTimeInterval(4.9), retryInterval: 5) == [1, 2])
-            #expect(unresolvable.ids(of: pid, at: start.addingTimeInterval(5), retryInterval: 5).isEmpty)
-            #expect(unresolvable.ids(of: pid + 1, at: start, retryInterval: 5).isEmpty)
-
-            // Failing again starts the interval over
-            unresolvable.insert([2], pid: pid, at: start.addingTimeInterval(5))
-            #expect(unresolvable.ids(of: pid, at: start.addingTimeInterval(6), retryInterval: 5) == [2])
-        }
-
-        @Test("windows that turn up, and processes that have gone, are forgotten")
-        func testUnresolvableWindowsAreForgotten() {
-            var unresolvable = WindowEnumerator.UnresolvableWindows()
-            unresolvable.insert([1, 2], pid: pid, at: start)
-            unresolvable.insert([3], pid: pid + 1, at: start)
-
-            unresolvable.remove([1], pid: pid)
-            #expect(unresolvable.ids(of: pid, at: start, retryInterval: 5) == [2])
-
-            unresolvable.keepProcesses { $0 == pid }
-            #expect(unresolvable.ids(of: pid + 1, at: start, retryInterval: 5).isEmpty)
-            #expect(unresolvable.ids(of: pid, at: start, retryInterval: 5) == [2])
-        }
-    }
-
     /// A window that's created and then left behind on another Space before anything looks at it
-    /// can't be found by AXWindows or the probe, so its creation is recorded instead (#594).
-    @Suite("hs.window records new windows", .serialized,
+    /// can't be found by AXWindows or the probe, so the window store tracks each window as it's
+    /// created (#594), without anything having to list windows.
+    @Suite("hs.window window store", .serialized,
            .disabled(if: !AXIsProcessTrusted(), "Accessibility permission not granted"))
-    struct HSWindowCreationRecorderTests {
-        @Test("the recorder is off while tests run, so its registrations can't outlast the ones other tests make")
-        func testRecorderIsOffInTests() {
-            #expect(!WindowCreationRecorder.isEnabled)
-        }
-
-        @Test("the recorder watches a regular application for new windows, and a new window is remembered")
-        func testNewWindowIsRecorded() async throws {
-            let app = try #require(await TestAppControl.launch(detail: "Opens a window, which hs.window should remember from its creation"))
+    struct HSWindowStoreTests {
+        @Test("the store watches a regular application, and tracks a new window from its creation")
+        func testNewWindowIsTracked() async throws {
+            let app = try #require(await TestAppControl.launch(detail: "Opens a window, which the window store should track from its creation"))
             defer { app.terminate() }
             let pid = app.processIdentifier
             let axApp = try #require(Application(app))
             let harness = JSTestHarness()
 
-            // Only this test's own copy of the test app, so other suites' registrations are unaffected
-            let recorder = WindowCreationRecorder.shared
-            recorder.start(watchingOnly: [pid])
-            defer { recorder.stop() }
-            #expect(recorder.isRunning)
-            let watching = await harness.waitForAsync(timeout: 5.0) { recorder.isWatching(pid) }
-            #expect(watching, "the test app was never watched for new windows")
+            let store = WindowStore.shared
+            store.startIfNeeded()
+            let watching = await harness.waitForAsync(timeout: 5.0) {
+                store.drain(deliver: true)
+                return store.isWatching(pid)
+            }
+            try #require(watching, "the test app was never watched")
 
-            // A window nothing in hs.window has looked at, as when it's created just before a Space switch
-            let before = Set(((try? axApp.windows()) ?? []).map { WindowEnumerator.windowID(of: $0) })
+            let before = Set(((try? axApp.windows()) ?? []).map(\.windowID))
             TestAppControl.openWindow(in: pid)
             var created: UIElement?
             _ = await harness.waitForAsync(timeout: 5.0) {
-                created = ((try? axApp.windows()) ?? []).first { !before.contains(WindowEnumerator.windowID(of: $0)) }
+                created = ((try? axApp.windows()) ?? []).first { !before.contains($0.windowID) }
                 return created != nil
             }
             let element = try #require(created, "the test app never opened a new window")
-            let id = WindowEnumerator.windowID(of: element)
-            #expect(WindowEnumerator.knownWindow(id: id) == nil)
+            let id = Int(element.windowID)
 
-            // Real AX callbacks don't reach the test runner, so deliver AXWindowCreated by hand
-            AXObserverHub.shared.deliver(element: element, notification: .init(rawValue: kAXWindowCreatedNotification as String), pid: pid)
-
-            let known = try #require(WindowEnumerator.knownWindow(id: id))
-            #expect(known.pid == pid)
-            #expect(CFEqual(known.element.element, element.element))
+            // Delivered by hand, in case the real notification hasn't reached the test runner yet
+            store.receive(kAXWindowCreatedNotification as String, element: element, pid: pid)
+            let window = try #require(store.trackedWindow(withID: id))
+            #expect(window.pid == Int(pid))
+            #expect(CFEqual(try #require(store.element(ofWindowWithID: id)).element, element.element))
         }
     }
 }

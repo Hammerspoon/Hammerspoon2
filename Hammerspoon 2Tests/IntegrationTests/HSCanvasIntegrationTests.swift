@@ -342,7 +342,7 @@ struct HSCanvasTests {
             let app = AXUIElementCreateApplication(getpid())
             try #require(unsafe AXUIElementCopyAttributeValue(app, kAXWindowsAttribute as CFString, &value) == .success)
             let windows = try #require(value as? [AXUIElement])
-            let window = try #require(windows.first { Int(WindowEnumerator.windowID(of: UIElement($0))) == windowNumber })
+            let window = try #require(windows.first { Int(UIElement($0).windowID) == windowNumber })
             var subrole: CFTypeRef?
             _ = unsafe AXUIElementCopyAttributeValue(window, kAXSubroleAttribute as CFString, &subrole)
             return subrole as? String

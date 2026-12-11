@@ -410,7 +410,7 @@ final class WindowFilterSettings {
     }
     /// Live while the filter has listeners and isn't paused, and so active: it keeps itself (and
     /// its listeners) alive after the user drops it
-    private var subscription: WindowTracker.Subscription? {
+    private var subscription: WindowStore.Subscription? {
         didSet { tracker?.setActive(self, subscription != nil) }
     }
 
@@ -484,8 +484,8 @@ final class WindowFilterSettings {
             return []
         }
 
-        let entries = WindowTracker.shared.entries().filter { allows($0.state, window: $0.window) }
-        let sorted: [WindowTracker.Entry]
+        let entries = WindowStore.shared.entries().filter { allows($0.state, window: $0.window) }
+        let sorted: [WindowStore.Entry]
         switch order {
         case .focusedLast: sorted = entries.sorted { ($0.focusedAt, $0.state.id) > ($1.focusedAt, $1.state.id) }
         case .focused: sorted = entries.sorted { ($0.focusedAt, $0.state.id) < ($1.focusedAt, $1.state.id) }
@@ -496,7 +496,7 @@ final class WindowFilterSettings {
     }
 
     @objc func isWindowAllowed(_ window: HSWindow?) -> Bool {
-        guard let window, let state = WindowTracker.shared.state(of: window) else { return false }
+        guard let window, let state = WindowStore.shared.state(of: window) else { return false }
         return allows(state, window: window)
     }
 
@@ -668,7 +668,7 @@ final class WindowFilterSettings {
     private func updateSubscription() {
         let wanted = watcherCallback != nil && !paused
         if wanted && subscription == nil {
-            subscription = WindowTracker.shared.subscribe { [weak self] change in
+            subscription = WindowStore.shared.subscribe { [weak self] change in
                 self?.handle(change)
             }
             resetMembership()
@@ -680,11 +680,11 @@ final class WindowFilterSettings {
 
     /// Works out which windows are allowed now, without emitting anything
     private func resetMembership() {
-        let allowed = WindowTracker.shared.entries().filter { allows($0.state, window: $0.window) }.map(\.state.id)
+        let allowed = WindowStore.shared.entries().filter { allows($0.state, window: $0.window) }.map(\.state.id)
         membership.reset(allowed: Set(allowed))
     }
 
-    private func handle(_ change: WindowTracker.Change) {
+    private func handle(_ change: WindowStore.Change) {
         guard subscription != nil else { return }
         let isAllowed = change.new.map { allows($0, window: change.window) } ?? false
         if change.isSilent {
@@ -701,7 +701,7 @@ final class WindowFilterSettings {
                 window = change.window
                 appName = (change.new ?? change.old)?.appName
             } else if let id = emission.windowID {
-                window = WindowTracker.shared.window(withID: id)
+                window = WindowStore.shared.trackedWindow(withID: id)
                 appName = window?.app.localizedName
             }
             _ = callback.call(withArguments: [emission.event.rawValue, window ?? NSNull(), appName ?? NSNull(), emission.event.rawValue])
@@ -747,17 +747,9 @@ final class WindowFilterSettings {
     /// The windows in `direction` from `options.window` (or the focused window), among the
     /// windows this filter allows
     func neighbours(_ direction: WindowNeighbours.Direction, _ options: [String: Any]?) -> [HSWindow] {
-        guard let origin = (options?["window"] as? HSWindow) ?? WindowTracker.focusedWindow() else { return [] }
+        guard let origin = (options?["window"] as? HSWindow) ?? WindowStore.focusedWindow() else { return [] }
         let frontmost = options?["frontmost"] as? Bool ?? false
         let strict = options?["strict"] as? Bool ?? false
         return WindowNeighbours.windows(from: origin, in: direction, candidates: windows(nil), frontmost: frontmost, strict: strict)
-    }
-}
-
-extension WindowTracker {
-    /// The focused window of the frontmost application
-    static func focusedWindow() -> HSWindow? {
-        guard let app = NSWorkspace.shared.frontmostApplication, let element = focusedWindowElement(of: app) else { return nil }
-        return AXObjectCache.shared.window(element: element, app: app)
     }
 }
