@@ -1,0 +1,80 @@
+name: macOS runner images
+
+# GitHub is usually slow to offer a runner image for each year's new macOS (or Xcode), so this
+# checks actions/runner-images weekly and opens an issue when a new macOS image appears.
+#
+# Every macOS image there has a Packer template in images/macos/templates, named after the image
+# (e.g. macOS-26.arm64.anka.pkr.hcl, xcode-27.arm64.anka.pkr.hcl), and a template is only added
+# when a new image is being built. Updates to an existing image only change its contents, so a
+# new file name means a new image.
+#
+# Images that existed when this workflow was added are listed in KNOWN_IMAGES so they don't get
+# issues of their own. After that, the issues are the record: each one carries a hidden marker
+# naming its image, and an image that already has an issue (open or closed) is skipped.
+
+on:
+  schedule:
+    - cron: '0 7 * * 1'
+  workflow_dispatch:
+
+concurrency:
+  group: runner-images
+  cancel-in-progress: false
+
+jobs:
+  check:
+    name: Check for new macOS images
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      issues: write
+
+    steps:
+      - name: Open issues for new images
+        uses: actions/github-script@v9
+        env:
+          KNOWN_IMAGES: >-
+            macOS-14 macOS-14.arm64
+            macOS-15 macOS-15.arm64
+            macOS-26 macOS-26.arm64
+            xcode-27.arm64
+        with:
+          script: |
+            const upstream = { owner: 'actions', repo: 'runner-images' };
+            const dir = 'images/macos/templates';
+            const suffix = '.anka.pkr.hcl';
+            const marker = (image) => `<!-- runner-image: ${image} -->`;
+
+            const { data: files } = await github.rest.repos.getContent({ ...upstream, path: dir });
+            const templates = files.filter((f) => f.type === 'file' && f.name.endsWith(suffix));
+            if (templates.length === 0) {
+              core.setFailed(`No *${suffix} files in ${upstream.owner}/${upstream.repo}/${dir}; has the layout changed?`);
+              return;
+            }
+
+            const known = new Set(process.env.KNOWN_IMAGES.split(/\s+/).filter(Boolean));
+            const issues = await github.paginate(github.rest.issues.listForRepo, {
+              ...context.repo, state: 'all', creator: 'github-actions[bot]', per_page: 100,
+            });
+            const reported = (image) => issues.some((i) => !i.pull_request && i.body?.includes(marker(image)));
+
+            const images = templates.map((f) => ({ image: f.name.slice(0, -suffix.length), file: f }));
+            const fresh = images.filter(({ image }) => !known.has(image) && !reported(image));
+
+            await core.summary
+              .addHeading('macOS runner images', 3)
+              .addList(images.map(({ image }) => fresh.some((n) => n.image === image) ? `${image} (new)` : image))
+              .write();
+
+            for (const { image, file } of fresh) {
+              const body = [
+                marker(image),
+                `A new macOS image, **${image}**, has appeared in [${upstream.owner}/${upstream.repo}](https://github.com/${upstream.owner}/${upstream.repo}): [\`${file.name}\`](${file.html_url}).`,
+                '',
+                'It may still be in development. Check the [available images table](https://github.com/actions/runner-images#available-images) and the [announcements](https://github.com/actions/runner-images/issues?q=label%3AAnnouncement) for its runner label and whether it is in beta or generally available, then consider moving our workflows onto it.',
+              ].join('\n');
+              const { data: issue } = await github.rest.issues.create({
+                ...context.repo, title: `New GitHub Actions macOS runner image: ${image}`, body, labels: ['github_actions'],
+              });
+              core.info(`Opened #${issue.number} for ${image}`);
+            }
