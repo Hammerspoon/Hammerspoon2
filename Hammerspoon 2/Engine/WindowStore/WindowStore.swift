@@ -459,7 +459,15 @@ final class WindowStore {
         }
 
         for (pid, ids) in snapshot.offScreenIDs where isWanted(pid) {
-            guard let worker = workers[pid], apps[pid] != nil else { continue }
+            guard let worker = workers[pid], apps[pid] != nil else {
+                // A background application left alone for having no windows may have opened one
+                // and minimized it (or put it on another Space) before the poll saw it on screen
+                if let app = dormant[pid], !unknownWindows(ids, of: pid).filter(WindowServerSnapshot.isOnAnySpace).isEmpty,
+                   let token = beginWatching(app, announce: true, snapshot: snapshot) {
+                    tokens.insert(token)
+                }
+                continue
+            }
             let unknown = unknownWindows(ids, of: pid)
             guard !unknown.isEmpty else { continue }
             lookedFor[pid, default: []].formUnion(unknown)
