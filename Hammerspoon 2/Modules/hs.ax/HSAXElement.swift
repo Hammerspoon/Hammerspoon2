@@ -357,7 +357,8 @@ import AXSwift
     }
 
     isolated deinit {
-        AKGarbage("deinit of HSAXElement: \(self.role ?? "unknown")")
+        // Asks nothing of the element's application, which may be slow to answer, or gone
+        AKGarbage("deinit of HSAXElement")
     }
 
     // MARK: - Basic Properties

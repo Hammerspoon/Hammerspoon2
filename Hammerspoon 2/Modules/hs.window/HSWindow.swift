@@ -558,7 +558,9 @@ func captureWindowSnapshot(windowID: CGWindowID, keepTransparency: Bool) -> JSPr
     }
 
     isolated deinit {
-        AKGarbage("deinit of HSWindow: \(self.title ?? "unknown")")
+        // Nothing here may ask the window's application anything: the window has usually gone
+        // by now, and an application that's slow to answer would hold up the main thread
+        AKGarbage("deinit of HSWindow: window \(id) of \(app.localizedName ?? "unknown")")
     }
 
     /// Switches to a newer element found for this window, if it's a different one. A newer

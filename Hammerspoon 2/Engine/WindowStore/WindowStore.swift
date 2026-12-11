@@ -422,23 +422,24 @@ final class WindowStore {
     private func reconcile(with snapshot: WindowServerSnapshot, pids: Set<pid_t>?) {
         func isWanted(_ pid: pid_t) -> Bool { pids?.contains(pid) ?? true }
 
-        var gone: [pid_t: [CGWindowID]] = [:]
+        var gone: [pid_t: [(id: CGWindowID, reason: String)]] = [:]
         let now = ContinuousClock.now
         for (id, tracked) in windows where isWanted(tracked.state.pid) {
             let pid = tracked.state.pid
             let windowID = CGWindowID(id)
-            if !snapshot.contains(windowID)
-                || (now - tracked.trackedAt > Self.offSpaceGrace
-                    && !(snapshot.onScreenIDs[pid]?.contains(windowID) ?? false)
-                    && !WindowServerSnapshot.isOnAnySpace(windowID)) {
-                gone[pid, default: []].append(windowID)
+            if !snapshot.contains(windowID) {
+                gone[pid, default: []].append((windowID, "the WindowServer no longer has it"))
+            } else if now - tracked.trackedAt > Self.offSpaceGrace
+                        && !(snapshot.onScreenIDs[pid]?.contains(windowID) ?? false)
+                        && !WindowServerSnapshot.isOnAnySpace(windowID) {
+                gone[pid, default: []].append((windowID, "it isn't on any Space"))
             }
         }
-        for (pid, ids) in gone {
-            for id in ids {
-                windowDisappeared(Int(id))
+        for (pid, goneWindows) in gone {
+            for window in goneWindows {
+                windowDisappeared(Int(window.id), because: window.reason)
             }
-            workers[pid]?.forget(ids)
+            workers[pid]?.forget(goneWindows.map(\.id))
         }
 
         var tokens = Set<Int>()
@@ -566,7 +567,7 @@ final class WindowStore {
             }
         case let .destroyed(pid, id):
             guard windows[id]?.state.pid == pid else { return }
-            windowDisappeared(id)
+            windowDisappeared(id, because: "its element was destroyed")
         case let .changed(pid, id):
             guard windows[id]?.state.pid == pid else { return }
             settle(id)
@@ -707,7 +708,7 @@ final class WindowStore {
         inaccessibleApps.removeValue(forKey: pid)
         dormant.removeValue(forKey: pid)
         for (id, tracked) in windows where tracked.state.pid == pid {
-            windowDisappeared(id)
+            windowDisappeared(id, because: "its application quit")
         }
         apps.removeValue(forKey: pid)
         dropWorker(pid)
@@ -801,6 +802,7 @@ final class WindowStore {
     /// Records a window, without reporting it
     private func track(_ element: UIElement, state: WindowState, createdAt: Double, focusedAt: Double) {
         guard let app = apps[state.pid] else { return }
+        AKDebug("WindowStore: tracking \(state.appName) window \(state.id)")
         windows[state.id] = TrackedWindow(element: element, window: AXObjectCache.shared.window(element: element, app: app.app, id: state.id),
                                           state: state, createdAt: createdAt, focusedAt: focusedAt,
                                           subroleFreshness: state.isVisible ? .fresh : .stale)
@@ -823,8 +825,9 @@ final class WindowStore {
         settle(id)
     }
 
-    private func windowDisappeared(_ id: Int) {
+    private func windowDisappeared(_ id: Int, because reason: String) {
         guard let tracked = windows.removeValue(forKey: id) else { return }
+        AKDebug("WindowStore: stopped tracking \(tracked.state.appName) window \(id), because \(reason)")
         settleTasks.removeValue(forKey: id)?.cancel()
         refreshRetries.removeValue(forKey: id)
         if focusedWindowID == id {
@@ -864,7 +867,7 @@ final class WindowStore {
         guard let tracked = windows[id], let app = apps[tracked.state.pid] else { return }
         guard let read else {
             if isGone {
-                windowDisappeared(id)
+                windowDisappeared(id, because: "its element is no longer valid")
             } else if refreshRetries[id, default: 0] < Self.maxRefreshRetries {
                 refreshRetries[id, default: 0] += 1
                 settle(id)
