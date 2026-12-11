@@ -68,6 +68,23 @@ log() { echo "hs2vm: $*" >&2; }
 
 vm_dir() { echo "$VM_ROOT/vms/$1"; }
 
+# untar_in_guest <vm> <guest dir> [sudo]: extract the tar archive on stdin into <guest dir>.
+# Tart 2.43's `tart exec -i` drops the connection ("Transport became inactive") once ~30 MB has
+# gone through stdin, so the archive goes through the VM's `run` share (mounted by cmd_start) as a
+# file instead. The guest's tar reads it as one regular file, which also sidesteps the ELOOP that
+# copying bundles' symlinks straight off the virtiofs share hits.
+untar_in_guest() {
+    local vm="$1" dest="$2" sudo="${3:-}"
+    local name; name="transfer-$$-$RANDOM.tar"
+    local host_tar; host_tar="$(vm_dir "$vm")/run/$name"
+    mkdir -p "$(dirname "$host_tar")"
+    cat >"$host_tar"
+    local rc=0
+    tart exec "$vm" $sudo tar -C "$dest" -xpf "/Volumes/My Shared Files/run/$name" || rc=$?
+    rm -f "$host_tar"
+    return "$rc"
+}
+
 # The version of the Xcode that provisioning copies into the guest (HS2VM_XCODE, if set).
 xcode_version() {
     DEVELOPER_DIR="$XCODE_APP/Contents/Developer" xcodebuild -version 2>/dev/null | tr '\n' ' ' | sed 's/ $//'
@@ -265,8 +282,9 @@ cmd_install() {
 
     tart exec "$vm" pkill -x "Hammerspoon 2" >/dev/null 2>&1 || true
     log "installing $(basename "$app") as $GUEST_APP"
+    tart exec "$vm" rm -rf "$GUEST_APP"
     tar -C "$(dirname "$app")" -s ",^$(basename "$app"),Hammerspoon 2.app," -cf - "$(basename "$app")" \
-        | tart exec -i "$vm" sh -c 'rm -rf "/Applications/Hammerspoon 2.app" && tar -C /Applications -xpf -'
+        | untar_in_guest "$vm" /Applications
     unlock_products
 
     # `hs2vm hs` talks to the app through hs.ipc and the real hs2 CLI, so IPC always leads the config.
@@ -390,10 +408,9 @@ cmd_test() {
 
     lock_products
     host_build "$out/build.log"
-    # Stream rather than use the virtiofs share: copying bundles out of a share hits ELOOP on symlinks.
     log "copying build products into the guest"
-    tar -C "$PRODUCTS" -cf - . \
-        | tart exec -i "$vm" sh -c 'rm -rf ~/hs2-run && mkdir -p ~/hs2-run/Products && tar -C ~/hs2-run/Products -xpf -'
+    tart exec "$vm" sh -c 'rm -rf ~/hs2-run && mkdir -p ~/hs2-run/Products'
+    tar -C "$PRODUCTS" -cf - . | untar_in_guest "$vm" /Users/admin/hs2-run/Products
     unlock_products
     cp "$REPO_ROOT/scripts/vm/guest/run-tests.sh" "$(vm_dir "$vm")/run/"
     if [[ -n "${HS2VM_DISPLAYS:-}" ]]; then
@@ -465,7 +482,7 @@ cmd_provision() {
 
     log "copying $(basename "$XCODE_APP") into the guest as /Applications/Xcode.app"
     tar -C "$(dirname "$XCODE_APP")" -s ",^$(basename "$XCODE_APP"),Xcode.app," -cf - "$(basename "$XCODE_APP")" \
-        | tart exec -i "$work" sudo tar -C /Applications -xpf -
+        | untar_in_guest "$work" /Applications sudo
     tart exec "$work" bash "/Volumes/My Shared Files/run/provision.sh" 2>&1 | tee "$dir/provision.log"
     cmd_screenshot "$work" "$dir/provisioned.png" >/dev/null || true
     cmd_stop "$work"
