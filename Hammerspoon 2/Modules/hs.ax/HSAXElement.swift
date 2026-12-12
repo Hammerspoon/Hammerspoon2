@@ -714,7 +714,7 @@ import AXSwift
 
     /// The Swift struct an AXValue holds, or nil if it's of a type we don't know or can't be read
     private func unpackAXValue(_ value: AXValue) -> Any? {
-        func unpack<T>(_ initial: T) -> Any? {
+        func unpack<T: BitwiseCopyable>(_ initial: T) -> Any? {
             var result = initial
             return unsafe AXValueGetValue(value, AXValueGetType(value), &result) ? result : nil
         }
@@ -728,7 +728,7 @@ import AXSwift
         }
     }
 
-    private func packAXValue<T>(_ value: T, _ type: AXValueType) -> Any {
+    private func packAXValue<T: BitwiseCopyable>(_ value: T, _ type: AXValueType) -> Any {
         var value = value
         // AXValueCreate only fails for a type it doesn't know, and these are all fixed, known types
         guard let axValue = unsafe AXValueCreate(type, &value) else {
