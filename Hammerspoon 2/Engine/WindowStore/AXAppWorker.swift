@@ -170,7 +170,7 @@ nonisolated final class AXAppWorker: @unchecked Sendable {
                 do throws(AXError) {
                     _ = try element.role()
                 } catch .invalidUIElement {
-                    AKDebug("AXAppWorker: window \(id) of PID \(worker.pid) went without saying so")
+                    AKGarbage("AXAppWorker: window \(id) of PID \(worker.pid) went without saying so")
                     worker.forget(id)
                     worker.inbox.post(.destroyed(pid: worker.pid, id: Int(id)))
                 } catch .cannotComplete {
@@ -347,7 +347,7 @@ nonisolated final class AXAppWorker: @unchecked Sendable {
             do throws(AXError) {
                 try register(notification, on: element)
             } catch {
-                AKDebug("AXAppWorker: window \(id) of PID \(pid) doesn't support \(notification): \(error)")
+                AKGarbage("AXAppWorker: window \(id) of PID \(pid) doesn't support \(notification): \(error)")
             }
         }
     }

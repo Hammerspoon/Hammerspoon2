@@ -142,16 +142,16 @@ func AKAutocomplete(_ msg: String) {
 /// arbitrary threads/actors (including deinits of non-MainActor types) on some
 /// hot paths, so checking whether garbage logging is enabled must not require
 /// hopping to `SettingsManager`'s `@MainActor` isolation or touching UserDefaults.
-private let garbageLoggingGate = Atomic<Bool>(false)
+nonisolated private let garbageLoggingGate = Atomic<Bool>(false)
 
 /// Enables/disables `AKGarbage`'s runtime gate. Callable from any thread/actor.
 /// `SettingsManager` calls this whenever `garbageLoggingEnabled` changes.
-func akSetGarbageLoggingEnabled(_ enabled: Bool) {
+nonisolated func akSetGarbageLoggingEnabled(_ enabled: Bool) {
     garbageLoggingGate.store(enabled, ordering: .relaxed)
 }
 
 @_documentation(visibility: private)
-func AKGarbage(_ msg: @autoclosure () -> String) {
+nonisolated func AKGarbage(_ msg: @autoclosure () -> String) {
     guard garbageLoggingGate.load(ordering: .relaxed) else { return }
     let message = msg()
     Logger.Hammerspoon.debug("\(message)")
