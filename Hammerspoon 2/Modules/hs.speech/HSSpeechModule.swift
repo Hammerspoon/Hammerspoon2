@@ -6,7 +6,7 @@
 import Foundation
 import JavaScriptCore
 import AppKit
-@preconcurrency import AVFoundation
+@unsafe @preconcurrency import AVFoundation
 
 // MARK: - API
 

@@ -308,8 +308,8 @@ nonisolated enum HSMemoryPressureLevel: String {
     /// Takes a CPU sample now and another after the interval the caller asked for, then resolves
     /// the returned Promise with the two compared.
     private func measureCPU<Sample>(caller: String,
-                                  sample: @escaping () -> Sample?,
-                                  compare: @escaping (Sample, Sample) -> Any) -> JSPromise? {
+                                    sample: @escaping () -> Sample?,
+                                    compare: @escaping (Sample, Sample) -> Any) -> JSPromise? {
         guard let context = JSContext.current() else { return nil }
 
         // The interval is read from the arguments the call was made with, since JSExport turns a

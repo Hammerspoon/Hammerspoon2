@@ -57,9 +57,9 @@ final class ConsoleLogTextController: NSObject {
         textView.drawsBackground = false
         textView.font = ConsoleLogFormat.font
         textView.textContainerInset = NSSize(width: 16, height: 16)
-        textView.textContainer?.lineFragmentPadding = 0
-        textView.textContainer?.widthTracksTextView = true
-        textView.textContainer?.containerSize = NSSize(width: 0, height: CGFloat.greatestFiniteMagnitude)
+        unsafe textView.textContainer?.lineFragmentPadding = 0
+        unsafe textView.textContainer?.widthTracksTextView = true
+        unsafe textView.textContainer?.containerSize = NSSize(width: 0, height: CGFloat.greatestFiniteMagnitude)
         textView.isVerticallyResizable = true
         textView.isHorizontallyResizable = false
         textView.autoresizingMask = [.width]
@@ -111,7 +111,7 @@ final class ConsoleLogTextController: NSObject {
     @objc private func windowWillClose(_ notification: Notification) {
         // SwiftUI keeps a closed Window scene's window, so free the text and its layout now
         // rather than holding them until the Console is next opened.
-        textView.textStorage?.setAttributedString(NSAttributedString())
+        unsafe textView.textStorage?.setAttributedString(NSAttributedString())
         rendered = []
         renderedFormat = nil
     }
@@ -121,7 +121,7 @@ final class ConsoleLogTextController: NSObject {
     }
 
     private func refreshIfVisible() {
-        guard let window = textView.window, window.isVisible, window.occlusionState.contains(.visible) else {
+        guard let window = unsafe textView.window, window.isVisible, window.occlusionState.contains(.visible) else {
             return
         }
         render()
@@ -132,7 +132,7 @@ final class ConsoleLogTextController: NSObject {
     /// Brings the text up to date now, whether or not the window is visible (`update` only does
     /// this when it is); internal so tests can drive rendering without a window
     func render() {
-        guard let format, let storage = textView.textStorage else { return }
+        guard let format, let storage = unsafe textView.textStorage else { return }
         if renderedFormat != format || !renderIncrementally(storage: storage, format: format) {
             renderFromScratch(storage: storage, format: format)
         }
@@ -263,7 +263,7 @@ final class ConsoleLogTextController: NSObject {
     /// Lays out all the text and resizes the text view to fit it now, rather than when AppKit
     /// next gets round to it, so the text view's frame can be used for scrolling straight away
     private func layOutAndResize() {
-        if let layoutManager = textView.layoutManager, let textContainer = textView.textContainer {
+        if let layoutManager = unsafe textView.layoutManager, let textContainer = unsafe textView.textContainer {
             layoutManager.ensureLayout(for: textContainer)
         }
         textView.sizeToFit()
@@ -272,7 +272,7 @@ final class ConsoleLogTextController: NSObject {
     /// The first character of the line at the top of the visible text, and how far the top of
     /// the visible text is below the top of that line
     private func topVisibleAnchor() -> (location: Int, offset: CGFloat)? {
-        guard let layoutManager = textView.layoutManager, let textContainer = textView.textContainer,
+        guard let layoutManager = unsafe textView.layoutManager, let textContainer = unsafe textView.textContainer,
               layoutManager.numberOfGlyphs > 0 else {
             return nil
         }
@@ -280,20 +280,20 @@ final class ConsoleLogTextController: NSObject {
         let origin = textView.textContainerOrigin
         let glyph = layoutManager.glyphIndex(for: NSPoint(x: 0, y: top - origin.y), in: textContainer)
         var lineGlyphs = NSRange()
-        let lineRect = layoutManager.lineFragmentRect(forGlyphAt: glyph, effectiveRange: &lineGlyphs)
+        let lineRect = unsafe layoutManager.lineFragmentRect(forGlyphAt: glyph, effectiveRange: &lineGlyphs)
         let location = layoutManager.characterIndexForGlyph(at: lineGlyphs.location)
         return (location, top - (lineRect.minY + origin.y))
     }
 
     private func restore(_ anchor: (location: Int, offset: CGFloat), adjustedFor deletions: [NSRange]) {
-        guard let layoutManager = textView.layoutManager,
-              let length = textView.textStorage?.length, length > 0 else {
+        guard let layoutManager = unsafe textView.layoutManager,
+              let length = unsafe textView.textStorage?.length, length > 0 else {
             return
         }
         layOutAndResize()
         let location = min(Self.location(anchor.location, adjustedFor: deletions), length - 1)
         let glyph = layoutManager.glyphIndexForCharacter(at: location)
-        let lineRect = layoutManager.lineFragmentRect(forGlyphAt: glyph, effectiveRange: nil)
+        let lineRect = unsafe layoutManager.lineFragmentRect(forGlyphAt: glyph, effectiveRange: nil)
         textView.scroll(NSPoint(x: 0, y: lineRect.minY + textView.textContainerOrigin.y + anchor.offset))
     }
 }
@@ -307,7 +307,7 @@ private final class ConsoleLogNSTextView: NSTextView {
 
     override func viewDidMoveToWindow() {
         super.viewDidMoveToWindow()
-        windowDidChange?(window)
+        unsafe windowDidChange?(window)
     }
 
     override func viewDidEndLiveResize() {
@@ -326,7 +326,7 @@ private final class ConsoleLogNSTextView: NSTextView {
         // widthTracksTextView doesn't resize the text container during a live resize, only once
         // it ends, so the text would keep its old wrapping (clipped) until the mouse is released.
         // The log is small enough to re-wrap on every step, so track the width ourselves.
-        if inLiveResize, let textContainer, textContainer.widthTracksTextView {
+        if inLiveResize, let textContainer = unsafe textContainer, textContainer.widthTracksTextView {
             let width = max(0, newSize.width - 2 * textContainerInset.width)
             if textContainer.size.width != width {
                 textContainer.size = NSSize(width: width, height: textContainer.size.height)

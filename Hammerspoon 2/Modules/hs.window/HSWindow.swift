@@ -666,7 +666,7 @@ func captureWindowSnapshot(windowID: CGWindowID, keepTransparency: Bool) -> JSPr
 
     @objc var isStandard: Bool {
         let isMinimized: Bool = (try? element.attribute(.minimized)) ?? false
-        return Self.likelySubrole(of: element, isMinimized: isMinimized, isAppHidden: app.isHidden) == Subrole.standardWindow.rawValue
+        return Self.likelySubrole(of: element, isMinimized: isMinimized, isAppHidden: app.isHidden) == UIElement.Role.Subrole.standardWindow.rawValue
     }
 
     /// A window's subrole, allowing for macOS reporting every minimized or hidden window as an
@@ -679,12 +679,12 @@ func captureWindowSnapshot(windowID: CGWindowID, keepTransparency: Bool) -> JSPr
     ///   - isAppHidden: Whether its application is hidden
     nonisolated static func likelySubrole(of element: UIElement, isMinimized: Bool, isAppHidden: Bool) -> String? {
         let subrole: String? = try? element.attribute(.subrole)
-        guard subrole == Subrole.dialog.rawValue, isMinimized || isAppHidden,
+        guard subrole == UIElement.Role.Subrole.dialog.rawValue, isMinimized || isAppHidden,
               let minimizeButton: UIElement = try? element.attribute(.minimizeButton),
               (try? minimizeButton.attribute(.enabled) as Bool?) == true else {
             return subrole
         }
-        return Subrole.standardWindow.rawValue
+        return UIElement.Role.Subrole.standardWindow.rawValue
     }
 
     @objc var role: String? {

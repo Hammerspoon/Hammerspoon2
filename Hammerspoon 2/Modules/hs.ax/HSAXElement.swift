@@ -716,7 +716,7 @@ import AXSwift
     private func unpackAXValue(_ value: AXValue) -> Any? {
         func unpack<T>(_ initial: T) -> Any? {
             var result = initial
-            return AXValueGetValue(value, AXValueGetType(value), &result) ? result : nil
+            return unsafe AXValueGetValue(value, AXValueGetType(value), &result) ? result : nil
         }
         switch AXValueGetType(value) {
         case .cgPoint: return unpack(CGPoint.zero)
@@ -731,7 +731,7 @@ import AXSwift
     private func packAXValue<T>(_ value: T, _ type: AXValueType) -> Any {
         var value = value
         // AXValueCreate only fails for a type it doesn't know, and these are all fixed, known types
-        guard let axValue = AXValueCreate(type, &value) else {
+        guard let axValue = unsafe AXValueCreate(type, &value) else {
             return value
         }
         return axValue

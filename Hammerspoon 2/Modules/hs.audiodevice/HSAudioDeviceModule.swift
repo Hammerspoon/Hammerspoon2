@@ -255,7 +255,7 @@ nonisolated enum HSAudioDeviceEvent: String, HSEventName {
         for (event, selector) in propertyEvents {
             let eventName = event.rawValue
             var a = AudioObjectPropertyAddress(mSelector: selector, mScope: kAudioObjectPropertyScopeGlobal, mElement: kAudioObjectPropertyElementMain)
-            let block = HALListener.audio { [weak self, weak callback] in
+            let block = unsafe HALListener.audio { [weak self, weak callback] in
                 // Delivery is asynchronous: skip an event queued for a watcher that has since been
                 // replaced, or a new listener would receive a change from before it subscribed
                 guard let self, let callback, self.moduleCallback === callback else { return }
@@ -270,7 +270,7 @@ nonisolated enum HSAudioDeviceEvent: String, HSEventName {
 
         previousDevices = currentDevices()
         var devAddr = AudioObjectPropertyAddress(mSelector: kAudioHardwarePropertyDevices, mScope: kAudioObjectPropertyScopeGlobal, mElement: kAudioObjectPropertyElementMain)
-        let devBlock = HALListener.audio { [weak self, weak callback] in
+        let devBlock = unsafe HALListener.audio { [weak self, weak callback] in
             // Skip an event queued for a watcher that has since stopped or been replaced, so it
             // can't reach a new listener or overwrite the device list a later watcher starts from
             guard let self, let callback, self.moduleCallback === callback else { return }

@@ -317,7 +317,7 @@ private class CameraCaptureDelegate: NSObject, AVCapturePhotoCaptureDelegate {
             mElement: CMIOObjectPropertyElement(kCMIOObjectPropertyElementWildcard)
         )
         let callback = JSCallback(value: listener, owner: self)
-        let block = HALListener.cmio { [weak self, weak callback] in
+        let block = unsafe HALListener.cmio { [weak self, weak callback] in
             // Delivery is asynchronous: skip an event queued for a watcher that has since been
             // replaced, or a new listener would receive a change from before it subscribed
             guard let self, let callback, self.watcherCallback === callback else { return }

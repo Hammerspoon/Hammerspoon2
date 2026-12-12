@@ -957,7 +957,7 @@ nonisolated enum HSAudioDevicePropertyEvent: String, HSEventName {
             let eventName = event.rawValue
             guard caHasProperty(objectID, selector, scope) else { continue }
             var a = caAddr(selector, scope)
-            let block = HALListener.audio { [weak self, weak callback] in
+            let block = unsafe HALListener.audio { [weak self, weak callback] in
                 // Delivery is asynchronous: skip an event queued for a watcher that has since been
                 // replaced, or a new listener would receive a change from before it subscribed
                 guard let self, let callback, self.watcherCallback === callback else { return }
@@ -978,7 +978,7 @@ nonisolated enum HSAudioDevicePropertyEvent: String, HSEventName {
         // End the watch when the device goes away (unplugged, or an aggregate device removed):
         // its listeners can never fire again, and it would otherwise stay active until reload.
         var aliveAddress = caAddr(kAudioDevicePropertyDeviceIsAlive)
-        let aliveBlock = HALListener.audio { [weak self, weak callback] in
+        let aliveBlock = unsafe HALListener.audio { [weak self, weak callback] in
             guard let self, let callback, self.watcherCallback === callback,
                   caGetUInt32(self.objectID, kAudioDevicePropertyDeviceIsAlive) != 1 else { return }
             AKDebug("HSAudioDevice id=\(self.objectID): device went away, stopping its watcher")

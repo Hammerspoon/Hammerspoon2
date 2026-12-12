@@ -29,6 +29,7 @@ final class RunningApplicationsMonitor {
 
     /// Something that happened to one application
     struct Event {
+        // swiftlint:disable:next nesting
         enum Kind: Equatable {
             /// It has appeared, but hasn't finished launching
             case willLaunch

@@ -56,7 +56,7 @@ enum HostStatistics {
     static func cpuTicks() -> CPUTicks? {
         var info = host_cpu_load_info()
         var count = mach_msg_type_number_t(MemoryLayout<host_cpu_load_info>.stride / MemoryLayout<integer_t>.stride)
-        let result = unsafe withUnsafeMutablePointer(to: &info) { pointer in
+        let result = withUnsafeMutablePointer(to: &info) { pointer in
             unsafe pointer.withMemoryRebound(to: integer_t.self, capacity: Int(count)) { reboundPointer in
                 unsafe host_statistics(host, HOST_CPU_LOAD_INFO, reboundPointer, &count)
             }
@@ -99,7 +99,7 @@ enum HostStatistics {
     static func memoryUsage() -> [String: Int]? {
         var stats = vm_statistics64()
         var count = mach_msg_type_number_t(MemoryLayout<vm_statistics64>.stride / MemoryLayout<integer_t>.stride)
-        let result = unsafe withUnsafeMutablePointer(to: &stats) { pointer in
+        let result = withUnsafeMutablePointer(to: &stats) { pointer in
             unsafe pointer.withMemoryRebound(to: integer_t.self, capacity: Int(count)) { reboundPointer in
                 unsafe host_statistics64(host, HOST_VM_INFO64, reboundPointer, &count)
             }
@@ -130,7 +130,7 @@ enum HostStatistics {
         var usage = xsw_usage()
         var size = MemoryLayout<xsw_usage>.size
         guard unsafe sysctlbyname("vm.swapusage", &usage, &size, nil, 0) == 0 else {
-            AKError("hs.hostinfo: sysctl vm.swapusage failed: \(String(cString: strerror(errno)))")
+            AKError(unsafe "hs.hostinfo: sysctl vm.swapusage failed: \(String(cString: strerror(errno)))")
             return nil
         }
         return [
@@ -143,7 +143,7 @@ enum HostStatistics {
     /// The 1, 5 and 15 minute load averages.
     static func loadAverage() -> [Double]? {
         var loads = [Double](repeating: 0, count: 3)
-        let found = unsafe loads.withUnsafeMutableBufferPointer { unsafe getloadavg($0.baseAddress, 3) }
+        let found = loads.withUnsafeMutableBufferPointer { unsafe getloadavg($0.baseAddress, 3) }
         guard found == 3 else {
             AKError("hs.hostinfo: getloadavg() returned \(found) values")
             return nil
@@ -188,7 +188,7 @@ enum HostStatistics {
         var level: Int32 = 0
         var size = MemoryLayout<Int32>.size
         guard unsafe sysctlbyname("kern.memorystatus_vm_pressure_level", &level, &size, nil, 0) == 0 else {
-            AKError("hs.hostinfo: sysctl kern.memorystatus_vm_pressure_level failed: \(String(cString: strerror(errno)))")
+            AKError(unsafe "hs.hostinfo: sysctl kern.memorystatus_vm_pressure_level failed: \(String(cString: strerror(errno)))")
             return nil
         }
         return level

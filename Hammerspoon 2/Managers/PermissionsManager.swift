@@ -86,7 +86,6 @@ enum PermissionsType: Int, CaseIterable {
         case .calendars:      path = "Privacy_Calendars"
         case .reminders:      path = "Privacy_Reminders"
         case .personalVoice:
-            // swiftlint:disable:next force_unwrapping
             return URL(string: "x-apple.systempreferences:com.apple.Accessibility-Settings.extension?PersonalVoice")!
         }
         // swiftlint:disable:next force_unwrapping

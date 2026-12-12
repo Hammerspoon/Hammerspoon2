@@ -99,10 +99,10 @@ nonisolated final class HSTaskReaper: Sendable {
                 case .exited:
                     return
                 case .killed(let process):
-                    await AKWarning(Self.killedMessage(process))
+                    AKWarning(Self.killedMessage(process))
                     return
                 case .killFailed(let process, let error):
-                    await AKError(Self.killFailedMessage(process, error))
+                    AKError(Self.killFailedMessage(process, error))
                     return
                 }
             }

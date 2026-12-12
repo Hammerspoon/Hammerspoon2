@@ -61,7 +61,7 @@ final class CrashReportManager {
                 return
             }
             AKInfo("Found \(crashes.count) new crash report(s), the newest at \(newest.file.path)")
-            offerToReport(newest.report, otherCrashes: crashes.count - 1) { [weak self] in
+            offerToReport(newest.report, otherCrashes: crashes.count - 1) { [weak self = self] in
                 self?.markChecked(now)
             }
         }

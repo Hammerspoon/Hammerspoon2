@@ -5,7 +5,7 @@
 
 import Foundation
 import JavaScriptCore
-@preconcurrency import AVFoundation
+@unsafe @preconcurrency import AVFoundation
 
 /// A text-to-speech speaker, with its own queue of speech. Create one with `hs.speech.create()`.
 ///

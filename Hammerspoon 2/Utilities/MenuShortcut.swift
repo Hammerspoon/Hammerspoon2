@@ -114,7 +114,6 @@ struct MenuShortcut: Equatable {
 
     /// The symbols menus draw for named keys, so a shortcut can be written as the menu shows it (e.g. `"⌘⌫"`).
     private static let symbolKeyNames: [String: String] = [
-        // swiftlint:disable colon
         "↩": "return",
         "⏎": "return",
         "⌅": "padenter",
@@ -131,7 +130,6 @@ struct MenuShortcut: Equatable {
         "→": "right",
         "↑": "up",
         "↓": "down",
-        // swiftlint:enable colon
     ]
 
     private static let backspace = "\u{8}"
