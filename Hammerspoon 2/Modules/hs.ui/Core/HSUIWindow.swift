@@ -160,6 +160,19 @@ import SwiftUI
     /// ```
     @objc func titled(_ show: Bool) -> HSUIWindow
 
+    /// Override whether the window can become key.
+    ///
+    /// By default, AppKit determines whether the window can become key.
+    /// This controls eligibility; it does not itself make the window key.
+    /// Changing it does not automatically change the window's current key status.
+    /// Can be called before or after `show()`.
+    /// Other values log a warning and leave the override unchanged.
+    ///
+    /// - Parameter value: {boolean | null} Pass `true` to allow the window to
+    ///   become key, `false` to prevent it, or `null` to use AppKit's default.
+    /// - Returns: Self for chaining
+    @objc func canBecomeKey(_ value: JSValue) -> HSUIWindow
+
     /// Show or hide the close button on the window
     ///
     /// Requires `.titled(true)` to be visible. Enabled by default.
@@ -494,6 +507,7 @@ import SwiftUI
 
     // Style configuration
     private var isTitled: Bool = true
+    private var canBecomeKeyOverride: Bool?
     private var isClosable: Bool = true
     private var isMiniaturizable: Bool = true
     private var isResizable: Bool = true
@@ -604,6 +618,7 @@ import SwiftUI
         window.isOpaque = false
         window.backgroundColor = NSColor(windowBackgroundColor)
         window.level = resolvedLevel()
+        window.canBecomeKeyOverride = canBecomeKeyOverride
         window.collectionBehavior = windowBehavior
         window.isReleasedWhenClosed = false
         window.delegate = self
@@ -707,6 +722,23 @@ import SwiftUI
     // MARK: - Window Styling
 
     @objc func titled(_ show: Bool) -> HSUIWindow { isTitled = show; return self }
+    @objc func canBecomeKey(_ value: JSValue) -> HSUIWindow {
+        let override: Bool?
+        if value.isNull {
+            override = nil
+        } else if value.isBoolean {
+            override = value.toBool()
+        } else {
+            AKWarning("hs.ui.window: canBecomeKey() requires a boolean or null")
+            return self
+        }
+
+        canBecomeKeyOverride = override
+        if let window = nsWindow as? HSUIWindowNSWindow {
+            window.canBecomeKeyOverride = override
+        }
+        return self
+    }
     @objc func closable(_ show: Bool) -> HSUIWindow { isClosable = show; return self }
     @objc func miniaturizable(_ show: Bool) -> HSUIWindow { isMiniaturizable = show; return self }
     @objc func allowResize(_ enable: Bool) -> HSUIWindow { isResizable = enable; return self }

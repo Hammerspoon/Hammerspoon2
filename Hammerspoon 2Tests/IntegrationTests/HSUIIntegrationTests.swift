@@ -410,6 +410,142 @@ struct HSUITests {
             return try #require(NSApp.windows.first { ($0.delegate as AnyObject?) === win })
         }
 
+        @Test("canBecomeKey overrides and restores AppKit's default",
+              arguments: [true, false])
+        func testCanBecomeKeyOverride(titled: Bool) throws {
+            let harness = makeHarness()
+
+            // Observe AppKit's default for this window style.
+            harness.eval("""
+                var w = hs.ui.window({x: 0, y: 0, w: 100, h: 100})
+                    .titled(\(titled))
+                    .text("Test")
+                    .show()
+                void 0
+            """)
+            defer { harness.eval("w.destroy()") }
+
+            #expect(!harness.hasException)
+            let defaultValue = try nsWindow(harness).canBecomeKey
+
+            // Create a new window with the opposite value set before show().
+            harness.eval("""
+                w.destroy()
+                w = hs.ui.window({x: 0, y: 0, w: 100, h: 100})
+                    .titled(\(titled))
+                    .text("Test")
+                var chained = w.canBecomeKey(\(!defaultValue))
+                w.show()
+                void 0
+            """)
+            #expect(!harness.hasException)
+            #expect(harness.evalBool("chained === w") == true)
+
+            let window = try nsWindow(harness)
+            #expect(window.canBecomeKey == !defaultValue)
+
+            // A live update reaches the existing native window.
+            harness.eval("w.canBecomeKey(\(defaultValue)); void 0")
+            #expect(!harness.hasException)
+            #expect(window.canBecomeKey == defaultValue)
+
+            // Set the opposite value again, then restore AppKit's default.
+            harness.eval("w.canBecomeKey(\(!defaultValue)); void 0")
+            #expect(!harness.hasException)
+            #expect(window.canBecomeKey == !defaultValue)
+
+            harness.eval("w.canBecomeKey(null); void 0")
+            #expect(!harness.hasException)
+            #expect(window.canBecomeKey == defaultValue)
+        }
+
+        @Test("canBecomeKey null clears an override before show()",
+              arguments: [true, false])
+        func testCanBecomeKeyResetBeforeShow(titled: Bool) throws {
+            let harness = makeHarness()
+
+            harness.eval("""
+                var w = hs.ui.window({x: 0, y: 0, w: 100, h: 100})
+                    .titled(\(titled))
+                    .text("Test")
+                    .show()
+                void 0
+            """)
+            defer { harness.eval("w.destroy()") }
+
+            #expect(!harness.hasException)
+            let defaultValue = try nsWindow(harness).canBecomeKey
+
+            harness.eval("""
+                w.destroy()
+                w = hs.ui.window({x: 0, y: 0, w: 100, h: 100})
+                    .titled(\(titled))
+                    .canBecomeKey(\(!defaultValue))
+                    .canBecomeKey(null)
+                    .text("Test")
+                    .show()
+                void 0
+            """)
+            #expect(!harness.hasException)
+            #expect(try nsWindow(harness).canBecomeKey == defaultValue)
+        }
+
+        @Test("canBecomeKey defaults to AppKit's behavior",
+              arguments: [true, false])
+        func testCanBecomeKeyDefault(titled: Bool) throws {
+            let harness = makeHarness()
+            harness.eval("""
+                var w = hs.ui.window({x: 0, y: 0, w: 100, h: 100})
+                    .titled(\(titled))
+                    .text("Test")
+                    .show()
+                void 0
+            """)
+            defer { harness.eval("w.destroy()") }
+
+            #expect(!harness.hasException)
+            let window = try nsWindow(harness)
+
+            // Compare with a plain AppKit window using the same style mask.
+            let appKitWindow = NSWindow(
+                contentRect: NSRect(x: 0, y: 0, width: 100, height: 100),
+                styleMask: window.styleMask,
+                backing: .buffered,
+                defer: false
+            )
+            appKitWindow.isReleasedWhenClosed = false
+            defer { appKitWindow.close() }
+
+            #expect(window.canBecomeKey == appKitWindow.canBecomeKey)
+        }
+
+        @Test("canBecomeKey ignores invalid arguments",
+              arguments: ["undefined", "0", "'false'"])
+        func testCanBecomeKeyInvalidArgument(value: String) throws {
+            let harness = makeHarness()
+            harness.eval("""
+                var w = hs.ui.window({x: 0, y: 0, w: 100, h: 100})
+                    .titled(false)
+                    .canBecomeKey(true)
+                    .text("Test")
+                    .show()
+                void 0
+            """)
+            defer { harness.eval("w.destroy()") }
+
+            #expect(!harness.hasException)
+            let window = try nsWindow(harness)
+            for initialValue in [true, false] {
+                harness.eval("w.canBecomeKey(\(initialValue)); void 0")
+                #expect(!harness.hasException)
+                #expect(window.canBecomeKey == initialValue)
+
+                harness.eval("w.canBecomeKey(\(value)); void 0")
+                #expect(!harness.hasException)
+                #expect(window.canBecomeKey == initialValue)
+            }
+        }
+
         @Test("behaviorList() set before show() is applied to the window")
         func testBehaviorListBeforeShow() throws {
             let harness = makeHarness()
