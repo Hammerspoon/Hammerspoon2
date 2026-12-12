@@ -166,6 +166,13 @@
 			);
 			target = 4FE4C0032F00000000000003 /* hs2 */;
 		};
+		4F1ED17A2F9C3E5D00A1B2C3 /* Exceptions for "hs2" folder in "Hammerspoon 2Tests" target */ = {
+			isa = PBXFileSystemSynchronizedBuildFileExceptionSet;
+			membershipExceptions = (
+				LineEditorOutputParser.swift,
+			);
+			target = 4F56418F2E8333840099EB4C /* Hammerspoon 2Tests */;
+		};
 /* End PBXFileSystemSynchronizedBuildFileExceptionSet section */
 
 /* Begin PBXFileSystemSynchronizedRootGroup section */
@@ -203,6 +210,9 @@
 		};
 		4FE4C0022F00000000000002 /* hs2 */ = {
 			isa = PBXFileSystemSynchronizedRootGroup;
+			exceptions = (
+				4F1ED17A2F9C3E5D00A1B2C3 /* Exceptions for "hs2" folder in "Hammerspoon 2Tests" target */,
+			);
 			path = hs2;
 			sourceTree = "<group>";
 		};
