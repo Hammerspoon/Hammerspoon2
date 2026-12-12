@@ -27,9 +27,21 @@ class ConsoleViewModel: WindowAccessorDelegate {
     }
 }
 
+/// Focuses the console's search field. Wraps the closure so the focused value is Equatable:
+/// a bare closure can't be compared, so SwiftUI would treat every update as a change. The
+/// action always does the same thing, so any two instances compare equal.
+@_documentation(visibility: private)
+struct ConsoleSearchFocusAction: Equatable {
+    let perform: () -> Void
+
+    func callAsFunction() { perform() }
+
+    static func == (lhs: Self, rhs: Self) -> Bool { true }
+}
+
 extension FocusedValues {
     /// Focuses the console's search field, while the console is the key window.
-    @Entry var focusConsoleSearch: (() -> Void)?
+    @Entry var focusConsoleSearch: ConsoleSearchFocusAction?
 }
 
 /// Edit > Find…, which focuses the console's search field. It's disabled unless the console is the key window.
@@ -257,7 +269,7 @@ struct ConsoleView: View {
                                 .map { format.line(for: $0) }
                                 .joined(separator: "\n")
                             do {
-                                // TODO: Check if `url` already exists and prompt the user to overwrite/cancel
+                                // NSSavePanel has already confirmed any overwrite with the user
                                 try logText.write(to: url, atomically: true, encoding: .utf8)
                             } catch {
                                 saveError = error.localizedDescription
@@ -321,9 +333,9 @@ struct ConsoleView: View {
         .searchFocused($searchFocused)
         // Lets Edit > Find… (ConsoleFindCommand) focus the search field. A scene value rather than
         // .focusedValue, so it's available whichever view in the console has focus.
-        .focusedSceneValue(\.focusConsoleSearch) {
+        .focusedSceneValue(\.focusConsoleSearch, ConsoleSearchFocusAction {
             searchFocused = true
-        }
+        })
         .handlesExternalEvents(preferring: ["closeConsole"], allowing: [])
         .onOpenURL { url in
             if let command = url.host(percentEncoded: false) {
