@@ -17,10 +17,11 @@ import CommandLineKit
 /// and the next line-editor redraw lands on the wrong row.
 ///
 /// hs2 points `LineReader`'s `outputFile` at a pipe instead of stdout. This class forwards that
-/// output to stdout, remembering the last full redraw (prompt, edit buffer and hints) and its
+/// output to stdout, remembering the last complete redraw (prompt, edit buffer and hints) and its
 /// trailing cursor movement. A message can then clear the prompt, print itself, and replay the
-/// redraw and cursor exactly where the line editor expects them. Each `LineReader` redraw is
-/// written in a single `write(2)` call, so redraws cannot interleave in the pipe.
+/// redraw and cursor exactly where the line editor expects them. `LineEditorOutputParser` only
+/// saves a redraw once all of it has arrived, even when a pipe read splits or joins the line
+/// editor's writes.
 final class TerminalOutput: @unchecked Sendable {
     /// The only instance: `printLogEntry` and the broker message handler run on XPC queues.
     static let shared = TerminalOutput()
@@ -33,17 +34,11 @@ final class TerminalOutput: @unchecked Sendable {
     private let queue = DispatchQueue(label: "net.tenshu.Hammerspoon-2.hs2.terminal-output")
     private var source: DispatchSourceRead?
 
-    // The state below is only touched on `queue`.
-    private var isEditing = false
-    private var hasDrawnPrompt = false
-    private var renderedPrompt = Data()
-    private var promptWidth = 0
-    private var frame: Data?
-    private var cursorTail: Data?
+    // The parser is only touched on `queue`.
+    private var parser = LineEditorOutputParser()
 
     private let beginningOfLine = Data(AnsiCodes.beginningOfLine.utf8)
     private let clearToBottom = Data(AnsiCodes.clearCursorToBottom.utf8)
-    private let endOfLine = Data(("\n" + AnsiCodes.setCursorColumn(0)).utf8)
 
     private init() {
         isTTY = isatty(STDOUT_FILENO) != 0
@@ -74,12 +69,10 @@ final class TerminalOutput: @unchecked Sendable {
     func beginEditing(prompt: String, properties: TextProperties) {
         queue.sync {
             drainPipe()
-            isEditing = true
-            hasDrawnPrompt = false
-            renderedPrompt = Data(properties.apply(to: prompt).utf8)
-            promptWidth = prompt.count
-            frame = nil
-            cursorTail = nil
+            parser.beginEditing(
+                renderedPrompt: Data(properties.apply(to: prompt).utf8),
+                promptWidth: prompt.count
+            )
         }
     }
 
@@ -87,10 +80,7 @@ final class TerminalOutput: @unchecked Sendable {
     func endEditing() {
         queue.sync {
             drainPipe()
-            isEditing = false
-            hasDrawnPrompt = false
-            frame = nil
-            cursorTail = nil
+            parser.endEditing()
         }
     }
 
@@ -100,7 +90,7 @@ final class TerminalOutput: @unchecked Sendable {
     func writeLine(_ text: String) {
         queue.sync {
             drainPipe()
-            if isEditing, isTTY {
+            if parser.isEditing, isTTY {
                 renderMessage(text)
             } else {
                 write(text + "\n")
@@ -120,11 +110,12 @@ final class TerminalOutput: @unchecked Sendable {
     }
 
     private func renderMessage(_ text: String) {
-        let rawMode = isEditing && isTTY
+        let rawMode = parser.isEditing && isTTY
         let message = rawMode ? normalizedForRawMode(text) : text
         let lineEnding = rawMode ? "\r\n" : "\n"
 
-        guard rawMode, hasDrawnPrompt, let frame, let cursorTail else {
+        guard rawMode, parser.hasDrawnPrompt,
+              let frame = parser.frame, let cursorTail = parser.cursorTail else {
             write(message + lineEnding)
             return
         }
@@ -190,55 +181,6 @@ final class TerminalOutput: @unchecked Sendable {
 
     private func process(_ data: Data) {
         write(data)
-        guard isEditing else { return }
-
-        // readLine() ends with this sequence. At the start of the next read it may also send it
-        // to get back to column 0, but there is no prompt to finish then.
-        if data.count >= endOfLine.count, data.suffix(endOfLine.count) == endOfLine {
-            if hasDrawnPrompt {
-                isEditing = false
-                hasDrawnPrompt = false
-                frame = nil
-                cursorTail = nil
-            }
-            return
-        }
-
-        // A full redraw ends with clearCursorToBottom followed by the cursor movement that
-        // positions the edit cursor. Keep both halves so they can be replayed independently.
-        // Start at the last beginningOfLine before the clear: a read can also contain the
-        // prompt's first write (or an older redraw) ahead of the redraw we want.
-        if let clearRange = data.range(of: clearToBottom, options: .backwards) {
-            let start = data.range(of: beginningOfLine, options: .backwards,
-                                   in: data.startIndex..<clearRange.lowerBound)?.lowerBound
-                ?? data.startIndex
-            frame = Data(data[start..<clearRange.upperBound])
-            hasDrawnPrompt = true
-            if let tailRange = data.range(of: beginningOfLine, options: .backwards,
-                                          in: clearRange.upperBound..<data.endIndex) {
-                cursorTail = Data(data[tailRange.lowerBound...])
-            } else {
-                cursorTail = Data()
-            }
-            return
-        }
-
-        // updateCursorPos() only moves the cursor; the redrawn frame underneath is unchanged.
-        if data.starts(with: beginningOfLine) {
-            cursorTail = data
-            return
-        }
-
-        // The initial prompt is the first output after readLine() starts.
-        if !hasDrawnPrompt, data.range(of: renderedPrompt) != nil {
-            hasDrawnPrompt = true
-            var frame = beginningOfLine
-            frame.append(renderedPrompt)
-            frame.append(Data(" ".utf8))
-            frame.append(clearToBottom)
-            self.frame = frame
-            cursorTail = Data((AnsiCodes.beginningOfLine +
-                               AnsiCodes.cursorForward(promptWidth)).utf8)
-        }
+        parser.consume(data)
     }
 }
