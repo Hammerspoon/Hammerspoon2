@@ -810,7 +810,7 @@ final class WindowStore {
     /// Records a window, without reporting it
     private func track(_ element: UIElement, state: WindowState, createdAt: Double, focusedAt: Double) {
         guard let app = apps[state.pid] else { return }
-        AKDebug("WindowStore: tracking \(state.appName) window \(state.id)")
+        AKGarbage("WindowStore: tracking \(state.appName) window \(state.id)")
         windows[state.id] = TrackedWindow(element: element, window: AXObjectCache.shared.window(element: element, app: app.app, id: state.id),
                                           state: state, createdAt: createdAt, focusedAt: focusedAt,
                                           subroleFreshness: state.isVisible ? .fresh : .stale)
@@ -824,7 +824,7 @@ final class WindowStore {
     /// listening to the old element, so its destruction goes unnoticed.
     private func replaceElement(ofWindowWithID id: Int, with element: UIElement) {
         guard var tracked = windows[id], let app = apps[tracked.state.pid] else { return }
-        AKDebug("WindowStore: \(tracked.state.appName) window \(id) has a new accessibility element")
+        AKGarbage("WindowStore: \(tracked.state.appName) window \(id) has a new accessibility element")
         tracked.element = element
         windows[id] = tracked
         // Hands the window's HSWindow the new element too
@@ -835,7 +835,7 @@ final class WindowStore {
 
     private func windowDisappeared(_ id: Int, because reason: String) {
         guard let tracked = windows.removeValue(forKey: id) else { return }
-        AKDebug("WindowStore: stopped tracking \(tracked.state.appName) window \(id), because \(reason)")
+        AKGarbage("WindowStore: stopped tracking \(tracked.state.appName) window \(id), because \(reason)")
         settleTasks.removeValue(forKey: id)?.cancel()
         refreshRetries.removeValue(forKey: id)
         if focusedWindowID == id {
