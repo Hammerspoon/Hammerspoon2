@@ -10,10 +10,10 @@ struct ChooserView: View {
     var viewModel: ChooserViewModel
     /// Binding for the text field — setter notifies HSChooser of user typing.
     var queryBinding: Binding<String>
-    @State var querySelection: TextSelection?
     let onSelect: (Int?) -> Void
+    /// Carries out keyboard commands from the search field; see `ChooserSearchField`.
+    let onCommand: (ChooserCommand) -> Bool
 
-    @FocusState private var searchFocused: Bool
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var scrollPhase: ScrollPhase = .idle
 
@@ -28,22 +28,10 @@ struct ChooserView: View {
         }
         .frame(maxWidth: .infinity)
         .chooserBackground(viewModel)
-        .onAppear { searchFocused = true }
-        .onChange(of: viewModel.isVisible) { _, visible in
-            if visible { searchFocused = true }
-        }
         .onChange(of: viewModel.filteredChoices.count) { _, _ in
             // Fallback height update for static-choices mode; dynamic mode is
             // handled imperatively by callChoicesFunction().
             viewModel.onContentSizeChange?(viewModel.expectedHeight())
-        }
-        .onChange(of: searchFocused) { _, focused in
-            // The scroll view's underlying NSScrollView can capture first responder
-            // when the user clicks or scrolls. Re-assert TextField focus immediately.
-            // Guard against hidden window: re-asserting focus in a hidden panel causes
-            // SwiftUI to call makeKeyAndOrderFront, stealing key status from other windows.
-            guard viewModel.isVisible else { return }
-            if !focused { searchFocused = true }
         }
     }
 
@@ -52,22 +40,14 @@ struct ChooserView: View {
             Image(systemName: "magnifyingglass")
                 .font(.system(size: viewModel.iconSize, weight: .medium))
                 .foregroundStyle(viewModel.placeholderColor ?? Color.secondary)
-            TextField(
-                viewModel.placeholder,
+            ChooserSearchField(
                 text: queryBinding,
-                selection: $querySelection,
-                prompt: Text(viewModel.placeholder).foregroundStyle(viewModel.placeholderColor ?? Color.secondary)
+                placeholder: viewModel.placeholder,
+                placeholderColor: viewModel.placeholderColor,
+                textColor: viewModel.queryColor,
+                fontSize: viewModel.querySize,
+                onCommand: onCommand
             )
-                .textFieldStyle(.plain)
-                .font(.system(size: viewModel.querySize))
-                .foregroundStyle(viewModel.queryColor ?? Color.primary)
-                .focused($searchFocused)
-                .onChange(of: viewModel.isVisible) { _, visible in
-                    guard visible == true else { return }
-
-                    let range = queryBinding.wrappedValue.startIndex..<queryBinding.wrappedValue.endIndex
-                    querySelection = .init(range: range)
-                }
         }
         .padding(.horizontal, 16)
         .frame(height: viewModel.searchBarHeight)

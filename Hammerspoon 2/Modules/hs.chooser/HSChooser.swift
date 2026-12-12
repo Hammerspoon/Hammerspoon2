@@ -49,8 +49,12 @@ import SwiftUI
 /// - **↑ / ↓** — move through results
 /// - **Ctrl-N / Ctrl-P** — move through results (alternative to ↑ / ↓)
 /// - **Page Up / Page Down** (or **Fn-↑ / Fn-↓**) — move through results a page (`visibleRows` rows) at a time
-/// - **Home / End** (or **Fn-← / Fn-→**) — jump to the first / last result
+/// - **Home / End** (or **Fn-← / Fn-→**, **Cmd-↑ / Cmd-↓**) — jump to the first / last result
 /// - **Cmd-1 ... Cmd-9, Cmd-0** — instantly select one of the first ten results
+///
+/// While an input method (such as Japanese, Chinese or Korean) is composing text in the search field,
+/// it gets these keys first: Return commits the text, Escape cancels it, and the arrow keys move
+/// through its candidates. The query only includes text once the input method has committed it.
 ///
 /// - Typedef HSChooserChoice: A row of a chooser
 ///   - text: {string} The row's main text, which the query is matched against
@@ -623,7 +627,6 @@ import SwiftUI
     private var _onContextMenuSelect: JSCallback?
 
     private var previouslyActiveWindow: NSWindow?
-    private var keyEventMonitor: Any?
     private var resignKeyObserver: NSObjectProtocol?
 
     // MARK: - query
@@ -850,9 +853,9 @@ import SwiftUI
 
         viewModel.isVisible = true
         isShown = true
-        startKeyMonitor()
         startResignKeyObserver()
         window?.makeKeyAndOrderFront(nil)
+        window?.focusSearchField()
         window?.refreshShadow()
         _ = _onShow?.call(withArguments: [])
         notifySelectionChange()
@@ -868,7 +871,6 @@ import SwiftUI
         }
         viewModel.isVisible = false
         isShown = false
-        stopKeyMonitor()
         stopResignKeyObserver()  // must be before orderOut — orderOut resigns key, which would re-fire the observer
         w.orderOut(nil)
 
@@ -896,7 +898,6 @@ import SwiftUI
     }
 
     func destroy() {
-        stopKeyMonitor()
         stopResignKeyObserver()
         _ = hide()
         window?.close()
@@ -936,30 +937,7 @@ import SwiftUI
         AKGarbage("deinit of HSChooser(\(identifier))")
     }
 
-    // MARK: - Key event monitor
-
-    private func startKeyMonitor() {
-        guard keyEventMonitor == nil else { return }
-        keyEventMonitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { [weak self] event in
-            // NSEvent monitors fire on the main thread. Extract the key code (a Sendable
-            // UInt16) before entering MainActor.assumeIsolated so we never try to pass
-            // the non-Sendable NSEvent across the isolation boundary.
-            let keyCode = event.keyCode
-            // Caps Lock (and function/numeric-pad flags) are irrelevant to our shortcuts and must be
-            // excluded here, otherwise the exact-match comparisons below never succeed while it's on.
-            let modifierFlags = event.modifierFlags.intersection([.command, .control, .option, .shift])
-            let consumed = MainActor.assumeIsolated {
-                self?.interceptKeyCode(keyCode, modifierFlags: modifierFlags) ?? false
-            }
-            return consumed ? nil : event
-        }
-    }
-
-    private func stopKeyMonitor() {
-        guard let monitor = keyEventMonitor else { return }
-        NSEvent.removeMonitor(monitor)
-        keyEventMonitor = nil
-    }
+    // MARK: - Keyboard and focus
 
     private func startResignKeyObserver() {
         // Remove any stale observer before adding a fresh one (guards against double-show).
@@ -979,69 +957,34 @@ import SwiftUI
         resignKeyObserver = nil
     }
 
-    private func interceptKeyCode(_ keyCode: UInt16, modifierFlags: NSEvent.ModifierFlags) -> Bool {
-        // Only intercept while our panel is the key window.
-        guard let panel = window, panel.isKeyWindow else { return false }
-        // Ctrl-N/Ctrl-P follow the keyboard layout, like Emacs-style bindings elsewhere in macOS.
-        // Cmd-0...9 below deliberately stay on the number row keys, whatever characters they type.
-        let keyCodes = KeyboardLayout.shared.keyCodes
+    /// Carry out a keyboard command from the panel or its search field. Returns `false` when
+    /// it doesn't apply, so the key keeps its usual meaning.
+    func perform(_ command: ChooserCommand) -> Bool {
+        guard window?.isVisible == true else { return false }
 
-        switch keyCode {
-        case 125: // kVK_DownArrow
+        switch command {
+        case .moveDown:
             viewModel.moveSelection(by: 1)
-            return true
-        case 126: // kVK_UpArrow
+        case .moveUp:
             viewModel.moveSelection(by: -1)
-            return true
-        case 121: // kVK_PageDown (also Fn-↓ on laptop keyboards)
+        case .pageDown:
             viewModel.moveSelection(by: viewModel.pageSize)
-            return true
-        case 116: // kVK_PageUp (also Fn-↑ on laptop keyboards)
+        case .pageUp:
             viewModel.moveSelection(by: -viewModel.pageSize)
-            return true
-        case 115: // kVK_Home (also Fn-← on laptop keyboards)
+        case .moveToFirst:
             viewModel.moveSelection(to: 0)
-            return true
-        case 119: // kVK_End (also Fn-→ on laptop keyboards)
+        case .moveToLast:
             viewModel.moveSelection(to: viewModel.filteredChoices.count - 1)
-            return true
-        case _ where modifierFlags == .control && Int(keyCode) == keyCodes.keyCode(forName: "n"): // Ctrl-N: next row
-            viewModel.moveSelection(by: 1)
-            return true
-        case _ where modifierFlags == .control && Int(keyCode) == keyCodes.keyCode(forName: "p"): // Ctrl-P: previous row
-            viewModel.moveSelection(by: -1)
-            return true
-        case 53: // kVK_Escape
-            handleSelection(nil)
-            return true
-        case 36, 76: // kVK_Return, kVK_ANSI_KeypadEnter
+        case .accept:
             handleSelection(viewModel.filteredChoices.isEmpty ? nil : viewModel.selectedIndex)
-            return true
-        default:
-            // Cmd-1 through Cmd-9, Cmd-0: jump straight to one of the first ten rows.
-            if modifierFlags == .command,
-               let rowIndex = Self.numberKeyRowIndex[keyCode],
-               rowIndex < viewModel.filteredChoices.count {
-                handleSelection(rowIndex)
-                return true
-            }
-            return false
+        case .cancel:
+            handleSelection(nil)
+        case .chooseRow(let row):
+            guard row < viewModel.filteredChoices.count else { return false }
+            handleSelection(row)
         }
+        return true
     }
-
-    /// Maps the ANSI number-row key codes to the row index they select (Cmd-1 → 0, ..., Cmd-9 → 8, Cmd-0 → 9).
-    private static let numberKeyRowIndex: [UInt16: Int] = [
-        18: 0, // kVK_ANSI_1
-        19: 1, // kVK_ANSI_2
-        20: 2, // kVK_ANSI_3
-        21: 3, // kVK_ANSI_4
-        23: 4, // kVK_ANSI_5
-        22: 5, // kVK_ANSI_6
-        26: 6, // kVK_ANSI_7
-        28: 7, // kVK_ANSI_8
-        25: 8, // kVK_ANSI_9
-        29: 9  // kVK_ANSI_0
-    ]
 
     // MARK: - Private
 
@@ -1093,6 +1036,9 @@ import SwiftUI
             queryBinding: queryBinding,
             onSelect: { [weak self] index in
                 self?.handleSelection(index)
+            },
+            onCommand: { [weak self] command in
+                self?.perform(command) ?? false
             }
         )
     }

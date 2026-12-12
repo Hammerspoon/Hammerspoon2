@@ -1071,6 +1071,223 @@ struct HSChooserTests {
 
     // MARK: - Keyboard navigation
 
+    // MARK: - Search field keyboard handling
+
+    /// The search field hands keys to the input method first, and the chooser acts on the
+    /// text-system commands (`moveDown:`, `insertNewline:`, ...) that come out the other end (#616).
+    @Suite("hs.chooser search field keyboard tests")
+    @MainActor
+    struct HSChooserSearchFieldKeyboardTests {
+
+        @Test("Text-system commands map to chooser commands", arguments: [
+            (selector: "moveDown:", command: "moveDown"),
+            (selector: "moveUp:", command: "moveUp"),
+            (selector: "scrollPageDown:", command: "pageDown"),
+            (selector: "pageDown:", command: "pageDown"),
+            (selector: "scrollPageUp:", command: "pageUp"),
+            (selector: "pageUp:", command: "pageUp"),
+            (selector: "scrollToBeginningOfDocument:", command: "moveToFirst"),
+            (selector: "moveToBeginningOfDocument:", command: "moveToFirst"),
+            (selector: "scrollToEndOfDocument:", command: "moveToLast"),
+            (selector: "moveToEndOfDocument:", command: "moveToLast"),
+            (selector: "insertNewline:", command: "accept"),
+            (selector: "cancelOperation:", command: "cancel"),
+            (selector: "moveLeft:", command: "nil"),
+            (selector: "deleteBackward:", command: "nil"),
+            (selector: "insertTab:", command: "nil")
+        ])
+        func testSelectorMapping(selector: String, command: String) {
+            let mapped = ChooserCommand(selector: NSSelectorFromString(selector))
+            #expect(mapped.map { String(describing: $0) } ?? "nil" == command)
+        }
+
+        @Test("Cmd and a number row key chooses one of the first ten rows", arguments: [
+            (keyCode: UInt16(18), flags: NSEvent.ModifierFlags.command.rawValue, row: 0),    // Cmd-1
+            (keyCode: UInt16(25), flags: NSEvent.ModifierFlags.command.rawValue, row: 8),    // Cmd-9
+            (keyCode: UInt16(29), flags: NSEvent.ModifierFlags.command.rawValue, row: 9),    // Cmd-0
+            (keyCode: UInt16(19), flags: NSEvent.ModifierFlags([.command, .capsLock]).rawValue, row: 1),
+            (keyCode: UInt16(19), flags: NSEvent.ModifierFlags([.command, .shift]).rawValue, row: -1),
+            (keyCode: UInt16(19), flags: NSEvent.ModifierFlags.control.rawValue, row: -1),
+            (keyCode: UInt16(0), flags: NSEvent.ModifierFlags.command.rawValue, row: -1)     // Cmd-A
+        ])
+        func testKeyEquivalentMapping(keyCode: UInt16, flags: UInt, row: Int) {
+            let command = ChooserCommand(keyEquivalentKeyCode: keyCode, modifierFlags: NSEvent.ModifierFlags(rawValue: flags))
+            #expect(command == (row >= 0 ? .chooseRow(row) : nil))
+        }
+
+        private struct ShownChooser {
+            let panel: ChooserPanel
+            let field: ChooserSearchTextField
+            let editor: NSTextView
+        }
+
+        /// Shows a chooser `c` over Alpha, Beta, Gamma, whose onSelect records the chosen
+        /// row's text (or null) in `selected`, and whose onQueryChange records each query in `queries`.
+        private func showChooser(_ harness: JSTestHarness, query: String = "") throws -> ShownChooser {
+            harness.loadModule(HSChooserModule.self, as: "chooser")
+            harness.eval("""
+            var selected = undefined
+            var queries = []
+            var c = hs.chooser.create()
+            c.setChoices([{text: 'Alpha'}, {text: 'Beta'}, {text: 'Gamma'}])
+            c.onSelect = (item) => { selected = item === null ? null : item.text }
+            c.onQueryChange = (q) => queries.push(q)
+            c.query = '\(query)'
+            c.show()
+            """)
+            #expect(!harness.hasException)
+            let windowNumber = try #require(harness.evalInt("c.windowID"))
+            let panel = try #require(NSApp.window(withWindowNumber: windowNumber) as? ChooserPanel)
+            let field = try #require(panel.searchField)
+            let editor = try #require(field.currentEditor() as? NSTextView)
+            #expect(panel.firstResponder === editor, "The search field is being edited once the chooser is shown")
+            return ShownChooser(panel: panel, field: field, editor: editor)
+        }
+
+        private func keyDown(_ keyCode: UInt16, characters: String, charactersIgnoringModifiers: String? = nil,
+                             modifierFlags: NSEvent.ModifierFlags = [], in window: NSWindow) throws -> NSEvent {
+            try #require(NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: modifierFlags,
+                                          timestamp: ProcessInfo.processInfo.systemUptime,
+                                          windowNumber: window.windowNumber, context: nil,
+                                          characters: characters,
+                                          charactersIgnoringModifiers: charactersIgnoringModifiers ?? characters,
+                                          isARepeat: false, keyCode: keyCode))
+        }
+
+        @Test("Movement commands from the field editor move the selection")
+        func testMovementCommands() throws {
+            let harness = JSTestHarness()
+            let shown = try showChooser(harness)
+            defer { harness.eval("c.hide()") }
+
+            shown.editor.doCommand(by: #selector(NSResponder.moveDown(_:)))
+            shown.editor.doCommand(by: #selector(NSResponder.moveDown(_:)))
+            #expect(harness.evalInt("c.selectedRow") == 2)
+            shown.editor.doCommand(by: #selector(NSResponder.moveUp(_:)))
+            #expect(harness.evalInt("c.selectedRow") == 1)
+            shown.editor.doCommand(by: #selector(NSResponder.scrollToBeginningOfDocument(_:)))
+            #expect(harness.evalInt("c.selectedRow") == 0)
+            shown.editor.doCommand(by: #selector(NSResponder.moveToEndOfDocument(_:)))
+            #expect(harness.evalInt("c.selectedRow") == 2)
+            #expect(!harness.hasException)
+        }
+
+        @Test("Return in the search field chooses the selected row")
+        func testReturnChoosesRow() throws {
+            let harness = JSTestHarness()
+            let shown = try showChooser(harness)
+            defer { harness.eval("c.hide()") }
+
+            shown.editor.doCommand(by: #selector(NSResponder.moveDown(_:)))
+            shown.editor.doCommand(by: #selector(NSResponder.insertNewline(_:)))
+            #expect(harness.evalString("selected") == "Beta")
+            #expect(harness.evalBool("c.isVisible") == false)
+        }
+
+        @Test("Escape in the search field dismisses the chooser")
+        func testEscapeDismisses() throws {
+            let harness = JSTestHarness()
+            let shown = try showChooser(harness)
+            defer { harness.eval("c.hide()") }
+
+            shown.editor.doCommand(by: #selector(NSResponder.cancelOperation(_:)))
+            harness.expectTrue("selected === null")
+            #expect(harness.evalBool("c.isVisible") == false)
+        }
+
+        @Test("Key presses reach the chooser through the field editor's key bindings")
+        func testKeyPressesGoThroughKeyBindings() throws {
+            let harness = JSTestHarness()
+            let shown = try showChooser(harness)
+            defer { harness.eval("c.hide()") }
+
+            let downArrow = String(utf16CodeUnits: [unichar(NSDownArrowFunctionKey)], count: 1)
+            shown.panel.sendEvent(try keyDown(125, characters: downArrow, in: shown.panel))
+            #expect(harness.evalInt("c.selectedRow") == 1)
+
+            // Ctrl-N is bound to moveDown:
+            shown.panel.sendEvent(try keyDown(45, characters: "\u{0E}", charactersIgnoringModifiers: "n",
+                                              modifierFlags: .control, in: shown.panel))
+            #expect(harness.evalInt("c.selectedRow") == 2)
+
+            // Typing goes into the query
+            shown.panel.sendEvent(try keyDown(5, characters: "g", in: shown.panel))
+            #expect(harness.evalString("c.query") == "g")
+            #expect(harness.evalString("queries.join(',')") == "g")
+
+            shown.panel.sendEvent(try keyDown(36, characters: "\r", in: shown.panel))
+            #expect(harness.evalString("selected") == "Gamma")
+            #expect(!harness.hasException)
+        }
+
+        @Test("Text an input method is still composing isn't part of the query, and survives updates")
+        func testMarkedTextIsNotPartOfTheQuery() throws {
+            let harness = JSTestHarness()
+            let shown = try showChooser(harness)
+            defer { harness.eval("c.hide()") }
+            let noReplacement = NSRange(location: NSNotFound, length: 0)
+
+            // What Apple's Japanese input method does while "nihongo" is typed and converted
+            shown.editor.setMarkedText("にほんご", selectedRange: NSRange(location: 4, length: 0), replacementRange: noReplacement)
+            shown.editor.setMarkedText("日本語", selectedRange: NSRange(location: 3, length: 0), replacementRange: noReplacement)
+            #expect(harness.evalString("c.query") == "")
+            #expect(harness.evalString("queries.join(',')") == "")
+
+            // The view updating while the composition is open mustn't reset the field's text
+            harness.eval("c.placeholder = 'Type here'; c.setChoices([{text: 'Alpha'}, {text: '日本語'}])")
+            _ = harness.waitFor(timeout: 0.1) { false }
+            #expect(shown.editor.hasMarkedText())
+            #expect(shown.editor.string == "日本語")
+
+            // Committing the composition makes it the query
+            shown.editor.insertText("日本語", replacementRange: noReplacement)
+            #expect(!shown.editor.hasMarkedText())
+            #expect(harness.evalString("c.query") == "日本語")
+            #expect(harness.evalString("queries.join(',')") == "日本語")
+            #expect(!harness.hasException)
+        }
+
+        @Test("Cmd and a number key chooses that row, if there is one")
+        func testCommandDigitChoosesRow() throws {
+            let harness = JSTestHarness()
+            let shown = try showChooser(harness)
+            defer { harness.eval("c.hide()") }
+
+            #expect(!shown.panel.performKeyEquivalent(with: try keyDown(23, characters: "5", modifierFlags: .command, in: shown.panel)))
+            #expect(harness.evalBool("c.isVisible") == true, "There's no fifth row")
+
+            #expect(shown.panel.performKeyEquivalent(with: try keyDown(19, characters: "2", modifierFlags: .command, in: shown.panel)))
+            #expect(harness.evalString("selected") == "Beta")
+        }
+
+        @Test("The results list can't take the keyboard from the search field while it's shown")
+        func testSearchFieldKeepsKeyboardFocus() throws {
+            let harness = JSTestHarness()
+            let shown = try showChooser(harness)
+            defer { harness.eval("c.hide()") }
+
+            #expect(!shown.panel.makeFirstResponder(shown.panel.contentView))
+            #expect(!shown.panel.makeFirstResponder(nil))
+            #expect(shown.panel.firstResponder === shown.editor)
+        }
+
+        @Test("Showing the chooser selects the query, so typing replaces it")
+        func testShowSelectsQuery() throws {
+            let harness = JSTestHarness()
+            let shown = try showChooser(harness, query: "Gam")
+            defer { harness.eval("c.hide()") }
+
+            #expect(shown.field.stringValue == "Gam")
+            #expect(shown.editor.selectedRange() == NSRange(location: 0, length: 3))
+
+            // And again on the next show, after the caret has moved
+            shown.editor.setSelectedRange(NSRange(location: 3, length: 0))
+            harness.eval("c.hide(); c.show()")
+            let editor = try #require(shown.field.currentEditor() as? NSTextView)
+            #expect(editor.selectedRange() == NSRange(location: 0, length: 3))
+        }
+    }
+
     @Suite("hs.chooser keyboard navigation tests")
     @MainActor
     struct HSChooserKeyboardNavigationTests {
