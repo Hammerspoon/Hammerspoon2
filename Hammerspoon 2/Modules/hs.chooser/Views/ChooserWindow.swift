@@ -18,8 +18,10 @@ final class ChooserPanel: NSPanel {
         width: CGFloat,
         viewModel: ChooserViewModel,
         queryBinding: Binding<String>,
-        onSelect: @escaping (Int?) -> Void
+        onSelect: @escaping (Int?) -> Void,
+        onCommand: @escaping (ChooserCommand) -> Bool
     ) {
+        self.onCommand = onCommand
         let s = screen ?? NSScreen.main ?? NSScreen.screens[0]
         let frame = ChooserPanel.initialFrame(on: s, width: width, height: viewModel.searchBarHeight)
 
@@ -46,7 +48,8 @@ final class ChooserPanel: NSPanel {
         let view = ChooserView(
             viewModel: viewModel,
             queryBinding: queryBinding,
-            onSelect: onSelect
+            onSelect: onSelect,
+            onCommand: onCommand
         )
         let hosting = NSHostingView(rootView: view)
         // Disable automatic window-resizing driven by SwiftUI content size.
@@ -60,6 +63,84 @@ final class ChooserPanel: NSPanel {
 
     override var canBecomeKey: Bool { isVisible }
     override var canBecomeMain: Bool { false }
+
+    // MARK: - Keyboard
+
+    /// Carries out keyboard commands; returns whether the chooser acted on the command.
+    private let onCommand: (ChooserCommand) -> Bool
+
+    /// The search field, once SwiftUI has put it in the panel.
+    private(set) weak var searchField: ChooserSearchTextField?
+
+    func searchFieldDidMoveToWindow(_ field: ChooserSearchTextField) {
+        searchField = field
+        initialFirstResponder = field
+        if isVisible { focusSearchField() }
+    }
+
+    /// Give the search field keyboard focus, with its text selected, so typing replaces it.
+    func focusSearchField() {
+        // SwiftUI builds the panel's views lazily, at its first layout
+        if searchField == nil { contentView?.layoutSubtreeIfNeeded() }
+        guard let searchField else { return }
+        if let editor = searchField.currentEditor(), firstResponder === editor {
+            editor.selectAll(nil)
+        } else {
+            searchField.selectText(nil)
+        }
+    }
+
+    /// Whether the search field is being edited, i.e. its field editor is the first responder.
+    private var isEditingSearchField: Bool {
+        guard let editor = searchField?.currentEditor() else { return false }
+        return firstResponder === editor
+    }
+
+    override func makeFirstResponder(_ responder: NSResponder?) -> Bool {
+        // Keep the keyboard on the search field while the chooser is shown. Clicking or
+        // scrolling the results would otherwise make the list first responder, and typing,
+        // Return and the arrow keys would stop reaching the field.
+        if isVisible, isEditingSearchField,
+           let searchField, responder !== searchField, responder !== searchField.currentEditor() {
+            return false
+        }
+        return super.makeFirstResponder(responder)
+    }
+
+    /// The key press the panel is dispatching, while it's doing so. Return with Cmd reaches
+    /// the search field as `noop:`, which says nothing about which key was pressed.
+    private(set) var keyDownBeingHandled: NSEvent?
+
+    override func sendEvent(_ event: NSEvent) {
+        guard event.type == .keyDown else {
+            super.sendEvent(event)
+            return
+        }
+        let outer = keyDownBeingHandled
+        keyDownBeingHandled = event
+        defer { keyDownBeingHandled = outer }
+        super.sendEvent(event)
+    }
+
+    /// The command a key equivalent stands for, if the panel should act on it rather than pass it on.
+    func keyEquivalentCommand(for event: NSEvent) -> ChooserCommand? {
+        // Key equivalents arrive before the input method sees the key, so leave them all alone
+        // while it's composing: choosing a row now would throw away its uncommitted text
+        guard event.type == .keyDown, searchField?.hasMarkedText != true else { return nil }
+        return ChooserCommand(keyEquivalentKeyCode: event.keyCode, modifierFlags: event.modifierFlags)
+    }
+
+    override func performKeyEquivalent(with event: NSEvent) -> Bool {
+        if let command = keyEquivalentCommand(for: event), onCommand(command) {
+            return true
+        }
+        return super.performKeyEquivalent(with: event)
+    }
+
+    override func cancelOperation(_ sender: Any?) {
+        // Escape reaching the panel itself, rather than through the search field
+        if !onCommand(.cancel) { super.cancelOperation(sender) }
+    }
 
     /// Position: horizontally centered on the screen, 25 % down from the top.
     static func initialFrame(on screen: NSScreen, width: CGFloat, height: CGFloat) -> CGRect {
