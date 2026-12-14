@@ -91,9 +91,14 @@ nonisolated struct APICompletionData: Sendable {
     ///
     /// They're attached at runtime, so api.json can't list them. They're the namespace's only
     /// own object-valued properties; its functions (`use`, `load`, …) come from api.json.
+    ///
+    /// Names that aren't JavaScript identifiers (a Spoon may be called `My-Spoon` or `1Spoon`) are
+    /// left out: completion always inserts after `hs.spoons.`, and `hs.spoons.My-Spoon` isn't valid.
+    /// So are names starting with `_`, which are private.
     static let loadedSpoonNamesJS = """
         (function(){try{var s=hs.spoons;return JSON.stringify(Object.keys(s).filter(function(k){\
-        return k.charAt(0)!=='_'&&typeof s[k]==='object'&&s[k]!==null}))}catch(e){return '[]'}})()
+        return /^[A-Za-z$][A-Za-z0-9_$]*$/.test(k)&&typeof s[k]==='object'&&s[k]!==null}))}\
+        catch(e){return '[]'}})()
         """
 
     /// Names of the modules directly below `moduleName` (e.g. `"hs"` → `["screen", "window", …]`).

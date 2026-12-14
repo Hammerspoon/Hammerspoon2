@@ -426,18 +426,19 @@ struct APICompletionDataTests {
         #expect(data.subModuleNames(of: "hs.widget").isEmpty)
     }
 
-    @Test("Loaded Spoons are hs.spoons' own objects, not its functions or private names")
+    @Test("Loaded Spoons are hs.spoons' own objects, not its functions, private names or non-identifiers")
     @MainActor
     func loadedSpoonNames() throws {
         let harness = JSTestHarness()
         harness.eval("""
             var hs = { spoons: { use: function() {}, _installBindHotkeys: function() {},
                                  _private: {}, Missing: null, Count: 3,
-                                 FractalTiling: { start: function() {} }, Caffeine: {} } }
+                                 FractalTiling: { start: function() {} }, Caffeine: {},
+                                 "My-Spoon": {}, "My.Spoon": {}, "1Spoon": {}, $Dollar: {} } }
             """)
         let json = try #require(harness.evalString(APICompletionData.loadedSpoonNamesJS))
         let names = try #require(JSONSerialization.jsonObject(with: Data(json.utf8)) as? [String])
-        #expect(names.sorted() == ["Caffeine", "FractalTiling"])
+        #expect(names.sorted() == ["$Dollar", "Caffeine", "FractalTiling"])
     }
 
     @Test("Loaded Spoon lookup yields an empty list when hs.spoons is missing")
