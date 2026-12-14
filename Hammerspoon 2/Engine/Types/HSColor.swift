@@ -38,7 +38,7 @@ import Observation
     /// Update this color's value.
     ///
     /// If this color is bound to a UI element, the canvas re-renders automatically.
-    /// - Parameter value: {string | HSColor} A hex color string (e.g. "#FF0000") or another HSColor object
+    /// - Parameter value: {string | HSColor} A hex color string (e.g. "#FF0000"), `"clear"`, or another HSColor object
     /// - Example:
     /// ```js
     /// const reactive = HSColor.hex("#4A90E2")
@@ -175,19 +175,27 @@ import Observation
 
     // MARK: - Helper Methods
 
-    /// The AppKit colour for an HSColor or a valid hex string, or nil for anything else. Unlike
-    /// `fromJSValue`, an invalid hex string is rejected rather than turned into black.
+    /// Whether a colour string is the keyword `"clear"` (fully transparent), which colour
+    /// arguments accept alongside hex strings
+    static func isClearKeyword(_ string: String) -> Bool {
+        string.trimmingCharacters(in: .whitespacesAndNewlines).caseInsensitiveCompare("clear") == .orderedSame
+    }
+
+    /// The AppKit colour for an HSColor, a valid hex string or `"clear"`, or nil for anything else.
+    /// Unlike `fromJSValue`, an invalid hex string is rejected rather than turned into black.
     static func nsColor(from value: JSValue) -> NSColor? {
-        if value.isString {
-            return value.toString().flatMap(parseHex).map { NSColor($0) }
+        if value.isString, let string = value.toString() {
+            if isClearKeyword(string) { return .clear }
+            return parseHex(string).map { NSColor($0) }
         }
         return (value.toObjectOf(HSColor.self) as? HSColor)?.nsColor
     }
 
-    /// Create an HSColor from a JSValue (supports hex strings or HSColor objects)
+    /// Create an HSColor from a JSValue (supports hex strings, `"clear"` or HSColor objects)
     static func fromJSValue(_ value: JSValue) -> HSColor? {
-        if value.isString, let hexString = value.toString() {
-            return HSColor.hex(hexString)
+        if value.isString, let string = value.toString() {
+            if isClearKeyword(string) { return Color.clear.toBridge() }
+            return HSColor.hex(string)
         } else if let color = value.toObjectOf(HSColor.self) as? HSColor {
             return color
         }

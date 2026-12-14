@@ -132,6 +132,22 @@ struct HSUITests {
             return harness
         }
 
+        @Test("colour strings accept 'clear' as well as hex")
+        func testClearColourString() throws {
+            let harness = makeHarness()
+            let clear = try #require(HSColor.fromJSValue(JSValue(object: "clear", in: harness.context)))
+            #expect(clear.nsColor.alphaComponent == 0)
+            #expect(HSColor.nsColor(from: JSValue(object: "CLEAR", in: harness.context))?.alphaComponent == 0)
+            #expect(HSColor.nsColor(from: JSValue(object: "clearly", in: harness.context)) == nil)
+            harness.eval("""
+                var reactive = HSColor.hex("#FF0000")
+                reactive.set("clear")
+                hs.ui.window({x: 0, y: 0, w: 100, h: 100}).rectangle().fill("clear").stroke(reactive)
+            """)
+            #expect(!harness.hasException)
+            #expect(harness.evalDouble("reactive.toJSON().alpha") == 0)
+        }
+
         @Test("fill() accepts a hex color string")
         func testFillAcceptsHexString() {
             let harness = makeHarness()
@@ -283,6 +299,52 @@ struct HSUITests {
             // A borderless window at y = 0 covers the menu bar: AppKit mustn't push it down below it
             #expect(rectNSWindow.frame == CGRect(x: 30, y: primaryHeight - 60, width: 120, height: 60))
             harness.eval("w.destroy(); r.destroy()")
+        }
+
+        /// `color`'s sRGB components as resolved in the named appearance, so dynamic system
+        /// colors can be compared in both light and dark mode
+        private func components(of color: NSColor, in appearanceName: NSAppearance.Name) -> [CGFloat] {
+            var result: [CGFloat] = []
+            NSAppearance(named: appearanceName)?.performAsCurrentDrawingAppearance {
+                guard let rgb = color.usingColorSpace(.sRGB) else { return }
+                result = [rgb.redComponent, rgb.greenComponent, rgb.blueComponent, rgb.alphaComponent]
+            }
+            return result
+        }
+
+        @Test("a window's background defaults to the system window background in both appearances")
+        func testDefaultBackgroundIsWindowBackground() throws {
+            let harness = makeHarness()
+            harness.eval("var w = hs.ui.window({x: 0, y: 0, w: 100, h: 100}).text('Test'); w.show(); void 0")
+            let win = try #require(harness.evalValue("w")?.toObjectOf(HSUIWindow.self) as? HSUIWindow)
+            let nsWindow = try #require(NSApp.windows.first { ($0.delegate as AnyObject?) === win })
+            for appearance in [NSAppearance.Name.aqua, .darkAqua] {
+                let actual = components(of: nsWindow.backgroundColor, in: appearance)
+                #expect(!actual.isEmpty)
+                #expect(actual == components(of: .windowBackgroundColor, in: appearance))
+            }
+            // Dynamic, not a snapshot of whichever appearance was current when the window was made
+            #expect(components(of: nsWindow.backgroundColor, in: .aqua)
+                != components(of: nsWindow.backgroundColor, in: .darkAqua))
+            harness.eval("w.destroy()")
+        }
+
+        @Test("backgroundColor('clear') makes the window transparent")
+        func testClearBackground() throws {
+            let harness = makeHarness()
+            harness.eval("""
+                var w = hs.ui.window({x: 0, y: 0, w: 100, h: 100})
+                    .backgroundColor(" Clear ")
+                    .text("Test")
+                w.show()
+                void 0
+            """)
+            #expect(!harness.hasException)
+            let win = try #require(harness.evalValue("w")?.toObjectOf(HSUIWindow.self) as? HSUIWindow)
+            let nsWindow = try #require(NSApp.windows.first { ($0.delegate as AnyObject?) === win })
+            #expect(nsWindow.backgroundColor.alphaComponent == 0)
+            #expect(!nsWindow.isOpaque)
+            harness.eval("w.destroy()")
         }
 
         @Test("onHide does not fire if the window was never shown")
