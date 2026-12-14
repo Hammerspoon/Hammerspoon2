@@ -87,6 +87,15 @@ nonisolated struct APICompletionData: Sendable {
         self.returnTypes = retTypes
     }
 
+    /// JavaScript that evaluates to a JSON array of the Spoons loaded onto `hs.spoons`.
+    ///
+    /// They're attached at runtime, so api.json can't list them. They're the namespace's only
+    /// own object-valued properties; its functions (`use`, `load`, …) come from api.json.
+    static let loadedSpoonNamesJS = """
+        (function(){try{var s=hs.spoons;return JSON.stringify(Object.keys(s).filter(function(k){\
+        return k.charAt(0)!=='_'&&typeof s[k]==='object'&&s[k]!==null}))}catch(e){return '[]'}})()
+        """
+
     /// Names of the modules directly below `moduleName` (e.g. `"hs"` → `["screen", "window", …]`).
     func subModuleNames(of moduleName: String) -> [String] {
         let prefix = moduleName + "."

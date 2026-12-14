@@ -190,7 +190,11 @@ import Foundation
                 .filter { stem.isEmpty || $0.range(of: stem, options: [.caseInsensitive, .anchored]) != nil }
                 .map { Result.Candidate(name: $0, completion: $0 + ".") }
             let members = candidates(from: apiData.moduleItems[objectExpr] ?? [], stem: stem)
-            let candidates = (members + subModules).sorted { $0.name < $1.name }
+            // Loaded Spoons are attached to hs.spoons at runtime, so api.json can't list them.
+            let spoons = objectExpr == "hs.spoons" ? loadedSpoonNames()
+                .filter { stem.isEmpty || $0.range(of: stem, options: [.caseInsensitive, .anchored]) != nil }
+                .map { Result.Candidate(name: $0, completion: $0 + ".") } : []
+            let candidates = (members + subModules + spoons).sorted { $0.name < $1.name }
             if !candidates.isEmpty {
                 return Result(inputPrefix: inputPrefix, prefix: objectExpr + ".", stem: stem, candidates: candidates)
             }
@@ -272,6 +276,15 @@ import Foundation
               let array = raw as? [Any],
               let first = array.first else { return nil }
         return first as? String
+    }
+
+    /// Names of the Spoons currently loaded onto `hs.spoons`.
+    private func loadedSpoonNames() -> [String] {
+        guard let raw = JSEngine.shared.eval(APICompletionData.loadedSpoonNamesJS),
+              let json = raw as? String,
+              let data = json.data(using: .utf8),
+              let names = try? JSONSerialization.jsonObject(with: data) as? [String] else { return [] }
+        return names
     }
 
     /// Returns user-defined global variable names from the JS context.

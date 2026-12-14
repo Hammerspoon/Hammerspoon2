@@ -426,6 +426,27 @@ struct APICompletionDataTests {
         #expect(data.subModuleNames(of: "hs.widget").isEmpty)
     }
 
+    @Test("Loaded Spoons are hs.spoons' own objects, not its functions or private names")
+    @MainActor
+    func loadedSpoonNames() throws {
+        let harness = JSTestHarness()
+        harness.eval("""
+            var hs = { spoons: { use: function() {}, _installBindHotkeys: function() {},
+                                 _private: {}, Missing: null, Count: 3,
+                                 FractalTiling: { start: function() {} }, Caffeine: {} } }
+            """)
+        let json = try #require(harness.evalString(APICompletionData.loadedSpoonNamesJS))
+        let names = try #require(JSONSerialization.jsonObject(with: Data(json.utf8)) as? [String])
+        #expect(names.sorted() == ["Caffeine", "FractalTiling"])
+    }
+
+    @Test("Loaded Spoon lookup yields an empty list when hs.spoons is missing")
+    @MainActor
+    func loadedSpoonNamesWithoutSpoons() {
+        let harness = JSTestHarness()
+        #expect(harness.evalString(APICompletionData.loadedSpoonNamesJS) == "[]")
+    }
+
     @Test("Invalid JSON isn't parsed")
     func invalidJSON() {
         #expect(APICompletionData(data: Data("{}".utf8)) == nil)

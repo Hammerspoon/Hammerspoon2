@@ -84,7 +84,11 @@ nonisolated struct CompletionTable: Sendable {
             let members = (api.moduleItems[objectExpr] ?? [])
                 .filter { stem.isEmpty || $0.name.hasPrefix(stem) }
                 .map { (name: $0.name, completion: $0.formattedCompletion) }
-            let matches = (members + subModules).sorted { $0.name < $1.name }
+            // Loaded Spoons are attached to hs.spoons at runtime, so only the app knows them.
+            let spoons = objectExpr == "hs.spoons" ? Self.loadedSpoonNames(ipcEval: ipcEval)
+                .filter { stem.isEmpty || $0.hasPrefix(stem) }
+                .map { (name: $0, completion: $0 + ".") } : []
+            let matches = (members + subModules + spoons).sorted { $0.name < $1.name }
             if !matches.isEmpty {
                 return matches.map { prefix + $0.completion }
             }
@@ -120,6 +124,15 @@ nonisolated struct CompletionTable: Sendable {
         }
 
         return []
+    }
+
+    /// Names of the Spoons loaded in the app, or none without an IPC connection (e.g. for hints).
+    private static func loadedSpoonNames(ipcEval: (@Sendable (String) -> String?)?) -> [String] {
+        guard let ipcEval,
+              let json = ipcEval(APICompletionData.loadedSpoonNamesJS),
+              let data = json.data(using: .utf8),
+              let names = try? JSONSerialization.jsonObject(with: data) as? [String] else { return [] }
+        return names
     }
 }
 
