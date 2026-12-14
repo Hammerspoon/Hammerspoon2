@@ -60,6 +60,14 @@ struct ChooserSearchField: NSViewRepresentable {
         }
     }
 
+    /// Select the whole query, unless it's already selected, in which case put the caret at its end.
+    static func toggleQuerySelection(in textView: NSTextView) {
+        let length = (textView.string as NSString).length
+        let everything = NSRange(location: 0, length: length)
+        let selection = textView.selectedRange()
+        textView.setSelectedRange(selection == everything ? NSRange(location: length, length: 0) : everything)
+    }
+
     func makeCoordinator() -> Coordinator {
         Coordinator(parent: self)
     }
@@ -84,8 +92,17 @@ struct ChooserSearchField: NSViewRepresentable {
         }
 
         func control(_ control: NSControl, textView: NSTextView, doCommandBy commandSelector: Selector) -> Bool {
-            guard let command = ChooserCommand(selector: commandSelector) else { return false }
-            return parent.onCommand(command)
+            switch commandSelector {
+            case #selector(NSResponder.insertTab(_:)), #selector(NSResponder.insertBacktab(_:)):
+                // There's nowhere for Tab to move the focus to, so it toggles between the whole
+                // query being selected (typing replaces it) and the caret at its end (typing adds to it)
+                ChooserSearchField.toggleQuerySelection(in: textView)
+                return true
+            default:
+                let keyCode = (control.window as? ChooserPanel)?.keyDownBeingHandled?.keyCode
+                guard let command = ChooserCommand(selector: commandSelector, keyCode: keyCode) else { return false }
+                return parent.onCommand(command)
+            }
         }
     }
 }

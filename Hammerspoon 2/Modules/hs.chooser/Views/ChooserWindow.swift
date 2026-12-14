@@ -107,10 +107,31 @@ final class ChooserPanel: NSPanel {
         return super.makeFirstResponder(responder)
     }
 
+    /// The key press the panel is dispatching, while it's doing so. Return with Cmd reaches
+    /// the search field as `noop:`, which says nothing about which key was pressed.
+    private(set) var keyDownBeingHandled: NSEvent?
+
+    override func sendEvent(_ event: NSEvent) {
+        guard event.type == .keyDown else {
+            super.sendEvent(event)
+            return
+        }
+        let outer = keyDownBeingHandled
+        keyDownBeingHandled = event
+        defer { keyDownBeingHandled = outer }
+        super.sendEvent(event)
+    }
+
+    /// The command a key equivalent stands for, if the panel should act on it rather than pass it on.
+    func keyEquivalentCommand(for event: NSEvent) -> ChooserCommand? {
+        // Key equivalents arrive before the input method sees the key, so leave them all alone
+        // while it's composing: choosing a row now would throw away its uncommitted text
+        guard event.type == .keyDown, searchField?.hasMarkedText != true else { return nil }
+        return ChooserCommand(keyEquivalentKeyCode: event.keyCode, modifierFlags: event.modifierFlags)
+    }
+
     override func performKeyEquivalent(with event: NSEvent) -> Bool {
-        if event.type == .keyDown,
-           let command = ChooserCommand(keyEquivalentKeyCode: event.keyCode, modifierFlags: event.modifierFlags),
-           onCommand(command) {
+        if let command = keyEquivalentCommand(for: event), onCommand(command) {
             return true
         }
         return super.performKeyEquivalent(with: event)

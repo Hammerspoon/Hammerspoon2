@@ -44,17 +44,19 @@ import SwiftUI
 ///
 /// ## Keyboard shortcuts
 ///
-/// - **Return** — confirm selection
+/// - **Return** — confirm selection. Return with any modifiers does too, so `onSelect` can read
+///   `hs.eventtap.currentModifiers()` to offer alternative actions (e.g. Cmd-Return to copy instead of paste)
 /// - **Escape** — dismiss (calls `onSelect` with `null`)
 /// - **↑ / ↓** — move through results
 /// - **Ctrl-N / Ctrl-P** — move through results (alternative to ↑ / ↓)
 /// - **Page Up / Page Down** (or **Fn-↑ / Fn-↓**) — move through results a page (`visibleRows` rows) at a time
 /// - **Home / End** (or **Fn-← / Fn-→**, **Cmd-↑ / Cmd-↓**) — jump to the first / last result
 /// - **Cmd-1 ... Cmd-9, Cmd-0** — instantly select one of the first ten results
+/// - **Tab** — alternate between selecting the whole query (so typing replaces it) and putting the cursor at its end
 ///
 /// While an input method (such as Japanese, Chinese or Korean) is composing text in the search field,
-/// it gets these keys first: Return commits the text, Escape cancels it, and the arrow keys move
-/// through its candidates. The query only includes text once the input method has committed it.
+/// it gets these keys first: Return commits the text, Escape cancels it, and the arrow keys and Tab
+/// move through its candidates. The query only includes text once the input method has committed it.
 ///
 /// - Typedef HSChooserChoice: A row of a chooser
 ///   - text: {string} The row's main text, which the query is matched against

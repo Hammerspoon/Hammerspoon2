@@ -1091,28 +1091,46 @@ struct HSChooserTests {
             (selector: "scrollToEndOfDocument:", command: "moveToLast"),
             (selector: "moveToEndOfDocument:", command: "moveToLast"),
             (selector: "insertNewline:", command: "accept"),
+            (selector: "insertNewlineIgnoringFieldEditor:", command: "accept"),
             (selector: "cancelOperation:", command: "cancel"),
             (selector: "moveLeft:", command: "nil"),
             (selector: "deleteBackward:", command: "nil"),
-            (selector: "insertTab:", command: "nil")
+            (selector: "insertTab:", command: "nil"),
+            (selector: "noop:", command: "nil")
         ])
         func testSelectorMapping(selector: String, command: String) {
             let mapped = ChooserCommand(selector: NSSelectorFromString(selector))
             #expect(mapped.map { String(describing: $0) } ?? "nil" == command)
         }
 
-        @Test("Cmd and a number row key chooses one of the first ten rows", arguments: [
-            (keyCode: UInt16(18), flags: NSEvent.ModifierFlags.command.rawValue, row: 0),    // Cmd-1
-            (keyCode: UInt16(25), flags: NSEvent.ModifierFlags.command.rawValue, row: 8),    // Cmd-9
-            (keyCode: UInt16(29), flags: NSEvent.ModifierFlags.command.rawValue, row: 9),    // Cmd-0
-            (keyCode: UInt16(19), flags: NSEvent.ModifierFlags([.command, .capsLock]).rawValue, row: 1),
-            (keyCode: UInt16(19), flags: NSEvent.ModifierFlags([.command, .shift]).rawValue, row: -1),
-            (keyCode: UInt16(19), flags: NSEvent.ModifierFlags.control.rawValue, row: -1),
-            (keyCode: UInt16(0), flags: NSEvent.ModifierFlags.command.rawValue, row: -1)     // Cmd-A
+        @Test("An unbound key press is only a command if it's Return or Enter (Cmd-Return)", arguments: [
+            (keyCode: UInt16(36), accepts: true),   // Return
+            (keyCode: UInt16(76), accepts: true),   // Keypad Enter
+            (keyCode: UInt16(0), accepts: false),   // A
+            (keyCode: UInt16(53), accepts: false)   // Escape
         ])
-        func testKeyEquivalentMapping(keyCode: UInt16, flags: UInt, row: Int) {
-            let command = ChooserCommand(keyEquivalentKeyCode: keyCode, modifierFlags: NSEvent.ModifierFlags(rawValue: flags))
-            #expect(command == (row >= 0 ? .chooseRow(row) : nil))
+        func testNoopMapping(keyCode: UInt16, accepts: Bool) {
+            let command = ChooserCommand(selector: NSSelectorFromString("noop:"), keyCode: keyCode)
+            #expect(command == (accepts ? .accept : nil))
+        }
+
+        @Test("Key equivalents: Cmd and a number row key chooses one of the first ten rows, Ctrl-Return the selected row", arguments: [
+            (keyCode: UInt16(18), flags: NSEvent.ModifierFlags.command.rawValue, command: "chooseRow(0)"),    // Cmd-1
+            (keyCode: UInt16(25), flags: NSEvent.ModifierFlags.command.rawValue, command: "chooseRow(8)"),    // Cmd-9
+            (keyCode: UInt16(29), flags: NSEvent.ModifierFlags.command.rawValue, command: "chooseRow(9)"),    // Cmd-0
+            (keyCode: UInt16(19), flags: NSEvent.ModifierFlags([.command, .capsLock]).rawValue, command: "chooseRow(1)"),
+            (keyCode: UInt16(19), flags: NSEvent.ModifierFlags([.command, .shift]).rawValue, command: "nil"),
+            (keyCode: UInt16(19), flags: NSEvent.ModifierFlags.control.rawValue, command: "nil"),
+            (keyCode: UInt16(0), flags: NSEvent.ModifierFlags.command.rawValue, command: "nil"),              // Cmd-A
+            (keyCode: UInt16(36), flags: NSEvent.ModifierFlags.control.rawValue, command: "accept"),          // Ctrl-Return
+            (keyCode: UInt16(76), flags: NSEvent.ModifierFlags([.control, .shift]).rawValue, command: "accept"),
+            (keyCode: UInt16(36), flags: NSEvent.ModifierFlags([.control, .command]).rawValue, command: "accept"),
+            (keyCode: UInt16(36), flags: NSEvent.ModifierFlags.command.rawValue, command: "nil"),             // Cmd-Return: via noop:
+            (keyCode: UInt16(36), flags: NSEvent.ModifierFlags.option.rawValue, command: "nil")
+        ])
+        func testKeyEquivalentMapping(keyCode: UInt16, flags: UInt, command: String) {
+            let mapped = ChooserCommand(keyEquivalentKeyCode: keyCode, modifierFlags: NSEvent.ModifierFlags(rawValue: flags))
+            #expect(mapped.map { String(describing: $0) } ?? "nil" == command)
         }
 
         private struct ShownChooser {
@@ -1152,6 +1170,77 @@ struct HSChooserTests {
                                           characters: characters,
                                           charactersIgnoringModifiers: charactersIgnoringModifiers ?? characters,
                                           isARepeat: false, keyCode: keyCode))
+        }
+
+        /// Delivers a key press the way NSApplication does: as a key equivalent first, then to the window.
+        private func press(_ event: NSEvent, in panel: ChooserPanel) {
+            if !panel.performKeyEquivalent(with: event) {
+                panel.sendEvent(event)
+            }
+        }
+
+        @Test("Return or Enter with any modifiers chooses the selected row", arguments: [
+            (keyCode: UInt16(36), flags: UInt(0)),
+            (keyCode: UInt16(36), flags: NSEvent.ModifierFlags.shift.rawValue),
+            (keyCode: UInt16(36), flags: NSEvent.ModifierFlags.command.rawValue),
+            (keyCode: UInt16(36), flags: NSEvent.ModifierFlags.option.rawValue),
+            (keyCode: UInt16(36), flags: NSEvent.ModifierFlags.control.rawValue),
+            (keyCode: UInt16(36), flags: NSEvent.ModifierFlags([.command, .shift]).rawValue),
+            (keyCode: UInt16(76), flags: UInt(0)),
+            (keyCode: UInt16(76), flags: NSEvent.ModifierFlags.command.rawValue),
+            (keyCode: UInt16(76), flags: NSEvent.ModifierFlags.option.rawValue),
+            (keyCode: UInt16(76), flags: NSEvent.ModifierFlags.control.rawValue)
+        ])
+        func testModifiedReturnChoosesRow(keyCode: UInt16, flags: UInt) throws {
+            let harness = JSTestHarness()
+            let shown = try showChooser(harness)
+            defer { harness.eval("c.hide()") }
+
+            shown.editor.doCommand(by: #selector(NSResponder.moveDown(_:)))
+            let characters = keyCode == 76 ? "\u{03}" : "\r"
+            press(try keyDown(keyCode, characters: characters, modifierFlags: NSEvent.ModifierFlags(rawValue: flags),
+                              in: shown.panel), in: shown.panel)
+            #expect(harness.evalString("selected") == "Beta")
+            #expect(harness.evalBool("c.isVisible") == false)
+        }
+
+        @Test("Ctrl-Return is left to the input method while it's composing")
+        func testControlReturnWhileComposing() throws {
+            let harness = JSTestHarness()
+            let shown = try showChooser(harness)
+            defer { harness.eval("c.hide()") }
+            let controlReturn = try keyDown(36, characters: "\r", modifierFlags: .control, in: shown.panel)
+            #expect(shown.panel.keyEquivalentCommand(for: controlReturn) == .accept)
+
+            shown.editor.setMarkedText("にほんご", selectedRange: NSRange(location: 4, length: 0),
+                                       replacementRange: NSRange(location: NSNotFound, length: 0))
+            #expect(shown.panel.keyEquivalentCommand(for: controlReturn) == nil)
+            let commandTwo = try keyDown(19, characters: "2", modifierFlags: .command, in: shown.panel)
+            #expect(shown.panel.keyEquivalentCommand(for: commandTwo) == nil)
+        }
+
+        @Test("Tab alternates between selecting the whole query and putting the caret at its end")
+        func testTabTogglesQuerySelection() throws {
+            let harness = JSTestHarness()
+            let shown = try showChooser(harness, query: "Gam")
+            defer { harness.eval("c.hide()") }
+            #expect(shown.editor.selectedRange() == NSRange(location: 0, length: 3))
+
+            press(try keyDown(48, characters: "\t", in: shown.panel), in: shown.panel)
+            #expect(shown.editor.selectedRange() == NSRange(location: 3, length: 0))
+            press(try keyDown(48, characters: "\t", in: shown.panel), in: shown.panel)
+            #expect(shown.editor.selectedRange() == NSRange(location: 0, length: 3))
+            shown.editor.doCommand(by: #selector(NSResponder.insertBacktab(_:)))
+            #expect(shown.editor.selectedRange() == NSRange(location: 3, length: 0))
+
+            // From the caret anywhere else, Tab selects the whole query
+            shown.editor.setSelectedRange(NSRange(location: 1, length: 0))
+            shown.editor.doCommand(by: #selector(NSResponder.insertTab(_:)))
+            #expect(shown.editor.selectedRange() == NSRange(location: 0, length: 3))
+
+            #expect(harness.evalString("c.query") == "Gam", "Tab doesn't change the query")
+            #expect(shown.panel.firstResponder === shown.editor, "Tab doesn't move the focus")
+            #expect(!harness.hasException)
         }
 
         @Test("Movement commands from the field editor move the selection")
