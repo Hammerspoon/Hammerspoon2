@@ -310,8 +310,23 @@ import SwiftUI
     @objc func behaviorList(_ names: JSArray<String>) -> HSUIWindow
 
     /// Set the window's background color
-    /// - Parameter colorValue: {string | HSColor} A hex color string (e.g. "#FF0000") or an HSColor object
+    ///
+    /// By default the window has the standard macOS window background, which follows the system's
+    /// light or dark appearance, as does text with no `foregroundColor()`. Pass `"clear"` for a
+    /// transparent window, e.g. for an overlay. When you set a fixed color, also set the text
+    /// colors, or text may be unreadable in one of the appearances.
+    ///
+    /// - Parameter colorValue: {string | HSColor} A hex color string (e.g. "#FF0000"), `"clear"` for a transparent background, or an HSColor object
     /// - Returns: Self for chaining
+    /// - Example:
+    /// ```js
+    /// // A transparent overlay: only the text is drawn
+    /// hs.ui.window({x: 100, y: 100, w: 300, h: 80})
+    ///     .titled(false)
+    ///     .backgroundColor("clear")
+    ///     .text("Recording").font(HSFont.largeTitle()).foregroundColor("#FF3B30")
+    ///     .show()
+    /// ```
     @objc func backgroundColor(_ colorValue: JSValue) -> HSUIWindow
 
     // MARK: Shape Elements
@@ -564,7 +579,9 @@ import SwiftUI
     /// The whole window's frame, title bar included, in Hammerspoon screen coordinates (`y = 0` at the top of the primary screen)
     private var windowFrame: CGRect
     private var nsWindow: NSWindow?
-    private var windowBackgroundColor: Color = .clear
+    // The standard window background, which follows the system appearance like Color.primary
+    // (the default text color) does
+    private var windowBackgroundColor = Color(nsColor: .windowBackgroundColor)
     private weak var module: HSUIModule?
 
     // A shown window is active: it stays on screen, with its callbacks (and those of any web
