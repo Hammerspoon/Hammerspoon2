@@ -11,7 +11,7 @@ import Foundation
 ///
 /// | Input shape                    | Strategy                                          |
 /// |-------------------------------|---------------------------------------------------|
-/// | `hs.`                         | JS reflection on `hs` (dynamic namespace object)  |
+/// | `hs.`                         | api.json members and sub-modules of `hs`          |
 /// | `hs.screen.`                  | api.json module-level items for `hs.screen`       |
 /// | `hs.screen.primary().`        | api.json return-type lookup → HSScreen instances  |
 /// | `hs.screen.primary().next().` | No completion (nested call, too risky)            |
@@ -70,10 +70,12 @@ import Foundation
     /// Loads api.json on a background thread and stores the result.
     /// Call once at startup so the first Tab press never blocks the main thread.
     func prewarm() {
-        Task {
-            let data = await ConsoleCompletionEngine.loadFromDisk()
-            await MainActor.run { ConsoleCompletionEngine.shared.apiData = data }
-        }
+        Task { await load() }
+    }
+
+    /// Loads api.json off the main actor and stores the result, returning once it's in place.
+    func load() async {
+        apiData = await ConsoleCompletionEngine.loadFromDisk()
     }
 
     /// Reads and parses api.json. `@concurrent nonisolated` so it may run on any thread.
@@ -96,7 +98,7 @@ import Foundation
 
     // MARK: - API data
 
-    private var apiData: APICompletionData?
+    private(set) var apiData: APICompletionData?
 
     // MARK: - Entry point
 
@@ -179,11 +181,16 @@ import Foundation
     /// Handles pure property chains (no `()` in the expression).
     ///
     /// Uses api.json for known modules (authoritative, no prototype noise).
-    /// Falls back to JS reflection for dynamic objects (e.g. `hs` itself).
+    /// Falls back to JS reflection for anything else (e.g. a user variable holding an HS object).
     private func completePropertyChain(objectExpr: String, stem: String, inputPrefix: String) -> Result? {
-        // api.json path — preferred
-        if let items = apiData?.moduleItems[objectExpr] {
-            let candidates = candidates(from: items, stem: stem)
+        // api.json path — preferred. A module's own members plus its sub-modules
+        // (e.g. `hs.` offers both `reload()` and `screen.`).
+        if let apiData, apiData.moduleNames.contains(objectExpr) {
+            let subModules = apiData.subModuleNames(of: objectExpr)
+                .filter { stem.isEmpty || $0.range(of: stem, options: [.caseInsensitive, .anchored]) != nil }
+                .map { Result.Candidate(name: $0, completion: $0 + ".") }
+            let members = candidates(from: apiData.moduleItems[objectExpr] ?? [], stem: stem)
+            let candidates = (members + subModules).sorted { $0.name < $1.name }
             if !candidates.isEmpty {
                 return Result(inputPrefix: inputPrefix, prefix: objectExpr + ".", stem: stem, candidates: candidates)
             }
@@ -198,13 +205,13 @@ import Foundation
             }
         }
 
-        // JS reflection fallback for dynamic objects (e.g. `hs.` root).
+        // JS reflection fallback for objects api.json doesn't describe.
         guard let names = reflectedNames(of: objectExpr) else { return nil }
         let candidates = names.compactMap { name -> Result.Candidate? in
             guard stem.isEmpty || name.range(of: stem, options: [.caseInsensitive, .anchored]) != nil else { return nil }
             // If this name is itself a known module, append "." so the user lands
             // directly in module-completion on the next Tab press.
-            let isModule = apiData?.moduleItems[objectExpr + "." + name] != nil
+            let isModule = apiData?.moduleNames.contains(objectExpr + "." + name) ?? false
             return Result.Candidate(name: name, completion: isModule ? name + "." : name)
         }
         guard !candidates.isEmpty else { return nil }
@@ -320,110 +327,5 @@ import Foundation
               let array = raw as? [Any] else { return nil }
         let names = array.compactMap { $0 as? String }
         return names.isEmpty ? nil : names
-    }
-}
-
-// MARK: - Internal API data model
-
-private struct APICompletionItem {
-    let name: String
-    let paramNames: [String]
-    let isProperty: Bool
-
-    var formattedCompletion: String {
-        if isProperty { return name }
-        if paramNames.isEmpty { return "\(name)()" }
-        return "\(name)(\(paramNames.joined(separator: ", ")))"
-    }
-}
-
-private nonisolated struct APICompletionData {
-    /// Module-level items keyed by module name (e.g. `"hs.screen"`).
-    let moduleItems: [String: [APICompletionItem]]
-    /// Instance-level items keyed by Swift type name (e.g. `"HSScreen"`).
-    let instanceItems: [String: [APICompletionItem]]
-    /// Return-type map: `"hs.screen.primary"` → `"HSScreen"`.
-    let returnTypes: [String: String]
-
-    init?(url: URL) {
-        guard let data = try? Data(contentsOf: url),
-              let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
-              let modules = json["modules"] as? [[String: Any]] else { return nil }
-
-        var modItems: [String: [APICompletionItem]] = [:]
-        var instItems: [String: [APICompletionItem]] = [:]
-        var retTypes: [String: String] = [:]
-
-        for module in modules {
-            guard let moduleName = module["name"] as? String else { continue }
-
-            let methods    = module["methods"]    as? [[String: Any]] ?? []
-            let properties = module["properties"] as? [[String: Any]] ?? []
-
-            for method in methods {
-                guard let name     = method["name"]     as? String,
-                      let filePath = method["filePath"] as? String else { continue }
-
-                let params = (method["params"] as? [[String: Any]] ?? [])
-                    .compactMap { $0["name"] as? String }
-                let item = APICompletionItem(name: name, paramNames: params, isProperty: false)
-
-                if Self.isModuleLevel(filePath) {
-                    modItems[moduleName, default: []].append(item)
-                } else {
-                    instItems[Self.typeName(from: filePath), default: []].append(item)
-                }
-
-                // Record return type for instance-completion lookup
-                if let returns    = method["returns"]  as? [String: Any],
-                   let returnType = returns["type"]    as? String {
-                    let normalized = Self.normalizeType(returnType)
-                    if !normalized.isEmpty {
-                        retTypes["\(moduleName).\(name)"] = normalized
-                    }
-                }
-            }
-
-            for prop in properties {
-                guard let name     = prop["name"]     as? String,
-                      let filePath = prop["filePath"] as? String else { continue }
-
-                let item = APICompletionItem(name: name, paramNames: [], isProperty: true)
-                if Self.isModuleLevel(filePath) {
-                    modItems[moduleName, default: []].append(item)
-                } else {
-                    instItems[Self.typeName(from: filePath), default: []].append(item)
-                }
-            }
-        }
-
-        self.moduleItems  = modItems
-        self.instanceItems = instItems
-        self.returnTypes  = retTypes
-    }
-
-    /// Files from `*Module.swift` or `.js` stubs are module-level; everything else is instance-level.
-    private static func isModuleLevel(_ filePath: String) -> Bool {
-        let filename = URL(fileURLWithPath: filePath).lastPathComponent
-        return filename.hasSuffix("Module.swift") || filename.hasSuffix(".js")
-    }
-
-    /// `"…/HSScreen.swift"` → `"HSScreen"`.
-    private static func typeName(from filePath: String) -> String {
-        URL(fileURLWithPath: filePath).deletingPathExtension().lastPathComponent
-    }
-
-    /// Strips `?`, `[`, `]` and discards primitive types that aren't our HS types.
-    private static func normalizeType(_ type: String) -> String {
-        let t = type
-            .replacingOccurrences(of: "?", with: "")
-            .replacingOccurrences(of: "[", with: "")
-            .replacingOccurrences(of: "]", with: "")
-            .trimmingCharacters(in: .whitespaces)
-        let primitives: Set<String> = [
-            "Bool", "Int", "Double", "Float", "String", "Void",
-            "JSPromise", "NSDictionary", "NSArray",
-        ]
-        return primitives.contains(t) ? "" : t
     }
 }
