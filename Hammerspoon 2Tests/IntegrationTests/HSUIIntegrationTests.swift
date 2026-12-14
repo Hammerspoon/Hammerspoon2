@@ -410,6 +410,44 @@ struct HSUITests {
             return try #require(NSApp.windows.first { ($0.delegate as AnyObject?) === win })
         }
 
+        @Test("allowKeyboardFocus() decides whether the window can become key",
+              arguments: [true, false], [true, false])
+        func testAllowKeyboardFocus(titled: Bool, enable: Bool) throws {
+            let harness = makeHarness()
+
+            // Without the modifier, AppKit lets only titled windows become key
+            harness.eval("""
+                var w = hs.ui.window({x: 0, y: 0, w: 100, h: 100})
+                    .titled(\(titled))
+                    .text("Test")
+                    .show()
+                void 0
+            """)
+            #expect(!harness.hasException)
+            #expect(try nsWindow(harness).canBecomeKey == titled)
+            harness.eval("w.destroy()")
+
+            // Set before show(), and chainable
+            harness.eval("""
+                w = hs.ui.window({x: 0, y: 0, w: 100, h: 100})
+                    .titled(\(titled))
+                    .text("Test")
+                var chained = w.allowKeyboardFocus(\(enable))
+                w.show()
+                void 0
+            """)
+            defer { harness.eval("w.destroy()") }
+            #expect(!harness.hasException)
+            #expect(harness.evalBool("chained === w") == true)
+            let window = try nsWindow(harness)
+            #expect(window.canBecomeKey == enable)
+
+            // Changed after show(), on the live window
+            harness.eval("w.allowKeyboardFocus(\(!enable)); void 0")
+            #expect(!harness.hasException)
+            #expect(window.canBecomeKey == !enable)
+        }
+
         @Test("behaviorList() set before show() is applied to the window")
         func testBehaviorListBeforeShow() throws {
             let harness = makeHarness()

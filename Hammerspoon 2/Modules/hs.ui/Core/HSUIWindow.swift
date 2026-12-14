@@ -160,6 +160,31 @@ import SwiftUI
     /// ```
     @objc func titled(_ show: Bool) -> HSUIWindow
 
+    /// Allow or prevent the window from taking keyboard focus
+    ///
+    /// By default a titled window can take keyboard focus and a borderless one (`.titled(false)`)
+    /// cannot, so text fields and web views in a borderless window don't receive typing.
+    /// Pass `true` to let a borderless window take focus, or `false` to keep a titled
+    /// window from taking it. Can be called before or after `show()`; it changes whether
+    /// the window can take focus, not whether it has it right now.
+    ///
+    /// Keystrokes only reach the window while Hammerspoon is the active application.
+    /// Clicking the window activates Hammerspoon.
+    ///
+    /// - Parameter enable: Pass `true` to let the window take keyboard focus, `false` to prevent it
+    /// - Returns: Self for chaining
+    /// - Example:
+    /// ```js
+    /// // Borderless window with a text field that accepts typing
+    /// const webview = hs.ui.webview().loadHTML('<input type="text" autofocus>')
+    /// hs.ui.window({x: 100, y: 100, w: 400, h: 100})
+    ///     .titled(false)
+    ///     .allowKeyboardFocus(true)
+    ///     .webview(webview)
+    ///     .show()
+    /// ```
+    @objc func allowKeyboardFocus(_ enable: Bool) -> HSUIWindow
+
     /// Show or hide the close button on the window
     ///
     /// Requires `.titled(true)` to be visible. Enabled by default.
@@ -494,6 +519,8 @@ import SwiftUI
 
     // Style configuration
     private var isTitled: Bool = true
+    // nil leaves it to AppKit, which only lets titled windows become key
+    private var canBecomeKeyOverride: Bool?
     private var isClosable: Bool = true
     private var isMiniaturizable: Bool = true
     private var isResizable: Bool = true
@@ -604,6 +631,7 @@ import SwiftUI
         window.isOpaque = false
         window.backgroundColor = NSColor(windowBackgroundColor)
         window.level = resolvedLevel()
+        window.canBecomeKeyOverride = canBecomeKeyOverride
         window.collectionBehavior = windowBehavior
         window.isReleasedWhenClosed = false
         window.delegate = self
@@ -707,6 +735,11 @@ import SwiftUI
     // MARK: - Window Styling
 
     @objc func titled(_ show: Bool) -> HSUIWindow { isTitled = show; return self }
+    @objc func allowKeyboardFocus(_ enable: Bool) -> HSUIWindow {
+        canBecomeKeyOverride = enable
+        (nsWindow as? HSUIWindowNSWindow)?.canBecomeKeyOverride = enable
+        return self
+    }
     @objc func closable(_ show: Bool) -> HSUIWindow { isClosable = show; return self }
     @objc func miniaturizable(_ show: Bool) -> HSUIWindow { isMiniaturizable = show; return self }
     @objc func allowResize(_ enable: Bool) -> HSUIWindow { isResizable = enable; return self }
