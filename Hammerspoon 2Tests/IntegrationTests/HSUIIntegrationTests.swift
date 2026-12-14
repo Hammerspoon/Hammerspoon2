@@ -219,6 +219,161 @@ struct HSUITests {
         }
     }
 
+    // MARK: - Suite 2a: container content functions
+
+    @Suite("hs.ui container content functions")
+    struct HSUIContainerContentTests {
+
+        private func makeHarness() -> JSTestHarness {
+            let harness = JSTestHarness()
+            harness.loadModule(HSUIModule.self, as: "ui")
+            return harness
+        }
+
+        /// The shape of `window`'s element tree as a compact string, e.g. "V[T,H[C]]".
+        private func shape(of window: String, in harness: JSTestHarness) -> String? {
+            guard let uiWindow = harness.evalValue(window)?.toObject() as? HSUIWindow,
+                  let root = uiWindow.rootElementForTesting else { return nil }
+            return describe(root)
+        }
+
+        private func describe(_ element: any HSUIElement) -> String {
+            let letter: String = switch element {
+            case is UIVStack: "V"
+            case is UIHStack: "H"
+            case is UIZStack: "Z"
+            case is UIText: "T"
+            case is UIRectangle: "R"
+            case is UICircle: "C"
+            case is UISpacer: "S"
+            default: "?"
+            }
+            guard let container = element as? any UIContainer else { return letter }
+            return letter + "[" + container.children.map(describe).joined(separator: ",") + "]"
+        }
+
+        @Test("content functions nest to arbitrary depth")
+        func testNestedContentFunctions() {
+            let harness = makeHarness()
+            harness.eval("""
+                var w = hs.ui.window({x: 0, y: 0, w: 100, h: 100})
+                    .vstack(w => w
+                        .text("title")
+                        .hstack(w => w
+                            .circle()
+                            .zstack(w => w
+                                .rectangle()
+                                .vstack(w => w.text("deep"))
+                            )
+                            .spacer()
+                        )
+                        .rectangle()
+                    )
+            """)
+            #expect(!harness.hasException)
+            #expect(shape(of: "w", in: harness) == "V[T,H[C,Z[R,V[T]],S],R]")
+        }
+
+        @Test("the content function is called with the window")
+        func testContentFunctionReceivesWindow() {
+            let harness = makeHarness()
+            harness.eval("""
+                var received = null
+                var w = hs.ui.window({x: 0, y: 0, w: 100, h: 100})
+                    .vstack(inner => { received = inner })
+            """)
+            #expect(harness.evalBool("received === w") == true)
+        }
+
+        @Test("modifiers chained after a content function apply to the container")
+        func testModifiersAfterContentApplyToContainer() {
+            let harness = makeHarness()
+            harness.eval("""
+                var w = hs.ui.window({x: 0, y: 0, w: 100, h: 100})
+                    .vstack(w => w
+                        .hstack(w => w.text("a").text("b"))
+                            .spacing(3)
+                            .padding(7)
+                        .text("after")
+                    )
+            """)
+            let window = harness.evalValue("w")?.toObject() as? HSUIWindow
+            let root = window?.rootElementForTesting as? UIVStack
+            let inner = root?.children.first as? UIHStack
+            #expect(inner?.elementSpacing == 3)
+            #expect(inner?.elementPadding == 7)
+            #expect(root?.elementSpacing == 8)
+            #expect(root?.elementPadding == 0)
+            #expect(shape(of: "w", in: harness) == "V[H[T,T],T]")
+        }
+
+        @Test("content functions and end() can be mixed")
+        func testMixingContentFunctionsAndEnd() {
+            let harness = makeHarness()
+            harness.eval("""
+                var w = hs.ui.window({x: 0, y: 0, w: 100, h: 100})
+                    .vstack()
+                        .hstack(w => w
+                            .zstack()
+                                .circle()
+                            .end()
+                            .text("x")
+                        )
+                        .rectangle()
+                    .end()
+            """)
+            #expect(!harness.hasException)
+            #expect(shape(of: "w", in: harness) == "V[H[Z[C],T],R]")
+        }
+
+        @Test("an unbalanced end() inside a content function doesn't affect the enclosing containers")
+        func testUnbalancedEndInsideContentFunction() {
+            let harness = makeHarness()
+            harness.eval("""
+                var w = hs.ui.window({x: 0, y: 0, w: 100, h: 100})
+                    .vstack(w => w
+                        .hstack(w => w.text("a").end().end().end())
+                        .zstack(w => w.vstack().text("never closed"))
+                        .text("still in the outer vstack")
+                    )
+            """)
+            #expect(!harness.hasException)
+            #expect(shape(of: "w", in: harness) == "V[H[T],Z[V[T]],T]")
+        }
+
+        @Test("an exception thrown by a content function reaches the caller and still closes the container")
+        func testThrowingContentFunction() {
+            let harness = makeHarness()
+            harness.eval("""
+                var caught = null
+                var w = hs.ui.window({x: 0, y: 0, w: 100, h: 100})
+                w.vstack()
+                try {
+                    w.hstack(w => { w.text("before"); throw new Error("boom") })
+                } catch (e) {
+                    caught = e.message
+                }
+                w.text("after")
+            """)
+            #expect(!harness.hasException)
+            #expect(harness.evalString("caught") == "boom")
+            #expect(shape(of: "w", in: harness) == "V[H[T],T]")
+        }
+
+        @Test("a non-function content argument is ignored, leaving the container open")
+        func testNonFunctionContentIsIgnored() {
+            let harness = makeHarness()
+            harness.eval("""
+                var w = hs.ui.window({x: 0, y: 0, w: 100, h: 100})
+                    .vstack(42)
+                        .text("inside")
+                    .end()
+            """)
+            #expect(!harness.hasException)
+            #expect(shape(of: "w", in: harness) == "V[T]")
+        }
+    }
+
     // MARK: - Suite 2b: HSUIWindow lifecycle callbacks
 
     @Suite("HSUIWindow lifecycle callbacks")

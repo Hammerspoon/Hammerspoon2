@@ -340,16 +340,79 @@ import SwiftUI
     // MARK: Layout Containers
 
     /// Begin a vertical stack (elements arranged top to bottom)
-    /// - Returns: Self for chaining (call `end()` when done)
-    @objc func vstack() -> HSUIWindow
+    ///
+    /// There are two ways to fill a container. Either add its children after this call and close it
+    /// with `end()`, or pass a function that adds them: it's called straight away with this window,
+    /// and the container is closed automatically when it returns (or throws). Containers can be nested
+    /// to any depth either way, and the two styles can be mixed. After a content function, the
+    /// container itself is the current element, so modifiers chained after the call (`padding()`,
+    /// `spacing()`) apply to it.
+    ///
+    /// - Parameter content?: {(window: HSUIWindow) => void} Adds the container's children; omit it to use `end()` instead
+    /// - Returns: Self for chaining (call `end()` when done, unless `content` was given)
+    /// - Example:
+    /// ```js
+    /// hs.ui.window({x: 100, y: 100, w: 300, h: 200})
+    ///     .vstack(w => w
+    ///         .text("Dashboard")
+    ///             .font(HSFont.largeTitle())
+    ///         .hstack(w => w
+    ///             .circle().fill("#E74C3C").frame({w: 20, h: 20})
+    ///             .text("Offline")
+    ///         )
+    ///             .spacing(4)
+    ///     )
+    ///         .spacing(10)
+    ///         .padding(20)
+    ///     .show()
+    /// ```
+    @objc func vstack(_ content: JSFunction) -> HSUIWindow
 
     /// Begin a horizontal stack (elements arranged left to right)
-    /// - Returns: Self for chaining (call `end()` when done)
-    @objc func hstack() -> HSUIWindow
+    ///
+    /// There are two ways to fill a container. Either add its children after this call and close it
+    /// with `end()`, or pass a function that adds them: it's called straight away with this window,
+    /// and the container is closed automatically when it returns (or throws). Containers can be nested
+    /// to any depth either way, and the two styles can be mixed. After a content function, the
+    /// container itself is the current element, so modifiers chained after the call (`padding()`,
+    /// `spacing()`) apply to it.
+    ///
+    /// - Parameter content?: {(window: HSUIWindow) => void} Adds the container's children; omit it to use `end()` instead
+    /// - Returns: Self for chaining (call `end()` when done, unless `content` was given)
+    /// - Example:
+    /// ```js
+    /// hs.ui.window({x: 100, y: 100, w: 300, h: 60})
+    ///     .hstack(w => w
+    ///         .text("Left")
+    ///         .spacer()
+    ///         .text("Right")
+    ///     )
+    ///         .padding(10)
+    ///     .show()
+    /// ```
+    @objc func hstack(_ content: JSFunction) -> HSUIWindow
 
     /// Begin a z-stack (overlapping elements)
-    /// - Returns: Self for chaining (call `end()` when done)
-    @objc func zstack() -> HSUIWindow
+    ///
+    /// There are two ways to fill a container. Either add its children after this call and close it
+    /// with `end()`, or pass a function that adds them: it's called straight away with this window,
+    /// and the container is closed automatically when it returns (or throws). Containers can be nested
+    /// to any depth either way, and the two styles can be mixed. After a content function, the
+    /// container itself is the current element, so modifiers chained after the call (`padding()`,
+    /// `spacing()`) apply to it.
+    ///
+    /// - Parameter content?: {(window: HSUIWindow) => void} Adds the container's children; omit it to use `end()` instead
+    /// - Returns: Self for chaining (call `end()` when done, unless `content` was given)
+    /// - Example:
+    /// ```js
+    /// hs.ui.window({x: 100, y: 100, w: 120, h: 120})
+    ///     .zstack(w => w
+    ///         .circle().fill("#4A90E2").frame({w: 100, h: 100})
+    ///         .text("42").font(HSFont.largeTitle())
+    ///     )
+    ///     .show()
+    /// ```
+    @objc func zstack(_ content: JSFunction) -> HSUIWindow
 
     /// Add flexible spacing that expands to fill available space
     /// - Returns: Self for chaining
@@ -510,6 +573,12 @@ import SwiftUI
     private var rootElement: (any HSUIElement)?
     private var currentElement: (any HSUIElement)?
     private var containerStack: [any UIContainer] = []
+    // While a container's content function runs, end() can't pop containerStack below this, so a
+    // stray end() in the function can't close the container or the ones enclosing it.
+    private var containerFloor = 0
+
+    /// The built element tree, for tests to check its shape.
+    var rootElementForTesting: (any HSUIElement)? { rootElement }
 
     // Callbacks set with onClick()/onHover(), owned by this window, one per element and event.
     // See elementCallback().
@@ -639,6 +708,7 @@ import SwiftUI
         rootElement = nil
         currentElement = nil
         containerStack.removeAll()
+        containerFloor = 0
         isShown = false
 
         // Explicitly nil the contentView so UICanvasView (and any element closures it
@@ -824,45 +894,45 @@ import SwiftUI
 
     // MARK: - Layout Containers
 
-    @objc func vstack() -> HSUIWindow {
-        let stack = UIVStack()
-        currentElement = stack
-        containerStack.append(stack)
-
-        if rootElement == nil {
-            rootElement = stack
-        } else if !containerStack.isEmpty && containerStack.count >= 2 {
-            containerStack[containerStack.count - 2].addChild(stack)
-        }
-
-        return self
+    @objc func vstack(_ content: JSFunction) -> HSUIWindow {
+        openContainer(UIVStack(), content: content)
     }
 
-    @objc func hstack() -> HSUIWindow {
-        let stack = UIHStack()
-        currentElement = stack
-        containerStack.append(stack)
-
-        if rootElement == nil {
-            rootElement = stack
-        } else if !containerStack.isEmpty && containerStack.count >= 2 {
-            containerStack[containerStack.count - 2].addChild(stack)
-        }
-
-        return self
+    @objc func hstack(_ content: JSFunction) -> HSUIWindow {
+        openContainer(UIHStack(), content: content)
     }
 
-    @objc func zstack() -> HSUIWindow {
-        let stack = UIZStack()
-        currentElement = stack
-        containerStack.append(stack)
+    @objc func zstack(_ content: JSFunction) -> HSUIWindow {
+        openContainer(UIZStack(), content: content)
+    }
 
-        if rootElement == nil {
-            rootElement = stack
-        } else if !containerStack.isEmpty && containerStack.count >= 2 {
-            containerStack[containerStack.count - 2].addChild(stack)
+    /// Adds `container` to the tree and makes it the one new elements go into. With a `content`
+    /// function, calls it and then closes the container again, so callers never need `end()`.
+    private func openContainer(_ container: any UIContainer, content: JSFunction) -> HSUIWindow {
+        addToCurrentContainer(container)
+        let depth = containerStack.count
+        containerStack.append(container)
+        currentElement = container
+
+        guard content.isFunction, let context = content.context else {
+            if !content.isUndefined && !content.isNull {
+                AKError("hs.ui: vstack()/hstack()/zstack() content must be a function, or omitted")
+            }
+            return self
         }
 
+        // Ignore the function's return value; closing the container must not depend on it.
+        // callCapturingException rethrows anything the function throws into our JS caller, after
+        // the container has been closed below.
+        let outerFloor = containerFloor
+        containerFloor = depth + 1
+        _ = context.callCapturingException { content.call(withArguments: [self]) }
+        containerFloor = outerFloor
+
+        // Truncate rather than pop once, so containers the function left open are closed too.
+        // (min() because the function may have destroyed the window, emptying the stack.)
+        containerStack.removeSubrange(min(depth, containerStack.count)...)
+        currentElement = container
         return self
     }
 
@@ -874,8 +944,10 @@ import SwiftUI
     }
 
     @objc func end() -> HSUIWindow {
-        if !containerStack.isEmpty {
+        if containerStack.count > containerFloor {
             containerStack.removeLast()
+        } else if containerFloor > 0 {
+            AKWarning("hs.ui: end() has nothing to close; a container given a content function closes itself")
         }
         currentElement = containerStack.last
         return self
