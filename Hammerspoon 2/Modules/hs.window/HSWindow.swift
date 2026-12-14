@@ -366,14 +366,23 @@ func captureWindowSnapshot(windowID: CGWindowID, keepTransparency: Bool) -> JSPr
     /// ```
     @objc func close() -> Bool
 
-    /// Center the window on the screen
-    /// - Returns: true if successful
+    /// Center the window in a screen's usable area
+    ///
+    /// The window keeps its size. By default it is centered on the screen holding most of it (`screen`).
+    /// - Parameters:
+    ///   - screen?: The screen to center the window on. Defaults to the window's own screen
+    ///   - options?: How to move the window
+    ///     - ensureInBounds?: {boolean} `true` to shrink the window to fit inside the screen's usable area, if it is bigger. Defaults to `false`
+    ///     - duration?: {number} How many seconds to animate the move over. Defaults to `hs.window.animationDuration`; `0` moves it straight away
+    /// - Returns: true if the window was moved (or, for an animated move, started moving), otherwise false
     /// - Example:
     /// ```js
     /// const win = hs.window.focusedWindow()
     /// win.centerOnScreen()
+    /// // Or on the next screen, fitting inside it, without animating
+    /// win.centerOnScreen(win.screen.next(), { ensureInBounds: true, duration: 0 })
     /// ```
-    @objc func centerOnScreen()
+    @objc func centerOnScreen(_ screen: HSScreen?, _ options: [String: Any]?) -> Bool
 
     // MARK: - Neighbouring windows
 
@@ -1047,20 +1056,37 @@ func captureWindowSnapshot(windowID: CGWindowID, keepTransparency: Bool) -> JSPr
         }
     }
 
-    @objc func centerOnScreen() {
-        guard let screen = NSScreen.main else {
-            return
+    @objc func centerOnScreen(_ screen: HSScreen?, _ options: [String: Any]?) -> Bool {
+        guard let windowFrame = currentFrame else {
+            AKError("HSWindow.centerOnScreen(): couldn't find the window's frame")
+            return false
         }
-
-        guard let sz = size else {
-            return
+        // The window's own screen, not the main one (#625). HSScreen.frame is the usable area in
+        // the same top-left coordinates as the window's frame.
+        guard let destination = screen?.frame.rect
+                ?? Self.screen(containing: windowFrame).map({ HSScreen(screen: $0).frame.rect }) else {
+            AKError("HSWindow.centerOnScreen(): couldn't find the window's screen")
+            return false
         }
+        let ensureInBounds = options?["ensureInBounds"] as? Bool ?? false
+        let duration = (options?["duration"] as? NSNumber)?.doubleValue ?? .nan
 
-        let screenFrame = screen.visibleFrame
-        let centerX = Int(screenFrame.midX) - Int(sz.w) / 2
-        let centerY = Int(screenFrame.midY) - Int(sz.h) / 2
+        let target = Self.frame(windowFrame, centeredIn: destination, ensureInBounds: ensureInBounds)
+        return moveAndResize(target.toBridge(), duration)
+    }
 
-        position = HSPoint(x: Double(centerX), y: Double(centerY))
+    /// Where a window with `frame` goes when centered in a screen whose usable area is `destination`
+    /// (both with a top-left origin), as `centerOnScreen()` says
+    nonisolated static func frame(_ frame: CGRect, centeredIn destination: CGRect, ensureInBounds: Bool) -> CGRect {
+        var size = frame.size
+        if ensureInBounds {
+            size.width = min(size.width, destination.width)
+            size.height = min(size.height, destination.height)
+        }
+        return CGRect(x: (destination.minX + (destination.width - size.width) / 2).rounded(),
+                      y: (destination.minY + (destination.height - size.height) / 2).rounded(),
+                      width: size.width.rounded(),
+                      height: size.height.rounded())
     }
 
     // MARK: - Screenshot
