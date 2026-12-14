@@ -160,18 +160,30 @@ import SwiftUI
     /// ```
     @objc func titled(_ show: Bool) -> HSUIWindow
 
-    /// Override whether the window can become key.
+    /// Allow or prevent the window from taking keyboard focus
     ///
-    /// By default, AppKit determines whether the window can become key.
-    /// This controls eligibility; it does not itself make the window key.
-    /// Changing it does not automatically change the window's current key status.
-    /// Can be called before or after `show()`.
-    /// Other values log a warning and leave the override unchanged.
+    /// By default a titled window can take keyboard focus and a borderless one (`.titled(false)`)
+    /// cannot, so text fields and web views in a borderless window don't receive typing.
+    /// Pass `true` to let a borderless window take focus, or `false` to keep a titled
+    /// window from taking it. Can be called before or after `show()`; it changes whether
+    /// the window can take focus, not whether it has it right now.
     ///
-    /// - Parameter value: {boolean | null} Pass `true` to allow the window to
-    ///   become key, `false` to prevent it, or `null` to use AppKit's default.
+    /// Keystrokes only reach the window while Hammerspoon is the active application.
+    /// Clicking the window activates Hammerspoon.
+    ///
+    /// - Parameter enable: Pass `true` to let the window take keyboard focus, `false` to prevent it
     /// - Returns: Self for chaining
-    @objc func canBecomeKey(_ value: JSValue) -> HSUIWindow
+    /// - Example:
+    /// ```js
+    /// // Borderless window with a text field that accepts typing
+    /// const webview = hs.ui.webview().loadHTML('<input type="text" autofocus>')
+    /// hs.ui.window({x: 100, y: 100, w: 400, h: 100})
+    ///     .titled(false)
+    ///     .allowKeyboardFocus(true)
+    ///     .webview(webview)
+    ///     .show()
+    /// ```
+    @objc func allowKeyboardFocus(_ enable: Bool) -> HSUIWindow
 
     /// Show or hide the close button on the window
     ///
@@ -507,6 +519,7 @@ import SwiftUI
 
     // Style configuration
     private var isTitled: Bool = true
+    // nil leaves it to AppKit, which only lets titled windows become key
     private var canBecomeKeyOverride: Bool?
     private var isClosable: Bool = true
     private var isMiniaturizable: Bool = true
@@ -722,21 +735,9 @@ import SwiftUI
     // MARK: - Window Styling
 
     @objc func titled(_ show: Bool) -> HSUIWindow { isTitled = show; return self }
-    @objc func canBecomeKey(_ value: JSValue) -> HSUIWindow {
-        let override: Bool?
-        if value.isNull {
-            override = nil
-        } else if value.isBoolean {
-            override = value.toBool()
-        } else {
-            AKWarning("hs.ui.window: canBecomeKey() requires a boolean or null")
-            return self
-        }
-
-        canBecomeKeyOverride = override
-        if let window = nsWindow as? HSUIWindowNSWindow {
-            window.canBecomeKeyOverride = override
-        }
+    @objc func allowKeyboardFocus(_ enable: Bool) -> HSUIWindow {
+        canBecomeKeyOverride = enable
+        (nsWindow as? HSUIWindowNSWindow)?.canBecomeKeyOverride = enable
         return self
     }
     @objc func closable(_ show: Bool) -> HSUIWindow { isClosable = show; return self }

@@ -8,6 +8,8 @@ import AppKit
 /// The window an `HSUIWindow` is shown in.
 @MainActor
 final class HSUIWindowNSWindow: NSWindow {
+    // Set by HSUIWindow.allowKeyboardFocus(); nil keeps AppKit's choice, which refuses
+    // borderless windows.
     var canBecomeKeyOverride: Bool?
 
     override var canBecomeKey: Bool {
