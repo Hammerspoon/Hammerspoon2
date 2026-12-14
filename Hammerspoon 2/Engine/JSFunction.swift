@@ -10,6 +10,16 @@ import JavaScriptCore
 /// to callers and documentation tooling that a callable JS value is expected.
 typealias JSFunction = JSValue
 
+extension JSValue {
+    /// Whether this value is a callable JS function (`typeof value === "function"`).
+    var isFunction: Bool {
+        guard isObject else { return false }
+        let ctx = unsafe context.jsGlobalContextRef
+        guard let object = unsafe JSValueToObject(ctx, jsValueRef, nil) else { return false }
+        return unsafe JSObjectIsFunction(ctx, object)
+    }
+}
+
 extension JSContext {
     /// Calls `body` and reports whether it raised a JS exception, leaving `self.exception`
     /// set to it if so. `context.exception` itself cannot be polled for this directly: once a
