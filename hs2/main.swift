@@ -12,6 +12,7 @@
 
 import Foundation
 import CommandLineKit
+import Darwin
 import Synchronization
 import XPC
 
@@ -57,10 +58,24 @@ private nonisolated func writeStderr(_ s: String) {
 // XPCSession is Sendable, so the client can be captured in @Sendable closures (e.g. the
 // tab-completion syncEval callback).
 
+private nonisolated func printBrokerOutput(_ text: String) {
+    // Start below the prompt. LineReader disables OPOST while editing, so LF alone
+    // moves down without returning to column zero. Check stdout, which may be redirected.
+    let output = "\n\(text)\n"
+    var settings = termios()
+    let newlineFlags = tcflag_t(OPOST | ONLCR)
+    if unsafe tcgetattr(STDOUT_FILENO, &settings) == 0,
+       settings.c_oflag & newlineFlags != newlineFlags {
+        // Swift treats an existing CRLF as one Character, so only bare LFs are replaced.
+        print(output.split(separator: "\n", omittingEmptySubsequences: false).joined(separator: "\r\n"), terminator: "")
+    } else {
+        print(output, terminator: "")
+    }
+}
+
 private nonisolated func printLogEntry(level: Int, message: String) {
     guard let logLevel = HammerspoonLogType(rawValue: level) else { return }
-    // '\n' before the message keeps output clean even when a readline prompt is showing.
-    print("\n\(logLevel.textProperties.apply(to: "[\(logLevel.label)]")) \(message)")
+    printBrokerOutput("\(logLevel.textProperties.apply(to: "[\(logLevel.label)]")) \(message)")
 }
 
 private nonisolated func handleBrokerMessage(_ message: HSIPCBrokerToClient) -> (any Encodable)? {
@@ -72,7 +87,7 @@ private nonisolated func handleBrokerMessage(_ message: HSIPCBrokerToClient) -> 
         // On a pipe, stdout carries only results, so the notice goes to stderr instead.
         // (isInteractive is main-actor isolated; this runs on an XPC queue.)
         if isatty(STDIN_FILENO) != 0 {
-            print("\n" + TextProperties(.blue, nil).apply(to: text))
+            printBrokerOutput(TextProperties(.blue, nil).apply(to: text))
         } else {
             writeStderr(text + "\n")
         }
