@@ -576,6 +576,8 @@ import SwiftUI
     // While a container's content function runs, end() can't pop containerStack below this, so a
     // stray end() in the function can't close the container or the ones enclosing it.
     private var containerFloor = 0
+    // Bumped by destroy(), so a content function that destroys the window can be detected.
+    private var treeGeneration = 0
 
     /// The built element tree, for tests to check its shape.
     var rootElementForTesting: (any HSUIElement)? { rootElement }
@@ -709,6 +711,7 @@ import SwiftUI
         currentElement = nil
         containerStack.removeAll()
         containerFloor = 0
+        treeGeneration += 1
         isShown = false
 
         // Explicitly nil the contentView so UICanvasView (and any element closures it
@@ -925,13 +928,17 @@ import SwiftUI
         // callCapturingException rethrows anything the function throws into our JS caller, after
         // the container has been closed below.
         let outerFloor = containerFloor
+        let generation = treeGeneration
         containerFloor = depth + 1
         _ = context.callCapturingException { content.call(withArguments: [self]) }
-        containerFloor = outerFloor
 
+        // If the function destroyed the window, destroy() has already reset the builder state;
+        // making this container current again would keep the destroyed tree alive.
+        guard treeGeneration == generation else { return self }
+
+        containerFloor = outerFloor
         // Truncate rather than pop once, so containers the function left open are closed too.
-        // (min() because the function may have destroyed the window, emptying the stack.)
-        containerStack.removeSubrange(min(depth, containerStack.count)...)
+        containerStack.removeSubrange(depth...)
         currentElement = container
         return self
     }

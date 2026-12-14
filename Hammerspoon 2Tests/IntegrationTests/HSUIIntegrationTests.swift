@@ -360,6 +360,30 @@ struct HSUITests {
             #expect(shape(of: "w", in: harness) == "V[H[T],T]")
         }
 
+        @Test("destroying the window inside a content function releases the tree")
+        func testDestroyInsideContentFunction() {
+            let harness = makeHarness()
+            weak var weakRoot: AnyObject?
+            weak var weakInner: AnyObject?
+            harness.registerCallback("grab") { (window: HSUIWindow) in
+                let root = window.rootElementForTesting as? UIVStack
+                weakRoot = root
+                weakInner = root?.children.first as AnyObject?
+            }
+            harness.eval("""
+                var w = hs.ui.window({x: 0, y: 0, w: 100, h: 100})
+                w.vstack(w => w
+                    .hstack(w => { w.text("doomed"); grab(w); w.destroy() })
+                    .text("added after destroy")
+                )
+            """)
+            #expect(!harness.hasException)
+            #expect(weakRoot == nil)
+            #expect(weakInner == nil)
+            // Anything added after destroy() starts a fresh tree.
+            #expect(shape(of: "w", in: harness) == "T")
+        }
+
         @Test("a non-function content argument is ignored, leaving the container open")
         func testNonFunctionContentIsIgnored() {
             let harness = makeHarness()
