@@ -647,9 +647,10 @@ struct HSPowerTests {
             (function() {
                 var info = hs.power.batteryInfo();
                 if (info === null) return true;
-                return ['capacity', 'maxCapacity', 'designCapacity'].every(function(k) {
-                    return typeof info[k] === 'number' && info[k] > 0;
-                });
+                // capacity is the charge left, so it can be 0
+                return typeof info.capacity === 'number' && info.capacity >= 0 &&
+                       typeof info.maxCapacity === 'number' && info.maxCapacity > 0 &&
+                       typeof info.designCapacity === 'number' && info.designCapacity > 0;
             })()
         """)
         }
