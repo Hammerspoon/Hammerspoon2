@@ -284,12 +284,14 @@ import Carbon
     /// hs.eventtap.keyStroke(["ctrl"], 0)       // Ctrl + the key US-ANSI calls A, on any layout
     ///
     /// // Reload Firefox without bringing it to the front
-    /// const firefox = hs.application.fromBundleID("org.mozilla.firefox")
+    /// const firefox = hs.application.matchingBundleID("org.mozilla.firefox")
     /// if (firefox) hs.eventtap.keyStroke(["cmd"], "r", firefox)
     /// ```
     @objc func keyStroke(_ mods: JSArray<String>, _ key: Any?, _ app: HSApplication?)
 
     /// Type a string of characters as individual key events.
+    ///
+    /// Any Unicode text can be typed, including emoji, whatever the current keyboard layout.
     ///
     /// A 5 ms pause is inserted between each key-down and key-up event. This blocks the
     /// calling thread (the main thread) for the duration of typing — for long strings,
@@ -304,8 +306,10 @@ import Carbon
 
     /// Type a string of characters as individual key events, without blocking the main thread.
     ///
-    /// Behaves like `keyStrokes()`, but the key events are posted from a background task, so
-    /// JavaScript execution and the rest of Hammerspoon continue running while typing proceeds.
+    /// Types the same text as `keyStrokes()`, but the key events are posted from a background task,
+    /// so JavaScript execution and the rest of Hammerspoon continue running while typing proceeds.
+    /// There is no pause between the events, so this is also much faster. If an app misses
+    /// characters typed this quickly, use `keyStrokes()` instead.
     ///
     /// - Parameter text: The string to type
     /// - Returns: {Promise<void>} A Promise that resolves once every character has been posted.
@@ -890,32 +894,8 @@ import Carbon
 
     @objc func keyStrokes(_ text: String) {
         PermissionsManager.shared.warnIfEventPostingDenied("hs.eventtap.keyStrokes")
-        // A private-state source (rather than .hidSystemState) means freshly created events
-        // start with empty flags instead of inheriting whatever real modifier keys are
-        // currently held — otherwise still-down hotkey modifiers can leak into every
-        // typed character and produce garbled/modified output.
-        let source = CGEventSource(stateID: .privateState)
-        guard let keyDownEvent = CGEvent(keyboardEventSource: source, virtualKey: 0, keyDown: true),
-              let keyUpEvent = CGEvent(keyboardEventSource: source, virtualKey: 0, keyDown: false) else {
+        if !HSEventTapModule.postText(text, pause: 5000) {
             AKError("hs.eventtap.keyStrokes: Unable to construct key events")
-            return
-        }
-
-        for scalar in text.unicodeScalars {
-            guard scalar.value <= 0xFFFF else { continue }
-            var ch = UniChar(scalar.value)
-
-            keyDownEvent.flags = CGEventFlags()
-            unsafe keyDownEvent.keyboardSetUnicodeString(stringLength: 1, unicodeString: &ch)
-            keyDownEvent.post(tap: .cghidEventTap)
-
-            usleep(5000)
-
-            keyUpEvent.flags = CGEventFlags()
-            unsafe keyUpEvent.keyboardSetUnicodeString(stringLength: 1, unicodeString: &ch)
-            keyUpEvent.post(tap: .cghidEventTap)
-
-            usleep(5000)
         }
     }
 
@@ -924,7 +904,7 @@ import Carbon
         PermissionsManager.shared.warnIfEventPostingDenied("hs.eventtap.keyStrokesAsync")
         return wrapAsyncInJSPromise(in: context) { holder in
             Task {
-                let ok = await HSEventTapModule.postKeyStrokesOffMainThread(text)
+                let ok = await HSEventTapModule.postTextOffMainThread(text)
                 if ok {
                     holder.resolveWith(nil)
                 } else {
@@ -934,33 +914,47 @@ import Carbon
         }
     }
 
-    // `@concurrent nonisolated` so the per-character posting loop (and its 5 ms pauses
-    // between events) runs on a background thread instead of the main actor.
+    // `@concurrent nonisolated` so the posting loop runs on a background thread instead of the
+    // main actor. It doesn't pause between events: macOS queues them for the receiving app, and
+    // TextEdit, Safari and Terminal all receive thousands of characters intact without pauses.
     @concurrent
-    nonisolated private static func postKeyStrokesOffMainThread(_ text: String) async -> Bool {
+    nonisolated private static func postTextOffMainThread(_ text: String) async -> Bool {
+        postText(text, pause: 0)
+    }
+
+    /// Types `text` by posting a key-down and key-up event for each of its characters, sleeping
+    /// for `pause` microseconds after every event. Returns false if the events can't be created.
+    nonisolated private static func postText(_ text: String, pause: useconds_t) -> Bool {
+        // A private-state source (rather than .hidSystemState) means freshly created events
+        // start with empty flags instead of inheriting whatever real modifier keys are
+        // currently held — otherwise still-down hotkey modifiers can leak into every
+        // typed character and produce garbled/modified output.
         let source = CGEventSource(stateID: .privateState)
         guard let keyDownEvent = CGEvent(keyboardEventSource: source, virtualKey: 0, keyDown: true),
               let keyUpEvent = CGEvent(keyboardEventSource: source, virtualKey: 0, keyDown: false) else {
             return false
         }
 
-        for scalar in text.unicodeScalars {
-            guard scalar.value <= 0xFFFF else { continue }
-            var ch = UniChar(scalar.value)
-
-            keyDownEvent.flags = CGEventFlags()
-            unsafe keyDownEvent.keyboardSetUnicodeString(stringLength: 1, unicodeString: &ch)
-            keyDownEvent.post(tap: .cghidEventTap)
-
-//            usleep(5000)
-
-            keyUpEvent.flags = CGEventFlags()
-            unsafe keyUpEvent.keyboardSetUnicodeString(stringLength: 1, unicodeString: &ch)
-            keyUpEvent.post(tap: .cghidEventTap)
-
-//            usleep(5000)
+        for utf16 in typedCharacters(in: text) {
+            for event in [keyDownEvent, keyUpEvent] {
+                event.flags = CGEventFlags()
+                unsafe event.keyboardSetUnicodeString(stringLength: utf16.count, unicodeString: utf16)
+                event.post(tap: .cghidEventTap)
+                if pause > 0 { usleep(pause) }
+            }
         }
         return true
+    }
+
+    /// Splits `text` into the UTF-16 strings to send as one key press each: one per character as
+    /// the user sees it. An emoji can be many code units (a surrogate pair, or several joined
+    /// together), and apps only reliably show it as one character if they arrive in one event.
+    /// Lazy, so a long text isn't split up front.
+    nonisolated static func typedCharacters(in text: String) -> some Sequence<[UniChar]> {
+        text.lazy.flatMap { character -> [[UniChar]] in
+            // Swift treats CRLF as a single character, but it's two key presses
+            character == "\r\n" ? [[0x0D], [0x0A]] : [Array(character.utf16)]
+        }
     }
 
     @objc func leftClick(_ x: Double, _ y: Double) {
