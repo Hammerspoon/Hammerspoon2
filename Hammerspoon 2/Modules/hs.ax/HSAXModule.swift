@@ -77,11 +77,12 @@ import AXSwift
     @objc func windowElement(_ window: HSWindow) -> HSAXElement?
 
     /// Get the accessibility element at the specific screen position
-    /// - Parameter point: An HSPoint object containing screen coordinates
+    /// - Parameter point: An HSPoint containing screen coordinates. A plain object such as `{x: 100, y: 200}`
+    ///   is not accepted; use `new HSPoint(100, 200)`.
     /// - Returns: The AXElement at that position, or nil if none found
     /// - Example:
     /// ```js
-    /// const el = hs.ax.elementAtPoint({x: 100, y: 200})
+    /// const el = hs.ax.elementAtPoint(new HSPoint(100, 200))
     /// ```
     @objc func elementAtPoint(_ point: HSPoint) -> HSAXElement?
 

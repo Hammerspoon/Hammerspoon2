@@ -256,8 +256,9 @@ struct HSAXTests {
         func testElementAtPointNullWithoutAX() {
             guard !isAccessibilityEnabled() else { return }
             let harness = makeHarness()
-            // HSPoint-shaped object as argument
-            let result = harness.evalValue("hs.ax.elementAtPoint({x: 0, y: 0})")
+            // A plain {x, y} object would throw a TypeError, which evalValue() also reports as undefined
+            let result = harness.evalValue("hs.ax.elementAtPoint(new HSPoint(0, 0))")
+            #expect(!harness.hasException, "\(harness.lastException?.toString() ?? "")")
             #expect(result?.isNull == true || result?.isUndefined == true)
         }
     }
