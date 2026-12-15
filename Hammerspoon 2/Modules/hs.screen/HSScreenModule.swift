@@ -57,7 +57,7 @@ import JavaScriptCore
 /// apps), and shows one of them at a time: its *current* space. Every space belongs to exactly
 /// one screen. The *focused* space is the current space of whichever screen has keyboard focus.
 /// So a screen has `spaces` and a `currentSpace`, every `HSSpace` knows its `screen`, and a
-/// window knows its `spaces` and can `moveToSpace()`.
+/// window knows its `spaces`.
 ///
 /// This relies on "Displays have separate Spaces" being turned on in System Settings → Desktop &
 /// Dock, which is macOS's default. If it's off, macOS treats all your screens as one, so every
@@ -77,7 +77,6 @@ import JavaScriptCore
 /// its buttons through the Accessibility API, since only macOS itself can make those changes.
 /// These need Accessibility permission, return Promises, and visibly open Mission Control. They
 /// depend on Mission Control's undocumented internal UI, so they can break in a macOS update too.
-/// Moving a window to another space doesn't need Mission Control.
 ///
 /// ```javascript
 /// // Switch the main screen to its next space
@@ -89,10 +88,6 @@ import JavaScriptCore
 /// hs.screen.main().addSpace()
 ///     .then(space => space.remove())
 ///     .catch(err => console.error(err))
-///
-/// // Send the focused window to the main screen's last desktop
-/// const desktops = hs.screen.main().spaces.filter(s => s.type === "desktop")
-/// hs.window.focusedWindow().moveToSpace(desktops[desktops.length - 1])
 ///
 /// // Watch for screens switching space
 /// hs.screen.on('spaceChange', ({ screen, from, to }) => {

@@ -235,13 +235,6 @@ struct HSSpacesTests {
             harness.expectTrue("hs.screen.spaceForUUID('') === null")
             #expect(!harness.hasException)
         }
-
-        @Test("Moving a window that doesn't exist rejects")
-        func testMoveUnknownWindow() async {
-            let harness = makeHarness()
-            let result = await settle("hs.window.moveToSpaceForID(999999999, hs.screen.focusedSpace())", in: harness)
-            #expect(result?.hasPrefix("rejected:hs.window.moveToSpaceForID(): ") == true, "got \(result ?? "nothing")")
-        }
     }
 
     // MARK: - Windows
@@ -281,14 +274,6 @@ struct HSSpacesTests {
                 #expect(!harness.hasException)
             }
         }
-
-        @Test("Moving a window to the space it's on resolves straight away")
-        func testMoveToSameSpace() async throws {
-            try await withTestWindow { harness in
-                let result = await settle("testWin.moveToSpace(testWin.spaces[0])", in: harness)
-                #expect(result == "resolved:undefined")
-            }
-        }
     }
 
     // MARK: - Mission Control
@@ -299,10 +284,9 @@ struct HSSpacesTests {
     struct HSSpacesMissionControlTests {
         /// Adds a desktop to the last screen and stores it in JS as `added`, with the screen as
         /// `screen`, its space IDs before as `before`, and the space it was showing as `original`
-        /// - Parameter screen: JS for the screen to add it to; the last screen if omitted
-        private func addDesktop(in harness: JSTestHarness, screen: String = "hs.screen.all()[hs.screen.all().length - 1]") async throws {
+        private func addDesktop(in harness: JSTestHarness) async throws {
             harness.eval("""
-                var screen = \(screen);
+                var screen = hs.screen.all()[hs.screen.all().length - 1];
                 var original = screen.currentSpace;
                 var before = screen.spaces.map(s => s.id);
                 var added = null;
@@ -365,161 +349,19 @@ struct HSSpacesTests {
             }
         }
 
-        @Test("Another app's window can be moved to another desktop")
-        func testMoveOtherAppsWindow() async throws {
-            let app = try #require(await TestAppControl.launch(detail: "Hammerspoon moves this window to another desktop"))
-            defer { app.terminate() }
-            let windowList = CGWindowListCopyWindowInfo(.optionAll, kCGNullWindowID) as? [[String: Any]] ?? []
-            let window = try #require(windowList.first {
-                ($0[kCGWindowOwnerPID as String] as? pid_t) == app.processIdentifier && ($0[kCGWindowLayer as String] as? Int) == 0
-            }?[kCGWindowNumber as String] as? Int)
-
-            let harness = makeHarness()
-            try await withSpacesRestored(in: harness) {
-                harness.eval("var win = \(window)")
-                try await addDesktop(in: harness)
-                harness.expectTrue("hs.window.spacesForID(win)[0].id !== added.id")
-
-                #expect(await settle("hs.window.moveToSpaceForID(win, added)", in: harness) == "resolved:undefined")
-                #expect(harness.evalString("hs.window.spacesForID(win).map(s => s.id).join()") == harness.evalString("String(added.id)"))
-                harness.expectTrue("added.windowIDs().includes(win)")
-                harness.expectTrue("!original.windowIDs().includes(win)")
-
-                #expect(await settle("hs.window.moveToSpaceForID(win, original)", in: harness) == "resolved:undefined")
-                harness.expectTrue("original.windowIDs().includes(win)")
-                #expect(!harness.hasException)
-            }
-        }
-
-        @Test("Moving the focused window to another desktop moves focus off it (#590)")
-        func testMoveFocusedWindowHandsOffFocus() async throws {
-            let app = try #require(await TestAppControl.launch(detail: "Hammerspoon moves this focused window to another desktop"))
-            defer { app.terminate() }
-            let windowList = CGWindowListCopyWindowInfo(.optionAll, kCGNullWindowID) as? [[String: Any]] ?? []
-            let window = try #require(windowList.first {
-                ($0[kCGWindowOwnerPID as String] as? pid_t) == app.processIdentifier && ($0[kCGWindowLayer as String] as? Int) == 0
-            }?[kCGWindowNumber as String] as? Int)
-
-            let harness = makeHarness()
-            try await withSpacesRestored(in: harness) {
-                harness.eval("var win = \(window)")
-                // On the window's own display, as in #590. Moving it to another display's space
-                // isn't covered: switching to that space didn't activate the window's app there
-                try await addDesktop(in: harness, screen: "hs.window.forID(win).screen")
-
-                // Give the new desktop a front app of its own (this process, through a window of
-                // its own), which switching there would otherwise activate in front of the window
-                let other = NSWindow(contentRect: NSRect(x: 120, y: 120, width: 200, height: 100),
-                                     styleMask: [.titled], backing: .buffered, defer: false)
-                other.isReleasedWhenClosed = false
-                other.title = "Spaces test \(UUID().uuidString)"
-                other.orderFrontRegardless()
-                defer { other.close() }
-                try await Task.sleep(for: .milliseconds(200))
-                harness.eval("var other = \(other.windowNumber)")
-                #expect(await settle("hs.window.moveToSpaceForID(other, added)", in: harness) == "resolved:undefined")
-                #expect(await settle("added.goto()", in: harness) == "resolved:undefined")
-                NSApp.activate()
-                other.makeKeyAndOrderFront(nil)
-                try await Task.sleep(for: .seconds(1))
-                try #require(NSApp.isActive, "couldn't make the test host the new desktop's front app")
-                #expect(await settle("original.goto()", in: harness) == "resolved:undefined")
-                try await Task.sleep(for: .seconds(1))
-
-                harness.eval("hs.window.forID(win).focus()")
-                try await Task.sleep(for: .seconds(1))
-                try #require(harness.evalBool("hs.window.focusedWindow()?.id === win") == true,
-                             "the test app's window didn't take focus, so there's nothing to hand off")
-
-                // Focus it again right before moving it, so focus()'s re-assertion is still pending
-                // when the move hands focus off, and has to be cancelled rather than take it back
-                harness.eval("hs.window.forID(win).focus()")
-                #expect(await settle("hs.window.moveToSpaceForID(win, added)", in: harness) == "resolved:undefined")
-                try await Task.sleep(for: .milliseconds(500))
-                // Left focused, it would take keystrokes from a space the user isn't looking at,
-                // and still look active when they switch to it
-                harness.expectTrue("hs.window.focusedWindow()?.id !== win")
-                #expect(!app.isActive)
-
-                // Switching to its new space activates its app with it in front, not the app that
-                // was in front there
-                #expect(await settle("added.goto()", in: harness) == "resolved:undefined")
-                try await Task.sleep(for: .seconds(1))
-                harness.expectTrue("hs.window.focusedWindow()?.id === win")
-                #expect(app.isActive)
-
-                #expect(await settle("hs.window.moveToSpaceForID(win, original)", in: harness) == "resolved:undefined")
-                #expect(!harness.hasException)
-            }
-        }
-
-        @Test("Moving two windows of one app to another desktop in turn leaves only one looking active (#590)")
-        func testMoveSameAppWindowsInTurn() async throws {
-            let app = try #require(await TestAppControl.launch(detail: "Hammerspoon moves both of this app's windows to another desktop"))
-            defer { app.terminate() }
-            TestAppControl.openWindow(in: app.processIdentifier)
-            let harness = makeHarness()
-            harness.eval("var windows = []")
-            let opened = await harness.waitForAsync(timeout: 5) {
-                harness.evalBool("""
-                    (windows = hs.window.allWindows().filter(w => w.application.pid === \(app.processIdentifier))).length === 2
-                """) == true
-            }
-            try #require(opened, "the test app didn't open its second window")
-
-            try await withSpacesRestored(in: harness) {
-                harness.eval("var testApp = windows[0].application; var [first, second] = windows.map(w => w.id)")
-                try await addDesktop(in: harness, screen: "hs.window.forID(first).screen")
-                harness.eval("hs.window.forID(first).focus()")
-                try await Task.sleep(for: .seconds(1))
-                try #require(harness.evalBool("hs.window.focusedWindow()?.id === first") == true,
-                             "the test app's first window didn't take focus, so there's nothing to hand off")
-
-                // Focus has to go to the other window, as its app's main window as well as its key
-                // one: left main, the moved window still has an active title bar on its new space
-                #expect(await settle("hs.window.moveToSpaceForID(first, added)", in: harness) == "resolved:undefined")
-                try await Task.sleep(for: .milliseconds(500))
-                harness.expectTrue("hs.window.focusedWindow()?.id === second")
-                harness.expectTrue("testApp.mainWindow?.id === second")
-
-                #expect(await settle("hs.window.moveToSpaceForID(second, added)", in: harness) == "resolved:undefined")
-                try await Task.sleep(for: .milliseconds(500))
-                #expect(!app.isActive)
-
-                // There, one of them is key and main, and the other is neither
-                #expect(await settle("added.goto()", in: harness) == "resolved:undefined")
-                try await Task.sleep(for: .seconds(1))
-                #expect(app.isActive)
-                harness.expectTrue("[first, second].includes(testApp.focusedWindow?.id)")
-                harness.expectTrue("testApp.mainWindow?.id === testApp.focusedWindow?.id")
-
-                #expect(await settle("hs.window.moveToSpaceForID(first, original)", in: harness) == "resolved:undefined")
-                #expect(await settle("hs.window.moveToSpaceForID(second, original)", in: harness) == "resolved:undefined")
-                #expect(!harness.hasException)
-            }
-        }
-
-        @Test("A fullscreen space is reported as one, and windows can't be moved into or out of it")
+        @Test("A fullscreen space is reported as one")
         func testFullscreenSpace() async throws {
             let app = try #require(await TestAppControl.launch(detail: "Hammerspoon checks this app's fullscreen space"))
             defer { app.terminate() }
             let harness = makeHarness()
             try await withSpacesRestored(in: harness) {
-                harness.eval("var fullscreen = null; var desktop = hs.screen.focusedSpace();")
+                harness.eval("var fullscreen = null;")
                 TestAppControl.openFullScreenWindow(in: app.processIdentifier)
                 let appeared = await harness.waitForAsync(timeout: 5) {
                     harness.evalBool("(fullscreen = hs.screen.allSpaces().find(s => s.type === 'fullscreen' && s.windowIDs().length > 0) || null) !== null") == true
                 }
                 try #require(appeared, "the test app's fullscreen space didn't appear")
                 harness.expectTrue("fullscreen.desktopNumber === null")
-                harness.eval("var win = fullscreen.windowIDs()[0]")
-
-                let into = await settle("hs.window.moveToSpaceForID(win, fullscreen)", in: harness)
-                #expect(into?.hasPrefix("rejected:hs.window.moveToSpaceForID(): windows can only be moved to a desktop") == true,
-                        "got \(into ?? "nothing")")
-                let outOf = await settle("hs.window.moveToSpaceForID(win, desktop)", in: harness)
-                #expect(outOf?.hasPrefix("rejected:hs.window.moveToSpaceForID(): ") == true && outOf?.hasSuffix("is in a fullscreen space, so it can't be moved") == true,
-                        "got \(outOf ?? "nothing")")
                 #expect(!harness.hasException)
 
                 // Quitting the app removes its space; wait for that so later tests see a normal setup

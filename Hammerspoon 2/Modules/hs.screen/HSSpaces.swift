@@ -131,105 +131,12 @@ final class HSSpaces {
         return skyLight.spaces(forWindow: id).filter { locate($0) != nil }.map { HSSpace(id: $0) }
     }
 
-    /// Moves a window to a space, without Mission Control. `name` is the JS function, for errors.
-    func moveWindow(_ windowID: Int, toSpace space: HSSpace, function name: String) -> JSPromise? {
-        guard let context = JSContext.current() else { return nil }
-        let spaceID = space.spaceID
-        func reject(_ reason: String) -> JSPromise? {
-            context.createRejectedPromise(with: "\(name): \(reason)")
-        }
-
-        guard let skyLight = HSSkyLight.shared else { return reject(Self.unavailableReason) }
-        guard let (target, _) = locate(spaceID) else { return reject("space \(spaceID) no longer exists") }
-        guard target.kind == .desktop else { return reject("windows can only be moved to a desktop, not a fullscreen space") }
-        guard let window = CGWindowID(exactly: windowID), window != 0 else { return reject("no such window: \(windowID)") }
-
-        let sources = skyLight.spaces(forWindow: window)
-        guard !sources.isEmpty else { return reject("window \(windowID) isn't on any space") }
-        guard sources.count == 1 else { return reject("window \(windowID) appears on every space, so it can't be moved") }
-        guard locate(sources[0])?.space.kind == .desktop else {
-            return reject("window \(windowID) is in a fullscreen space, so it can't be moved")
-        }
-        if sources == [spaceID] {
-            return context.createResolvedPromise(with: JSValue(undefinedIn: context))
-        }
-
-        let owner = WindowServerSnapshot.ownerPID(of: window)
-        if let owner, locate(sources[0])?.display.currentSpace == sources[0] {
-            handOffFocus(from: window, ownedBy: owner, onSpace: sources[0])
-        }
-
-        guard skyLight.moveWindows([window], toSpace: spaceID) else {
-            return reject("moving windows between spaces is unavailable on this version of macOS")
-        }
-
-        // Without this, switching to the space activates whichever app was frontmost there before,
-        // which covers the window. yabai does the same after moving a window.
-        if let owner, !HSSpacesSetFrontProcess(spaceID, owner) {
-            AKDebug("\(name): couldn't make the window's app the front app of space \(spaceID)")
-        }
-
-        return wrapAsyncInJSPromise(in: context) { [weak self] holder in
-            guard let self else { return }
-            self.track(in: context) {
-                do {
-                    try await HSMissionControl.waitUntil("macOS did not move window \(windowID) to space \(spaceID)") {
-                        skyLight.spaces(forWindow: window) == [spaceID]
-                    }
-                    holder.resolveWith(JSValue(undefinedIn: context))
-                } catch is CancellationError {
-                    // The engine is shutting down - the Promise's context is going away with it
-                } catch {
-                    AKWarning("\(name): \(error.localizedDescription)")
-                    holder.rejectWithMessage("\(name): \(error.localizedDescription)")
-                }
-            }
-        }
-    }
-
-    /// If `window` is the focused window, focuses the next window on `space` (the visible space
-    /// it's about to leave), or nothing at all if there isn't one.
-    ///
-    /// Moving a window to another space through SkyLight doesn't do this, unlike dragging it there
-    /// in Mission Control: its app goes on treating it as the key window, so it keeps its active
-    /// title bar on the space it moves to, next to that space's own active window (#590). yabai
-    /// does the same before it moves the focused window.
-    private func handOffFocus(from window: CGWindowID, ownedBy owner: pid_t, onSpace space: HSSkyLight.SpaceID) {
-        guard let frontApp = NSWorkspace.shared.frontmostApplication, frontApp.processIdentifier == owner,
-              WindowStore.focusedWindowID(of: frontApp) == Int(window) else {
-            return
-        }
-
-        // A focus() of this window moments ago would otherwise make it key again
-        HSWindow.cancelFocusReassertion()
-
-        let next = windowIDs(onSpace: space)
-            .compactMap { CGWindowID(exactly: $0) }
-            .first { $0 != window }
-        // A full focus(), not only the key-window events: the window must become its app's main
-        // window too, or when it belongs to the same app as the moved window, the app keeps the
-        // moved window main and both show an active title bar on the destination space.
-        if let next, let nextWindow = WindowStore.shared.window(forID: Int(next)) {
-            if !nextWindow.focus() {
-                AKDebug("Spaces: couldn't fully focus window \(next)")
-            }
-            return
-        }
-
-        // Nothing else to focus on this space: leave Finder frontmost with no window focused
-        let finder = NSRunningApplication.runningApplications(withBundleIdentifier: "com.apple.finder").first
-        if !(finder.map { HSWindowActivateWithoutWindows($0.processIdentifier) } ?? false) {
-            AKDebug("Spaces: couldn't move focus away from window \(window)")
-        }
-    }
-
     // MARK: - Operations
 
     /// Runs `body` in a Task, after `previous` (if any) has finished, that cancelOperations(in:)
     /// can cancel
-    @discardableResult
     private func track(in context: JSContext,
-                       after previous: Task<Void, Never>? = nil,
+                       after previous: Task<Void, Never>?,
                        _ body: @escaping @MainActor () async -> Void) -> Task<Void, Never> {
         let id = UUID()
         let task = Task { [weak self] in
