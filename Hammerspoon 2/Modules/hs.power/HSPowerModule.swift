@@ -188,8 +188,8 @@ import IOKit.pwr_mgt
     ///   - amperage: {number | null} Current in milliamps (negative when discharging)
     ///   - watts: {number | null} Power in watts (negative when discharging)
     ///   - temperature: {number | null} Temperature in °C
-    ///   - timeRemaining: {number | null} Estimated minutes remaining, or `null` if calculating
-    ///   - timeToFullCharge: {number | null} Estimated minutes to full charge, or `null` if not applicable
+    ///   - timeRemaining: {number | null} Estimated minutes until the battery is empty, or `null` if calculating or not running on battery
+    ///   - timeToFullCharge: {number | null} Estimated minutes to full charge, or `null` if calculating or not charging
     ///   - serial: {string | null} Battery serial number
     /// - Example:
     ///   ```js
@@ -478,36 +478,43 @@ nonisolated enum HSPowerEvent: String, HSEventName {
     func batteryInfo() -> [String: Any]? {
         guard let props = batteryRegistryProperties() else { return nil }
 
+        // Read power source info once for the source, health and time fields
+        let blob = unsafe IOPSCopyPowerSourcesInfo()?.takeRetainedValue()
+        return Self.batteryInfo(
+            registry: props,
+            powerSource: blob.flatMap { internalBatteryDescription(from: $0) } ?? [:],
+            source: blob.map { resolvePowerSource(from: $0) } ?? "unknown",
+            sensorTemperature: BatteryTemperatureSensor.read
+        )
+    }
+
+    /// Builds the `batteryInfo()` result from what macOS reported.
+    ///
+    /// - Parameters:
+    ///   - props: The `IOPMPowerSource` registry entry's properties
+    ///   - powerSource: The internal battery's IOPS description, empty if there isn't one
+    ///   - source: What the Mac is running on
+    ///   - sensorTemperature: Reads the temperature in °C; only called if the registry has none
+    nonisolated static func batteryInfo(
+        registry props: [String: Any],
+        powerSource: [String: Any],
+        source: String,
+        sensorTemperature: () -> Double?
+    ) -> [String: Any] {
         var info: [String: Any] = [:]
         info["percentage"] = props["CurrentCapacity"] as? Int ?? -1
         info["isCharging"] = props["IsCharging"] as? Bool ?? false
         info["isCharged"]  = props["FullyCharged"] as? Bool ?? false
+        info["source"]     = source
 
-        // Read power source info once for both source and health data
-        if let blob = unsafe IOPSCopyPowerSourcesInfo()?.takeRetainedValue() {
-            info["source"] = resolvePowerSource(from: blob)
+        info["health"]          = powerSource[kIOPSBatteryHealthKey] as? String ?? "Unknown"
+        info["healthCondition"] = powerSource[kIOPSBatteryHealthConditionKey] ?? NSNull()
 
-            let sourcesRef = unsafe IOPSCopyPowerSourcesList(blob).takeRetainedValue() as NSArray
-            if let source = sourcesRef.firstObject,
-               let desc = unsafe IOPSGetPowerSourceDescription(blob, source as AnyObject)?
-                            .takeUnretainedValue() as? [String: Any] {
-                info["health"]          = desc["BatteryHealth"] as? String ?? "Unknown"
-                info["healthCondition"] = desc["BatteryHealthCondition"] ?? NSNull()
-            } else {
-                info["health"]          = "Unknown"
-                info["healthCondition"] = NSNull()
-            }
-        } else {
-            info["source"]          = "unknown"
-            info["health"]          = "Unknown"
-            info["healthCondition"] = NSNull()
-        }
-
-        info["cycleCount"]     = props["CycleCount"]              as? Int ?? NSNull()
-        info["capacity"]       = props["AppleRawCurrentCapacity"] as? Int ?? NSNull()
-        info["maxCapacity"]    = props["AppleRawMaxCapacity"]     as? Int ?? NSNull()
-        info["designCapacity"] = props["DesignCapacity"]          as? Int ?? NSNull()
-        info["voltage"]        = props["Voltage"]                 as? Int ?? NSNull()
+        info["cycleCount"]     = props["CycleCount"] as? Int ?? NSNull()
+        info["capacity"]       = batteryCapacity("AppleRawCurrentCapacity", in: props) ?? NSNull()
+        info["maxCapacity"]    = batteryCapacity("AppleRawMaxCapacity", in: props) ?? NSNull()
+        info["designCapacity"] = batteryCapacity("DesignCapacity", in: props) ?? NSNull()
+        info["voltage"]        = props["Voltage"] as? Int ?? NSNull()
 
         if let amps = props["Amperage"] as? Int {
             info["amperage"] = amps
@@ -525,21 +532,19 @@ nonisolated enum HSPowerEvent: String, HSEventName {
         if let raw = props["Temperature"] as? Int {
             info["temperature"] = Double(raw) / 100.0
         } else {
-            info["temperature"] = NSNull()
+            info["temperature"] = sensorTemperature() ?? NSNull()
         }
 
-        // 65535 is the sentinel value meaning "calculating" or "unlimited"
-        let calculating = 65535
-        if let t = props["TimeRemaining"] as? Int, t != calculating, t > 0 {
-            info["timeRemaining"] = t
-        } else if let t = props["AvgTimeToEmpty"] as? Int, t != calculating, t > 0 {
-            info["timeRemaining"] = t
+        // The registry's TimeRemaining is the time to full while charging, so use the IOPS
+        // estimates instead. They are 0 when not applicable, and -1 while being calculated.
+        let onBattery = powerSource[kIOPSPowerSourceStateKey] as? String == kIOPSBatteryPowerValue
+        if onBattery, let minutes = powerSource[kIOPSTimeToEmptyKey] as? Int, minutes > 0 {
+            info["timeRemaining"] = minutes
         } else {
             info["timeRemaining"] = NSNull()
         }
-
-        if let t = props["AvgTimeToFull"] as? Int, t != calculating, t > 0 {
-            info["timeToFullCharge"] = t
+        if !onBattery, let minutes = powerSource[kIOPSTimeToFullChargeKey] as? Int, minutes > 0 {
+            info["timeToFullCharge"] = minutes
         } else {
             info["timeToFullCharge"] = NSNull()
         }
@@ -658,6 +663,18 @@ nonisolated enum HSPowerEvent: String, HSEventName {
 
     // MARK: - Private Helpers
 
+    /// Reads a battery capacity value (in mAh) from the `IOPMPowerSource` registry entry.
+    ///
+    /// macOS 27.2 only publishes `AppleRawCurrentCapacity`, `AppleRawMaxCapacity` and
+    /// `DesignCapacity` inside the entry's `BatteryData` dictionary (#611), so fall back to that
+    /// when they aren't at the top level of the entry.
+    /// The fallback is limited to these keys: some other `BatteryData` keys share a name with
+    /// a top-level key but have a different type (e.g. `FullyCharged`).
+    nonisolated static func batteryCapacity(_ key: String, in props: [String: Any]) -> Int? {
+        if let value = props[key] as? Int { return value }
+        return (props["BatteryData"] as? [String: Any])?[key] as? Int
+    }
+
     private func batteryRegistryProperties() -> [String: Any]? {
         let service = unsafe IOServiceGetMatchingService(
             kIOMainPortDefault,
@@ -670,6 +687,16 @@ nonisolated enum HSPowerEvent: String, HSEventName {
         guard unsafe IORegistryEntryCreateCFProperties(service, &propsRef, kCFAllocatorDefault, 0) == kIOReturnSuccess,
               let props = unsafe propsRef?.takeRetainedValue() as? [String: Any] else { return nil }
         return props
+    }
+
+    /// The IOPS description of the built-in battery. The list can also include UPSes.
+    private func internalBatteryDescription(from blob: CFTypeRef) -> [String: Any]? {
+        guard let sources = unsafe IOPSCopyPowerSourcesList(blob)?.takeRetainedValue() as [CFTypeRef]? else {
+            return nil
+        }
+        return sources.lazy
+            .compactMap { unsafe IOPSGetPowerSourceDescription(blob, $0)?.takeUnretainedValue() as? [String: Any] }
+            .first { $0[kIOPSTypeKey] as? String == kIOPSInternalBatteryType }
     }
 
     private func resolvePowerSource() -> String {
