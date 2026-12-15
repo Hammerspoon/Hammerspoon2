@@ -949,8 +949,9 @@ import Carbon
     /// Splits `text` into the UTF-16 strings to send as one key press each: one per character as
     /// the user sees it. An emoji can be many code units (a surrogate pair, or several joined
     /// together), and apps only reliably show it as one character if they arrive in one event.
-    nonisolated static func typedCharacters(in text: String) -> [[UniChar]] {
-        text.flatMap { character -> [[UniChar]] in
+    /// Lazy, so a long text isn't split up front.
+    nonisolated static func typedCharacters(in text: String) -> some Sequence<[UniChar]> {
+        text.lazy.flatMap { character -> [[UniChar]] in
             // Swift treats CRLF as a single character, but it's two key presses
             character == "\r\n" ? [[0x0D], [0x0A]] : [Array(character.utf16)]
         }

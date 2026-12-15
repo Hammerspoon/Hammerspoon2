@@ -1221,7 +1221,7 @@ struct HSEventTapTests {
             ("a\r\nb\nc", ["a", "\r", "\n", "b", "\n", "c"]),
         ] as [(String, [String])])
         func testTypedCharacters(text: String, expected: [String]) {
-            #expect(HSEventTapModule.typedCharacters(in: text) == expected.map { Array($0.utf16) })
+            #expect(Array(HSEventTapModule.typedCharacters(in: text)) == expected.map { Array($0.utf16) })
         }
     }
 
