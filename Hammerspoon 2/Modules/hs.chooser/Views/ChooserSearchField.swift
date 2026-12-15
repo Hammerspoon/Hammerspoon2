@@ -99,7 +99,7 @@ struct ChooserSearchField: NSViewRepresentable {
                 ChooserSearchField.toggleQuerySelection(in: textView)
                 return true
             default:
-                let keyCode = (control.window as? ChooserPanel)?.keyDownBeingHandled?.keyCode
+                let keyCode = unsafe (control.window as? ChooserPanel)?.keyDownBeingHandled?.keyCode
                 guard let command = ChooserCommand(selector: commandSelector, keyCode: keyCode) else { return false }
                 return parent.onCommand(command)
             }
@@ -117,6 +117,6 @@ final class ChooserSearchTextField: NSTextField {
 
     override func viewDidMoveToWindow() {
         super.viewDidMoveToWindow()
-        (window as? ChooserPanel)?.searchFieldDidMoveToWindow(self)
+        unsafe (window as? ChooserPanel)?.searchFieldDidMoveToWindow(self)
     }
 }
