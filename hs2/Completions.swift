@@ -2,55 +2,20 @@
 //  Completions.swift
 //  hs2 — Hammerspoon 2 interactive REPL
 //
-//  Parses api.json (module-level items only) to drive LineReader tab-completion and hints.
+//  Uses api.json (via APICompletionData) to drive LineReader tab-completion and hints.
 //
 
 import Foundation
 
-// MARK: - Data model
-
-nonisolated struct CompletionItem: Sendable {
-    let name: String
-    let paramNames: [String]
-    let isProperty: Bool
-
-    var formatted: String {
-        if isProperty { return name }
-        if paramNames.isEmpty { return "\(name)()" }
-        return "\(name)(\(paramNames.joined(separator: ", ")))"
-    }
-}
+// MARK: - Completion table
 
 nonisolated struct CompletionTable: Sendable {
-    // "hs.ipc" → [item, …]
-    let items: [String: [CompletionItem]]
+    /// The parsed api.json, shared with the Console's completion engine.
+    let api: APICompletionData
 
     init?(url: URL) {
-        guard let data    = try? Data(contentsOf: url),
-              let json    = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
-              let modules = json["modules"] as? [[String: Any]] else { return nil }
-
-        var table: [String: [CompletionItem]] = [:]
-        for module in modules {
-            guard let moduleName = module["name"] as? String else { continue }
-
-            var entries: [CompletionItem] = []
-            for m in (module["methods"] as? [[String: Any]] ?? []) {
-                guard let mname   = m["name"]     as? String,
-                      let filePath = m["filePath"] as? String,
-                      Self.isModuleLevel(filePath) else { continue }
-                let params = (m["params"] as? [[String: Any]] ?? []).compactMap { $0["name"] as? String }
-                entries.append(CompletionItem(name: mname, paramNames: params, isProperty: false))
-            }
-            for p in (module["properties"] as? [[String: Any]] ?? []) {
-                guard let pname    = p["name"]     as? String,
-                      let filePath  = p["filePath"] as? String,
-                      Self.isModuleLevel(filePath) else { continue }
-                entries.append(CompletionItem(name: pname, paramNames: [], isProperty: true))
-            }
-            if !entries.isEmpty { table[moduleName] = entries }
-        }
-        self.items = table
+        guard let api = APICompletionData(url: url) else { return nil }
+        self.api = api
     }
 
     // MARK: - Completion
@@ -102,7 +67,7 @@ nonisolated struct CompletionTable: Sendable {
     private func completeToken(_ input: String, ipcEval: (@Sendable (String) -> String?)? = nil) -> [String] {
         guard let lastDot = input.lastIndex(of: ".") else {
             // No dot — match top-level roots (e.g. "hs")
-            let roots = Set(items.keys.compactMap { $0.split(separator: ".").first.map(String.init) })
+            let roots = Set(api.moduleNames.compactMap { $0.split(separator: ".").first.map(String.init) })
             return roots.filter { $0.hasPrefix(input) }.sorted()
         }
 
@@ -110,26 +75,36 @@ nonisolated struct CompletionTable: Sendable {
         let objectExpr = String(prefix.dropLast())                     // "hs.ipc"
         let stem       = String(input[input.index(after: lastDot)...]) // "s"
 
-        // Try completing sub-module names: "hs." → ["hs.ipc.", "hs.screen.", …]
-        let subModulePrefix = objectExpr + "."
-        let subModules = items.keys
-            .filter { $0.hasPrefix(subModulePrefix) }
-            .compactMap { name -> String? in
-                let remainder = String(name.dropFirst(subModulePrefix.count))
-                return remainder.contains(".") ? nil : remainder  // direct children only
+        // A module: its own members plus its direct sub-modules,
+        // e.g. "hs." → ["hs.reload()", "hs.screen.", …]
+        if api.moduleNames.contains(objectExpr) {
+            let subModules = api.subModuleNames(of: objectExpr)
+                .filter { stem.isEmpty || $0.hasPrefix(stem) }
+                .map { (name: $0, completion: $0 + ".") }
+            let members = (api.moduleItems[objectExpr] ?? [])
+                .filter { stem.isEmpty || $0.name.hasPrefix(stem) }
+                .map { (name: $0.name, completion: $0.formattedCompletion) }
+            // Loaded Spoons are attached to hs.spoons at runtime, so only the app knows them.
+            let spoons = objectExpr == "hs.spoons" ? Self.loadedSpoonNames(ipcEval: ipcEval)
+                .filter { stem.isEmpty || $0.hasPrefix(stem) }
+                .map { (name: $0, completion: $0 + ".") } : []
+            let matches = (members + subModules + spoons).sorted { $0.name < $1.name }
+            if !matches.isEmpty {
+                return matches.map { prefix + $0.completion }
             }
-            .filter { stem.isEmpty || $0.hasPrefix(stem) }
-
-        if !subModules.isEmpty {
-            return subModules.sorted().map { prefix + $0 + "." }
         }
 
-        // Try completing method / property names: "hs.ipc.s" → ["hs.ipc.start(port)", …]
-        if let entries = items[objectExpr] {
-            return entries
-                .filter { stem.isEmpty || $0.name.hasPrefix(stem) }
-                .sorted { $0.name < $1.name }
-                .map { prefix + $0.formatted }
+        // A single no-argument call on a module: "hs.screen.primary()." → HSScreen's members
+        if objectExpr.hasSuffix("()") {
+            let callee = String(objectExpr.dropLast(2))
+            if !callee.contains("("),
+               let returnType = api.returnTypes[callee],
+               let entries = api.instanceItems[returnType] {
+                return entries
+                    .filter { stem.isEmpty || $0.name.hasPrefix(stem) }
+                    .sorted { $0.name < $1.name }
+                    .map { prefix + $0.formattedCompletion }
+            }
         }
 
         // IPC fallback: reflect live JS properties by walking the prototype chain.
@@ -151,9 +126,13 @@ nonisolated struct CompletionTable: Sendable {
         return []
     }
 
-    private static func isModuleLevel(_ filePath: String) -> Bool {
-        let filename = URL(fileURLWithPath: filePath).lastPathComponent
-        return filename.hasSuffix("Module.swift") || filename.hasSuffix(".js")
+    /// Names of the Spoons loaded in the app, or none without an IPC connection (e.g. for hints).
+    private static func loadedSpoonNames(ipcEval: (@Sendable (String) -> String?)?) -> [String] {
+        guard let ipcEval,
+              let json = ipcEval(APICompletionData.loadedSpoonNamesJS),
+              let data = json.data(using: .utf8),
+              let names = try? JSONSerialization.jsonObject(with: data) as? [String] else { return [] }
+        return names
     }
 }
 
