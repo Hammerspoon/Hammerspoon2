@@ -4,7 +4,6 @@
 //
 
 #import "Modules/hs.screen/HSScreenPrivate.h"
-#import "Modules/hs.screen/HSSpacesPrivate.h"
 #import "Modules/hs.window/HSWindowPrivate.h"
 
 // JSSynchronousGarbageCollectForDebugging is exported from JavaScriptCore.framework

@@ -14,8 +14,6 @@ import JavaScriptCore
 /// something changes. If the space is removed, `exists` becomes `false`, its other properties
 /// become `null`, and its methods reject.
 ///
-/// To move a window to a space, use the window's `moveToSpace()`.
-///
 /// Compare spaces by `id`, not with `===`: two lookups of the same space give two different objects.
 @objc protocol HSSpaceAPI: HSTypeAPI, JSExport {
     /// The space's ID. macOS assigns these, and they last until the space is removed, so a

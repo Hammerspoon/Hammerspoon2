@@ -158,11 +158,4 @@ final class HSSkyLight {
             .takeRetainedValue() as? [NSNumber]
         return windows?.map(\.uint32Value) ?? []
     }
-
-    /// Asks WindowServer to move `windows` to `space`. This returns before the move has happened.
-    /// Unlike SLSMoveWindowsToManagedSpace, which since macOS 14.5 only moves the caller's own
-    /// windows, this works for any app's windows - see HSSpacesPrivate.m.
-    func moveWindows(_ windows: [CGWindowID], toSpace space: SpaceID) -> Bool {
-        HSSpacesMoveWindowsToSpace(windows.map { NSNumber(value: $0) }, space)
-    }
 }

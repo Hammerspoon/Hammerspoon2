@@ -179,7 +179,7 @@ for what changed within it.
 | `hs.shortcuts` | Present | close to a direct port |
 | `hs.socket` (+`.udp`) | Gone | no raw TCP/UDP; WebSocket via `hs.http`/`hs.httpserver` |
 | `hs.sound` | Present | [details](#hssound) |
-| `hs.spaces` (+`.watcher`) | → `hs.screen` / `hs.window` | spaces live on screens, windows move between them, see [details](#hsspaces) |
+| `hs.spaces` (+`.watcher`) | → `hs.screen` / `hs.window` | spaces live on screens, windows know which they're on, see [details](#hsspaces) |
 | `hs.speech` | Present | text to speech and VoiceOver announcements |
 | `hs.speech.listener` | → `hs.voicecontrol` | [details](#hsspeechlistener) |
 | `hs.spoons` | Present | [details](#hsspoons-and-spoons) |
@@ -706,7 +706,7 @@ not with `===`.
 | `hs.spaces.spaceDisplay(id)` | `space.screen` (an `HSScreen`, not a UUID) |
 | `hs.spaces.windowSpaces(window)` | `window.spaces`, or `hs.window.spacesForID(id)` |
 | `hs.spaces.windowsForSpace(id)` | `space.windowIDs()` |
-| `hs.spaces.moveWindowToSpace(window, id)` | `window.moveToSpace(space)`, or `hs.window.moveToSpaceForID(id, space)`; returns a Promise |
+| `hs.spaces.moveWindowToSpace(window, id)` | **No equivalent.** macOS doesn't let apps move other apps' windows between spaces |
 | `hs.spaces.gotoSpace(id)` | `space.goto()`; returns a Promise |
 | `hs.spaces.addSpaceToScreen(screen, closeMC)` | `screen.addSpace()`; returns a Promise of the new `HSSpace` |
 | `hs.spaces.removeSpace(id, closeMC)` | `space.remove()`; returns a Promise |
@@ -729,8 +729,8 @@ Other differences worth knowing:
 - **No `closeMC` arguments.** An operation leaves Mission Control the way it found it. To keep it
   open across several operations, call `hs.screen.openMissionControl()` first and
   `closeMissionControl()` when you're done.
-- **Moving windows works again.** v1's `moveWindowToSpace()` stopped working for other apps'
-  windows in macOS 14.5. `moveToSpace()` moves any app's window, and doesn't open Mission Control.
+- **Windows can't be moved between spaces.** v1's `moveWindowToSpace()` stopped working for other
+  apps' windows in macOS 14.5, and macOS 27.3 blocked the remaining way to do it.
 - **The space-change callback says what changed.** v1's watcher passed a space number that was
   usually `-1`. v2's listener receives `{screen, from, to}`: the screen that switched (`null` if
   all screens share one set of spaces), and the `HSSpace`s it switched from and to.
