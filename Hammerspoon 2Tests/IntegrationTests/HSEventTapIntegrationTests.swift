@@ -1207,6 +1207,24 @@ struct HSEventTapTests {
         }
     }
 
+    // MARK: - keyStrokes() text splitting (Swift-level)
+
+    @Suite("keyStrokes text splitting tests")
+    struct HSEventTapTypedCharactersTests {
+
+        @Test("each visible character is one key press", arguments: [
+            ("", []),
+            ("aé日", ["a", "é", "日"]),
+            ("A👍🦕B", ["A", "👍", "🦕", "B"]),
+            // Skin tone modifier, zero-width-joined family, tag-sequence flag
+            ("👍🏽👨‍👩‍👧‍👦🏴󠁧󠁢󠁳󠁣󠁴󠁿", ["👍🏽", "👨‍👩‍👧‍👦", "🏴󠁧󠁢󠁳󠁣󠁴󠁿"]),
+            ("a\r\nb\nc", ["a", "\r", "\n", "b", "\n", "c"]),
+        ] as [(String, [String])])
+        func testTypedCharacters(text: String, expected: [String]) {
+            #expect(HSEventTapModule.typedCharacters(in: text) == expected.map { Array($0.utf16) })
+        }
+    }
+
     // MARK: - Suite 4: HSEventTapHotkey matching (Swift-level)
 
     @Suite("HSEventTapHotkey matching tests")
