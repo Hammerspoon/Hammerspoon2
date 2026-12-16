@@ -537,7 +537,7 @@ struct HSPowerTests {
                 var info = hs.power.batteryInfo();
                 if (info === null) return true;
                 var required = ['percentage','isCharging','isCharged','source',
-                                'health','healthCondition','cycleCount','capacity',
+                                'cycleCount','capacity',
                                 'maxCapacity','designCapacity','voltage','amperage',
                                 'watts','temperature','timeRemaining','timeToFullCharge','serial'];
                 return required.every(function(k) { return k in info; });
@@ -605,28 +605,6 @@ struct HSPowerTests {
             #expect(!harness.hasException)
         }
 
-        @Test("batteryInfo health is a string")
-        func testBatteryInfoHealthIsString() {
-            makeHarness().expectTrue("""
-            (function() {
-                var info = hs.power.batteryInfo();
-                if (info === null) return true;
-                return typeof info.health === 'string';
-            })()
-        """)
-        }
-
-        @Test("batteryInfo healthCondition is null or a string")
-        func testBatteryInfoHealthConditionIsNullOrString() {
-            makeHarness().expectTrue("""
-            (function() {
-                var info = hs.power.batteryInfo();
-                if (info === null) return true;
-                return info.healthCondition === null || typeof info.healthCondition === 'string';
-            })()
-        """)
-        }
-
         @Test("batteryInfo cycleCount is null or a non-negative integer")
         func testBatteryInfoCycleCountIsNullOrNumber() {
             makeHarness().expectTrue("""
@@ -635,6 +613,22 @@ struct HSPowerTests {
                 if (info === null) return true;
                 return info.cycleCount === null ||
                        (typeof info.cycleCount === 'number' && info.cycleCount >= 0);
+            })()
+        """)
+        }
+
+        // Every Mac battery reports these three, at the top level of the registry entry or
+        // inside its BatteryData dictionary (#611), so they should never come back null.
+        @Test("batteryInfo reports capacity, maxCapacity and designCapacity")
+        func testBatteryInfoReportsCapacities() {
+            makeHarness().expectTrue("""
+            (function() {
+                var info = hs.power.batteryInfo();
+                if (info === null) return true;
+                // capacity is the charge left, so it can be 0
+                return typeof info.capacity === 'number' && info.capacity >= 0 &&
+                       typeof info.maxCapacity === 'number' && info.maxCapacity > 0 &&
+                       typeof info.designCapacity === 'number' && info.designCapacity > 0;
             })()
         """)
         }
@@ -795,6 +789,133 @@ struct HSPowerTests {
             })()
         """)
             #expect(!harness.hasException)
+        }
+    }
+
+    // MARK: - Suite 4b: Battery registry parsing (no battery needed)
+
+    @Suite("hs.power battery registry parsing")
+    struct HSPowerBatteryRegistryParsingTests {
+        nonisolated static let capacityKeys = ["AppleRawCurrentCapacity", "AppleRawMaxCapacity", "DesignCapacity"]
+
+        @Test("Capacity is read from the top level of the registry entry", arguments: capacityKeys)
+        func readsTopLevel(key: String) {
+            #expect(HSPowerModule.batteryCapacity(key, in: [key: 4705]) == 4705)
+        }
+
+        @Test("Capacity falls back to BatteryData when missing at the top level", arguments: capacityKeys)
+        func fallsBackToBatteryData(key: String) {
+            let props: [String: Any] = ["Amperage": -573, "BatteryData": [key: 5113]]
+            #expect(HSPowerModule.batteryCapacity(key, in: props) == 5113)
+        }
+
+        @Test("Top-level capacity wins over BatteryData", arguments: capacityKeys)
+        func prefersTopLevel(key: String) {
+            let props: [String: Any] = [key: 1, "BatteryData": [key: 2]]
+            #expect(HSPowerModule.batteryCapacity(key, in: props) == 1)
+        }
+
+        @Test("Capacity is nil when neither level has it", arguments: capacityKeys)
+        func missingEverywhere(key: String) {
+            #expect(HSPowerModule.batteryCapacity(key, in: [:]) == nil)
+            #expect(HSPowerModule.batteryCapacity(key, in: ["BatteryData": [String: Any]()]) == nil)
+            #expect(HSPowerModule.batteryCapacity(key, in: ["BatteryData": "not a dictionary"]) == nil)
+        }
+    }
+
+    // MARK: - Suite 4c: batteryInfo() from recorded data (no battery needed)
+
+    /// Values recorded on a MacBook Air (Mac17,3) running macOS 27.2.1
+    @Suite("hs.power batteryInfo from recorded data")
+    struct HSPowerRecordedBatteryTests {
+        private let batteryData = [
+            "AppleRawCurrentCapacity": 3478, "AppleRawMaxCapacity": 4631, "DesignCapacity": 4629
+        ]
+
+        private func onBattery(timeToEmpty: Int = 523, sensorTemperature: Double? = 29.5) -> [String: Any] {
+            HSPowerModule.batteryInfo(
+                registry: ["CurrentCapacity": 79, "CycleCount": 6, "Voltage": 12359, "Amperage": -315,
+                           "IsCharging": false, "FullyCharged": false, "TimeRemaining": 558,
+                           "AvgTimeToEmpty": 558, "AvgTimeToFull": 65535, "BatteryData": batteryData],
+                powerSource: ["Power Source State": "Battery Power", "Is Charging": false,
+                              "Time to Empty": timeToEmpty, "Time to Full Charge": 0],
+                source: "battery",
+                sensorTemperature: { sensorTemperature }
+            )
+        }
+
+        private func pluggedIn(timeToFull: Int) -> [String: Any] {
+            HSPowerModule.batteryInfo(
+                registry: ["CurrentCapacity": 79, "IsCharging": true, "TimeRemaining": 57,
+                           "AvgTimeToEmpty": 65535, "AvgTimeToFull": 57, "BatteryData": batteryData],
+                powerSource: ["Power Source State": "AC Power", "Is Charging": true,
+                              "Time to Empty": 0, "Time to Full Charge": timeToFull],
+                source: "ac",
+                sensorTemperature: { nil }
+            )
+        }
+
+        @Test("Capacities come from BatteryData, and percentage stays a percentage")
+        func capacities() {
+            let info = onBattery()
+            #expect(info["percentage"] as? Int == 79)
+            #expect(info["capacity"] as? Int == 3478)
+            #expect(info["maxCapacity"] as? Int == 4631)
+            #expect(info["designCapacity"] as? Int == 4629)
+        }
+
+        @Test("On battery, only timeRemaining is set")
+        func timesOnBattery() {
+            let info = onBattery()
+            #expect(info["timeRemaining"] as? Int == 523)
+            #expect(info["timeToFullCharge"] is NSNull)
+        }
+
+        @Test("While charging, only timeToFullCharge is set")
+        func timesWhileCharging() {
+            let info = pluggedIn(timeToFull: 57)
+            #expect(info["timeRemaining"] is NSNull)
+            #expect(info["timeToFullCharge"] as? Int == 57)
+        }
+
+        @Test("Times are null while macOS is calculating them, or when they don't apply", arguments: [-1, 0])
+        func timesUnavailable(minutes: Int) {
+            #expect(onBattery(timeToEmpty: minutes)["timeRemaining"] is NSNull)
+            #expect(pluggedIn(timeToFull: minutes)["timeToFullCharge"] is NSNull)
+        }
+
+        @Test("Temperature comes from the sensor when the registry has none")
+        func temperatureFromSensor() {
+            #expect(onBattery()["temperature"] as? Double == 29.5)
+            #expect(onBattery(sensorTemperature: nil)["temperature"] is NSNull)
+        }
+
+        @Test("Temperature in the registry wins over the sensor")
+        func temperatureFromRegistry() {
+            let info = HSPowerModule.batteryInfo(registry: ["Temperature": 3012], powerSource: [:],
+                                                 source: "battery", sensorTemperature: { 99 })
+            #expect(info["temperature"] as? Double == 30.12)
+        }
+
+        @Test("SMC temperatures are decoded", arguments: [
+            ("flt ", [0x00, 0x00, 0xec, 0x41], 29.5),   // TB0T, as recorded
+            ("sp78", [0x1d, 0x80], 29.5),
+            ("sp78", [0xff, 0x00], -1.0)
+        ] as [(String, [UInt8], Double)])
+        func smcDecoding(type: String, bytes: [UInt8], expected: Double) {
+            let code = BatteryTemperatureSensor.fourCharCode(type)
+            #expect(BatteryTemperatureSensor.decode(type: code, bytes: bytes) == expected)
+        }
+
+        @Test("Unusable SMC temperatures are nil", arguments: [
+            ("ui16", [0x00, 0x01]),               // unexpected type
+            ("flt ", [0x00, 0x00]),               // wrong size
+            ("flt ", [0x00, 0xc0, 0x0f, 0xc6]),   // -9200: what absent sensors read
+            ("flt ", [0x00, 0x00, 0xc0, 0x7f])    // NaN
+        ] as [(String, [UInt8])])
+        func smcInvalid(type: String, bytes: [UInt8]) {
+            let code = BatteryTemperatureSensor.fourCharCode(type)
+            #expect(BatteryTemperatureSensor.decode(type: code, bytes: bytes) == nil)
         }
     }
 
