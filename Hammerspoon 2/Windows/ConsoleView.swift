@@ -74,6 +74,7 @@ struct ConsoleView: View {
     @State var searchString: String = ""
     @State var searchPresented: Bool = true
     @FocusState private var searchFocused: Bool
+    @FocusState private var evalFocused: Bool
 
     @State var saveError: String?
     @State var showSaveError: Bool = false
@@ -211,6 +212,7 @@ struct ConsoleView: View {
             ConsoleLogView(minimumLevel: minimumLogLevel, searchString: searchString)
 
             TextField(">", text: $evalString, selection: $textSelection, prompt: Text("Javascript: >"), axis: .vertical)
+                .focused($evalFocused)
                 .padding()
                 .onKeyPress(keys: [.upArrow], phases: .up, action: { _ in
                     activeCompletion = nil
@@ -239,6 +241,18 @@ struct ConsoleView: View {
                     activeCompletion = nil
                     handleSubmit()
                 }
+        }
+        .onAppear {
+            // Focus the eval field each time the Console is opened. Otherwise a new window focuses the
+            // log, and a reopened one whatever had focus when it was closed, as SwiftUI keeps the window.
+            // This doesn't run when an open Console is brought forward, so that keeps its focus.
+            //
+            // It has to wait for the window to be shown, which happens later in the call that's running
+            // now: AppKit then focuses the first view that accepts it (the log), which would override
+            // this (and .defaultFocus).
+            Task { @MainActor in
+                evalFocused = true
+            }
         }
         .onChange(of: settingsManager.consoleAlpha, initial: true) {
             // viewModel.alpha applies itself once the window attaches, so this is safe
