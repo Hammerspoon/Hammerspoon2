@@ -178,8 +178,6 @@ import IOKit.pwr_mgt
     ///   - isCharging: {boolean} Whether it's charging
     ///   - isCharged: {boolean} Whether it's fully charged
     ///   - source: {"ac" | "battery" | "ups" | "unknown"} What the Mac is running on
-    ///   - health: {string} Health string, e.g. `"Good"`, or `"Unknown"`
-    ///   - healthCondition: {string | null} Health condition detail
     ///   - cycleCount: {number | null} Charge cycle count
     ///   - capacity: {number | null} Current capacity in mAh
     ///   - maxCapacity: {number | null} Current maximum capacity in mAh
@@ -478,7 +476,7 @@ nonisolated enum HSPowerEvent: String, HSEventName {
     func batteryInfo() -> [String: Any]? {
         guard let props = batteryRegistryProperties() else { return nil }
 
-        // Read power source info once for the source, health and time fields
+        // Read power source info once for both the source and the time fields
         let blob = unsafe IOPSCopyPowerSourcesInfo()?.takeRetainedValue()
         return Self.batteryInfo(
             registry: props,
@@ -506,9 +504,6 @@ nonisolated enum HSPowerEvent: String, HSEventName {
         info["isCharging"] = props["IsCharging"] as? Bool ?? false
         info["isCharged"]  = props["FullyCharged"] as? Bool ?? false
         info["source"]     = source
-
-        info["health"]          = powerSource[kIOPSBatteryHealthKey] as? String ?? "Unknown"
-        info["healthCondition"] = powerSource[kIOPSBatteryHealthConditionKey] ?? NSNull()
 
         info["cycleCount"]     = props["CycleCount"] as? Int ?? NSNull()
         info["capacity"]       = batteryCapacity("AppleRawCurrentCapacity", in: props) ?? NSNull()

@@ -537,7 +537,7 @@ struct HSPowerTests {
                 var info = hs.power.batteryInfo();
                 if (info === null) return true;
                 var required = ['percentage','isCharging','isCharged','source',
-                                'health','healthCondition','cycleCount','capacity',
+                                'cycleCount','capacity',
                                 'maxCapacity','designCapacity','voltage','amperage',
                                 'watts','temperature','timeRemaining','timeToFullCharge','serial'];
                 return required.every(function(k) { return k in info; });
@@ -603,28 +603,6 @@ struct HSPowerTests {
             })()
         """)
             #expect(!harness.hasException)
-        }
-
-        @Test("batteryInfo health is a string")
-        func testBatteryInfoHealthIsString() {
-            makeHarness().expectTrue("""
-            (function() {
-                var info = hs.power.batteryInfo();
-                if (info === null) return true;
-                return typeof info.health === 'string';
-            })()
-        """)
-        }
-
-        @Test("batteryInfo healthCondition is null or a string")
-        func testBatteryInfoHealthConditionIsNullOrString() {
-            makeHarness().expectTrue("""
-            (function() {
-                var info = hs.power.batteryInfo();
-                if (info === null) return true;
-                return info.healthCondition === null || typeof info.healthCondition === 'string';
-            })()
-        """)
         }
 
         @Test("batteryInfo cycleCount is null or a non-negative integer")
