@@ -3,6 +3,7 @@
 //  Hammerspoon 2
 //
 
+#import "Engine/HALPropertyListener.h"
 #import "Modules/hs.screen/HSScreenPrivate.h"
 #import "Modules/hs.window/HSWindowPrivate.h"
 

@@ -234,8 +234,7 @@ private class CameraCaptureDelegate: NSObject, AVCapturePhotoCaptureDelegate {
             cameraModule?.watchingCameras.setActive(self, watcherCallback != nil)
         }
     }
-    private var cmioListenerBlock: CMIOObjectPropertyListenerBlock?
-    private var watcherCMIOID: CMIOObjectID?
+    private var inUseListener: HALPropertyListener?
     // Ends the watch when the camera is unplugged: its CMIO device is gone, so the watcher could
     // never fire again, and it would otherwise stay active until reload
     private var disconnectObserver: NSObjectProtocol?
@@ -311,27 +310,26 @@ private class CameraCaptureDelegate: NSObject, AVCapturePhotoCaptureDelegate {
             return false
         }
 
-        var address = CMIOObjectPropertyAddress(
+        let address = CMIOObjectPropertyAddress(
             mSelector: CMIOObjectPropertySelector(kCMIODevicePropertyDeviceIsRunningSomewhere),
             mScope: CMIOObjectPropertyScope(kCMIOObjectPropertyScopeWildcard),
             mElement: CMIOObjectPropertyElement(kCMIOObjectPropertyElementWildcard)
         )
         let callback = JSCallback(value: listener, owner: self)
-        let block = unsafe HALListener.cmio { [weak self, weak callback] in
+        let propertyListener = HALListener.cmio(cmioID, address) { [weak self, weak callback] in
             // Delivery is asynchronous: skip an event queued for a watcher that has since been
             // replaced, or a new listener would receive a change from before it subscribed
             guard let self, let callback, self.watcherCallback === callback else { return }
             _ = callback.call(withArguments: [self.isInUse])
         }
-        guard unsafe CMIOObjectAddPropertyListenerBlock(cmioID, &address, HALListener.queue, block) == noErr else {
-            AKError("hs.camera._addWatcher(): CMIOObjectAddPropertyListenerBlock failed for '\(name)'")
+        guard let propertyListener else {
+            AKError("hs.camera._addWatcher(): Failed to register a property listener for '\(name)'")
             callback?.detach(from: self)
             return false
         }
 
         watcherCallback = callback
-        watcherCMIOID = cmioID
-        unsafe cmioListenerBlock = block
+        inUseListener = propertyListener
         let uid = device.uniqueID
         disconnectObserver = NotificationCenter.default.addObserver(
             forName: AVCaptureDevice.wasDisconnectedNotification,
@@ -351,18 +349,10 @@ private class CameraCaptureDelegate: NSObject, AVCapturePhotoCaptureDelegate {
             NotificationCenter.default.removeObserver(disconnectObserver)
             self.disconnectObserver = nil
         }
-        guard watcherCallback != nil,
-              let cmioID = watcherCMIOID,
-              let block = unsafe cmioListenerBlock else { return }
+        guard watcherCallback != nil else { return }
 
-        var address = CMIOObjectPropertyAddress(
-            mSelector: CMIOObjectPropertySelector(kCMIODevicePropertyDeviceIsRunningSomewhere),
-            mScope: CMIOObjectPropertyScope(kCMIOObjectPropertyScopeWildcard),
-            mElement: CMIOObjectPropertyElement(kCMIOObjectPropertyElementWildcard)
-        )
-        unsafe CMIOObjectRemovePropertyListenerBlock(cmioID, &address, HALListener.queue, block)
-        unsafe cmioListenerBlock = nil
-        watcherCMIOID = nil
+        inUseListener?.remove()
+        inUseListener = nil
         watcherCallback?.detach(from: self)
         watcherCallback = nil
         AKDebug("hs.camera._removeWatcher(): Stopped watching '\(name)'")

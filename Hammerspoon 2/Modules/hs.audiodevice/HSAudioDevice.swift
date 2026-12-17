@@ -598,9 +598,18 @@ protocol HSAudioPropertyAccess {
     func hasProperty(_ address: AudioObjectPropertyAddress) -> Bool
     func float32(_ address: AudioObjectPropertyAddress) -> Float32?
     func setFloat32(_ value: Float32, _ address: AudioObjectPropertyAddress)
-    func addListener(_ address: AudioObjectPropertyAddress, _ block: @escaping AudioObjectPropertyListenerBlock) -> Bool
-    func removeListener(_ address: AudioObjectPropertyAddress, _ block: @escaping AudioObjectPropertyListenerBlock)
+    /// Runs `handler` each time the property changes, until the returned listener is removed.
+    /// Returns nil if the listener couldn't be registered.
+    func addListener(_ address: AudioObjectPropertyAddress,
+                     handler: @escaping @MainActor @Sendable () -> Void) -> (any HSAudioPropertyListener)?
 }
+
+/// A listener added through ``HSAudioPropertyAccess``
+protocol HSAudioPropertyListener {
+    func remove()
+}
+
+extension HALPropertyListener: HSAudioPropertyListener {}
 
 private struct CoreAudioPropertyAccess: HSAudioPropertyAccess {
     let objectID: AudioObjectID
@@ -617,14 +626,9 @@ private struct CoreAudioPropertyAccess: HSAudioPropertyAccess {
         caSetFloat32(objectID, address.mSelector, address.mScope, address.mElement, value: value)
     }
 
-    func addListener(_ address: AudioObjectPropertyAddress, _ block: @escaping AudioObjectPropertyListenerBlock) -> Bool {
-        var a = address
-        return unsafe AudioObjectAddPropertyListenerBlock(objectID, &a, HALListener.queue, block) == noErr
-    }
-
-    func removeListener(_ address: AudioObjectPropertyAddress, _ block: @escaping AudioObjectPropertyListenerBlock) {
-        var a = address
-        unsafe AudioObjectRemovePropertyListenerBlock(objectID, &a, HALListener.queue, block)
+    func addListener(_ address: AudioObjectPropertyAddress,
+                     handler: @escaping @MainActor @Sendable () -> Void) -> (any HSAudioPropertyListener)? {
+        HALListener.audio(objectID, address, handler: handler)
     }
 }
 
@@ -908,14 +912,13 @@ private struct CoreAudioPropertyAccess: HSAudioPropertyAccess {
 
     @objc var _watcherEmitter: JSFunction?
     @objc var _eventNames: [String] { HSAudioDevicePropertyEvent.allNames }
-    // Registrations keyed by event name: each value holds the CoreAudio address and
-    // the heap-allocated ObjC block (stored to guarantee pointer equality on removal).
+    // CoreAudio listeners, keyed by event name.
     //
     // A watching device is active: it stays alive until the watcher is removed, even if the
     // user dropped their reference to it.
-    private var deviceRegistrations: [String: (address: AudioObjectPropertyAddress, block: AudioObjectPropertyListenerBlock)] = unsafe [:] {
+    private var deviceListeners: [String: any HSAudioPropertyListener] = [:] {
         didSet {
-            unsafe tracker?.setActive(self, !deviceRegistrations.isEmpty)
+            tracker?.setActive(self, !deviceListeners.isEmpty)
         }
     }
     private var watcherCallback: JSCallback?
@@ -923,7 +926,7 @@ private struct CoreAudioPropertyAccess: HSAudioPropertyAccess {
     // several times per change, and notifies balance listeners when only the volume changed.
     private var lastScalars: [HSAudioDevicePropertyEvent: NSNumber?] = [:]
     // Not an event name: ends the watch when the device goes away (see _addWatcher)
-    private static let deviceIsAliveRegistration = "_deviceIsAlive"
+    private static let deviceIsAliveListener = "_deviceIsAlive"
 
     /// Lazily creates this device's JS watcher emitter (via the module's `_makeDeviceEmitter`
     /// factory) if one doesn't already exist. Returns nil (having already set `ctx.exception`)
@@ -973,7 +976,7 @@ private struct CoreAudioPropertyAccess: HSAudioPropertyAccess {
     }
 
     @objc(_addWatcher:) func _addWatcher(_ listener: JSFunction) -> Bool {
-        guard unsafe deviceRegistrations.isEmpty else {
+        guard deviceListeners.isEmpty else {
             AKWarning("HSAudioDevice id=\(objectID): Already watching. Refusing to create a second.")
             return false
         }
@@ -998,7 +1001,7 @@ private struct CoreAudioPropertyAccess: HSAudioPropertyAccess {
 
         for (address, event) in candidates where properties.hasProperty(address) {
             let eventName = event.rawValue
-            let block = unsafe HALListener.audio { [weak self, weak callback] in
+            let propertyListener = properties.addListener(address) { [weak self, weak callback] in
                 // Delivery is asynchronous: skip an event queued for a watcher that has since been
                 // replaced, or a new listener would receive a change from before it subscribed
                 guard let self, let callback, self.watcherCallback === callback else { return }
@@ -1010,12 +1013,12 @@ private struct CoreAudioPropertyAccess: HSAudioPropertyAccess {
                 }
                 _ = callback.call(withArguments: [eventName] + arguments)
             }
-            if unsafe properties.addListener(address, block) {
-                unsafe deviceRegistrations[eventName] = (address: address, block: block)
+            if let propertyListener {
+                deviceListeners[eventName] = propertyListener
             }
         }
 
-        guard unsafe !deviceRegistrations.isEmpty else {
+        guard !deviceListeners.isEmpty else {
             AKError("HSAudioDevice id=\(objectID): Failed to register any property listeners")
             watcherCallback?.detach(from: self)
             watcherCallback = nil
@@ -1024,17 +1027,16 @@ private struct CoreAudioPropertyAccess: HSAudioPropertyAccess {
 
         // End the watch when the device goes away (unplugged, or an aggregate device removed):
         // its listeners can never fire again, and it would otherwise stay active until reload.
-        let aliveAddress = caAddr(kAudioDevicePropertyDeviceIsAlive)
-        let aliveBlock = unsafe HALListener.audio { [weak self, weak callback] in
+        let aliveListener = properties.addListener(caAddr(kAudioDevicePropertyDeviceIsAlive)) { [weak self, weak callback] in
             guard let self, let callback, self.watcherCallback === callback,
                   caGetUInt32(self.objectID, kAudioDevicePropertyDeviceIsAlive) != 1 else { return }
             AKDebug("HSAudioDevice id=\(self.objectID): device went away, stopping its watcher")
             self._removeWatcher()
         }
-        if unsafe properties.addListener(aliveAddress, aliveBlock) {
-            unsafe deviceRegistrations[Self.deviceIsAliveRegistration] = (address: aliveAddress, block: aliveBlock)
+        if let aliveListener {
+            deviceListeners[Self.deviceIsAliveListener] = aliveListener
         }
-        AKDebug(unsafe "HSAudioDevice id=\(objectID): watcher started (\(deviceRegistrations.count) listeners)")
+        AKDebug("HSAudioDevice id=\(objectID): watcher started (\(deviceListeners.count) listeners)")
         return true
     }
 
@@ -1065,11 +1067,11 @@ private struct CoreAudioPropertyAccess: HSAudioPropertyAccess {
         // in the caller's JSVirtualMachine. Leaving a stale emitter here causes
         // cross-VM JSValue passing when subsequent harnesses reuse this device.
         _watcherEmitter = nil
-        guard unsafe !deviceRegistrations.isEmpty else { return }
-        for unsafe registration in unsafe deviceRegistrations.values {
-            unsafe properties.removeListener(registration.address, registration.block)
+        guard !deviceListeners.isEmpty else { return }
+        for propertyListener in deviceListeners.values {
+            propertyListener.remove()
         }
-        unsafe deviceRegistrations.removeAll()
+        deviceListeners.removeAll()
         watcherCallback?.detach(from: self)
         watcherCallback = nil
         AKDebug("HSAudioDevice id=\(objectID): watcher stopped")

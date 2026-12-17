@@ -912,8 +912,22 @@ private final class FakeAudioProperties: HSAudioPropertyAccess {
     }
 
     private var values: [Key: Float32] = [:]
-    private var listeners: [Key: [AudioObjectPropertyListenerBlock]] = unsafe [:]
-    var listenerCount: Int { unsafe listeners.values.reduce(0) { unsafe $0 + $1.count } }
+    private var listeners: [Listener] = []
+    var listenerCount: Int { listeners.count }
+
+    private final class Listener: HSAudioPropertyListener {
+        let key: Key
+        let handler: @MainActor @Sendable () -> Void
+        private weak var properties: FakeAudioProperties?
+
+        init(_ properties: FakeAudioProperties, _ key: Key, _ handler: @escaping @MainActor @Sendable () -> Void) {
+            self.properties = properties
+            self.key = key
+            self.handler = handler
+        }
+
+        func remove() { properties?.listeners.removeAll { $0 === self } }
+    }
 
     static func address(_ selector: AudioObjectPropertySelector,
                         _ scope: AudioObjectPropertyScope = kAudioDevicePropertyScopeOutput,
@@ -935,21 +949,20 @@ private final class FakeAudioProperties: HSAudioPropertyAccess {
     }
 
     func notify(_ address: AudioObjectPropertyAddress) {
-        for block in unsafe listeners[Key(address)] ?? [] {
+        for listener in listeners where listener.key == Key(address) {
             for _ in 0..<2 {
-                withUnsafePointer(to: address) { unsafe block(1, $0) }
+                // Asynchronously, as HALListener does
+                let handler = listener.handler
+                DispatchQueue.main.async { MainActor.assumeIsolated { handler() } }
             }
         }
     }
 
-    func addListener(_ address: AudioObjectPropertyAddress, _ block: @escaping AudioObjectPropertyListenerBlock) -> Bool {
-        unsafe listeners[Key(address), default: []].append(block)
-        return true
-    }
-
-    func removeListener(_ address: AudioObjectPropertyAddress, _ block: @escaping AudioObjectPropertyListenerBlock) {
-        // Swift closures have no identity to match on, so drop any one of the property's listeners
-        _ = unsafe listeners[Key(address)]?.popLast()
+    func addListener(_ address: AudioObjectPropertyAddress,
+                     handler: @escaping @MainActor @Sendable () -> Void) -> (any HSAudioPropertyListener)? {
+        let listener = Listener(self, Key(address), handler)
+        listeners.append(listener)
+        return listener
     }
 }
 
