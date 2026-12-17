@@ -895,6 +895,124 @@ extension HSAudioDeviceTests.HSAudioDeviceIntegrationTests {
     }
 }
 
+/// Stands in for a device's CoreAudio volume properties, so tests can model devices that expose
+/// only per-channel volume controls (as Bluetooth headphones such as AirPods do) without one
+/// being connected to the test machine.
+final class FakeAudioDeviceVolumeIO: HSAudioDeviceVolumeIO {
+    private struct ScopeState {
+        let hasMainElement: Bool
+        var values: [AudioObjectPropertyElement: Float32]
+    }
+
+    private var states: [AudioObjectPropertyScope: ScopeState] = [:]
+    private(set) var writes: [(scope: AudioObjectPropertyScope, element: AudioObjectPropertyElement, value: Float32)] = []
+
+    init(output: [AudioObjectPropertyElement: Float32],
+         outputHasMainElement: Bool,
+         input: [AudioObjectPropertyElement: Float32] = [:],
+         inputHasMainElement: Bool = false) {
+        states[kAudioDevicePropertyScopeOutput] = ScopeState(hasMainElement: outputHasMainElement,
+                                                             values: output)
+        states[kAudioDevicePropertyScopeInput] = ScopeState(hasMainElement: inputHasMainElement,
+                                                            values: input)
+    }
+
+    func hasVolumeElement(scope: AudioObjectPropertyScope, element: AudioObjectPropertyElement) -> Bool {
+        guard let state = states[scope] else { return false }
+        guard element != kAudioObjectPropertyElementMain else { return state.hasMainElement && state.values[element] != nil }
+        return state.values[element] != nil
+    }
+
+    func channelCount(scope: AudioObjectPropertyScope) -> Int {
+        guard let state = states[scope] else { return 0 }
+        return state.values.keys.filter { $0 != kAudioObjectPropertyElementMain }.count
+    }
+
+    func volume(scope: AudioObjectPropertyScope, element: AudioObjectPropertyElement) -> Float32? {
+        states[scope]?.values[element]
+    }
+
+    @discardableResult
+    func setVolume(_ value: Float32, scope: AudioObjectPropertyScope, element: AudioObjectPropertyElement) -> Bool {
+        guard var state = states[scope], state.values[element] != nil else { return false }
+        guard element != kAudioObjectPropertyElementMain || state.hasMainElement else { return false }
+        state.values[element] = value
+        states[scope] = state
+        writes.append((scope: scope, element: element, value: value))
+        return true
+    }
+
+    func values(scope: AudioObjectPropertyScope) -> [AudioObjectPropertyElement: Float32] {
+        states[scope]?.values ?? [:]
+    }
+
+    func writtenElements(scope: AudioObjectPropertyScope) -> [AudioObjectPropertyElement] {
+        writes.filter { $0.scope == scope }.map(\.element)
+    }
+}
+
+// MARK: - Per-channel volume control
+
+extension HSAudioDeviceTests {
+    /// Devices like AirPods have no master (element 0) volume property, only one per channel.
+    /// Writing just element 1, as the old fallback did, changed the left channel alone and so
+    /// shifted the stereo image whenever the volume was changed.
+    @Suite("hs.audiodevice per-channel volume tests")
+    struct HSAudioDeviceChannelVolumeTests {
+        @Test("output volume writes every channel of a device with no master element")
+        func testOutputVolumeWritesEveryChannel() {
+            let io = FakeAudioDeviceVolumeIO(output: [1: 0.5, 2: 0.5],
+                                             outputHasMainElement: false)
+            let device = HSAudioDevice(objectID: 0, volumeIO: io)
+
+            device.volume = 0.4
+
+            #expect(io.values(scope: kAudioDevicePropertyScopeOutput) == [1: 0.4, 2: 0.4])
+            #expect(io.writtenElements(scope: kAudioDevicePropertyScopeOutput) == [1, 2])
+            #expect(io.writtenElements(scope: kAudioDevicePropertyScopeInput).isEmpty)
+            #expect(device.volume.map { abs($0.doubleValue - 0.4) < 0.0001 } == true)
+        }
+
+        @Test("output volume reads the first channel of a device with no master element")
+        func testOutputVolumeReadsFirstChannel() {
+            let io = FakeAudioDeviceVolumeIO(output: [1: 0.25, 2: 0.75],
+                                             outputHasMainElement: false)
+            let device = HSAudioDevice(objectID: 0, volumeIO: io)
+
+            #expect(device.volume.map { abs($0.doubleValue - 0.25) < 0.0001 } == true)
+        }
+
+        @Test("output volume writes only the master element when the device has one")
+        func testOutputVolumeWritesOnlyMasterElement() {
+            let io = FakeAudioDeviceVolumeIO(output: [0: 0.5, 1: 0.3, 2: 0.7],
+                                             outputHasMainElement: true)
+            let device = HSAudioDevice(objectID: 0, volumeIO: io)
+
+            device.volume = 0.4
+
+            #expect(io.values(scope: kAudioDevicePropertyScopeOutput) == [0: 0.4, 1: 0.3, 2: 0.7])
+            #expect(io.writtenElements(scope: kAudioDevicePropertyScopeOutput) == [0])
+            #expect(device.volume.map { abs($0.doubleValue - 0.4) < 0.0001 } == true)
+        }
+
+        @Test("input volume writes every input channel of a device with no master element")
+        func testInputVolumeWritesEveryChannel() {
+            let io = FakeAudioDeviceVolumeIO(output: [1: 0.5, 2: 0.5],
+                                             outputHasMainElement: false,
+                                             input: [1: 0.5, 2: 0.5],
+                                             inputHasMainElement: false)
+            let device = HSAudioDevice(objectID: 0, volumeIO: io)
+
+            device.inputVolume = 0.6
+
+            #expect(io.values(scope: kAudioDevicePropertyScopeInput) == [1: 0.6, 2: 0.6])
+            #expect(io.writtenElements(scope: kAudioDevicePropertyScopeInput) == [1, 2])
+            #expect(io.writtenElements(scope: kAudioDevicePropertyScopeOutput).isEmpty)
+            #expect(device.inputVolume.map { abs($0.doubleValue - 0.6) < 0.0001 } == true)
+        }
+    }
+}
+
 // MARK: - JSON Serialization
 
 extension HSAudioDeviceTests {
