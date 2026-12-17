@@ -92,6 +92,9 @@
 
 set -euo pipefail
 
+# Print gh and git output directly, rather than stopping in a pager.
+export GH_PAGER=cat GIT_PAGER=cat
+
 REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 PROJECT="$REPO_ROOT/Hammerspoon 2.xcodeproj"
 INFO_PLIST="$REPO_ROOT/Hammerspoon-2-Info.plist"
