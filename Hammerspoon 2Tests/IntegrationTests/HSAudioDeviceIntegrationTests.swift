@@ -5,6 +5,7 @@
 
 import Testing
 import JavaScriptCore
+import AudioToolbox
 import CoreAudio
 @testable import Hammerspoon_2
 
@@ -892,6 +893,160 @@ extension HSAudioDeviceTests.HSAudioDeviceIntegrationTests {
         autoreleasepool { device?._removeWatcher() }
         harness.collectGarbage()
         #expect(device == nil, "A device with no watcher must not be kept alive")
+    }
+}
+
+/// A device whose volume, balance and listeners are in memory, for modelling hardware the test
+/// machine doesn't have. Like CoreAudio, it notifies twice per property a write affects.
+private final class FakeAudioProperties: HSAudioPropertyAccess {
+    private struct Key: Hashable {
+        let selector: AudioObjectPropertySelector
+        let scope: AudioObjectPropertyScope
+        let element: AudioObjectPropertyElement
+
+        init(_ address: AudioObjectPropertyAddress) {
+            selector = address.mSelector
+            scope = address.mScope
+            element = address.mElement
+        }
+    }
+
+    private var values: [Key: Float32] = [:]
+    private var listeners: [Key: [AudioObjectPropertyListenerBlock]] = unsafe [:]
+    var listenerCount: Int { unsafe listeners.values.reduce(0) { unsafe $0 + $1.count } }
+
+    static func address(_ selector: AudioObjectPropertySelector,
+                        _ scope: AudioObjectPropertyScope = kAudioDevicePropertyScopeOutput,
+                        _ element: AudioObjectPropertyElement = kAudioObjectPropertyElementMain) -> AudioObjectPropertyAddress {
+        AudioObjectPropertyAddress(mSelector: selector, mScope: scope, mElement: element)
+    }
+
+    init(_ values: [(AudioObjectPropertyAddress, Float32)]) {
+        for (address, value) in values { self.values[Key(address)] = value }
+    }
+
+    func hasProperty(_ address: AudioObjectPropertyAddress) -> Bool { values[Key(address)] != nil }
+    func float32(_ address: AudioObjectPropertyAddress) -> Float32? { values[Key(address)] }
+
+    func setFloat32(_ value: Float32, _ address: AudioObjectPropertyAddress) {
+        guard hasProperty(address) else { return }
+        values[Key(address)] = value
+        notify(address)
+    }
+
+    func notify(_ address: AudioObjectPropertyAddress) {
+        for block in unsafe listeners[Key(address)] ?? [] {
+            for _ in 0..<2 {
+                withUnsafePointer(to: address) { unsafe block(1, $0) }
+            }
+        }
+    }
+
+    func addListener(_ address: AudioObjectPropertyAddress, _ block: @escaping AudioObjectPropertyListenerBlock) -> Bool {
+        unsafe listeners[Key(address), default: []].append(block)
+        return true
+    }
+
+    func removeListener(_ address: AudioObjectPropertyAddress, _ block: @escaping AudioObjectPropertyListenerBlock) {
+        // Swift closures have no identity to match on, so drop any one of the property's listeners
+        _ = unsafe listeners[Key(address)]?.popLast()
+    }
+}
+
+// MARK: - Devices with no master volume
+
+extension HSAudioDeviceTests {
+    @Suite("hs.audiodevice per-channel volume tests")
+    struct HSAudioDeviceChannelVolumeTests {
+        private let outputVolume = FakeAudioProperties.address(kAudioHardwareServiceDeviceProperty_VirtualMainVolume)
+        private let inputVolume = FakeAudioProperties.address(kAudioHardwareServiceDeviceProperty_VirtualMainVolume,
+                                                              kAudioDevicePropertyScopeInput)
+        private let virtualBalance = FakeAudioProperties.address(kAudioHardwareServiceDeviceProperty_VirtualMainBalance)
+        private let stereoPan = FakeAudioProperties.address(kAudioDevicePropertyStereoPan)
+        private let left = FakeAudioProperties.address(kAudioDevicePropertyVolumeScalar, kAudioDevicePropertyScopeOutput, 1)
+        private let right = FakeAudioProperties.address(kAudioDevicePropertyVolumeScalar, kAudioDevicePropertyScopeOutput, 2)
+
+        /// Has the properties CoreAudio reports for AirPods-like devices: channel volumes plus the
+        /// virtual controls, and neither a master volume nor a hardware pan control
+        private func perChannelProperties() -> FakeAudioProperties {
+            FakeAudioProperties([(left, 0.5), (right, 0.25), (outputVolume, 0.5), (inputVolume, 0.5), (virtualBalance, 0.25)])
+        }
+
+        private func makeHarness(_ properties: FakeAudioProperties) -> JSTestHarness {
+            let harness = JSTestHarness()
+            harness.loadModule(HSAudioDeviceModule.self, as: "audiodevice")
+            harness.context.setObject(HSAudioDevice(objectID: 0, properties: properties),
+                                      forKeyedSubscript: "dev" as NSString)
+            return harness
+        }
+
+        @Test("volume uses the virtual main volume, leaving the individual channels to CoreAudio")
+        func testVolumeUsesVirtualMainVolume() {
+            let properties = perChannelProperties()
+            let harness = makeHarness(properties)
+
+            harness.eval("dev.volume = 0.75; dev.inputVolume = 0.125")
+
+            #expect(harness.evalDouble("dev.volume") == 0.75)
+            #expect(harness.evalDouble("dev.inputVolume") == 0.125)
+            #expect(properties.float32(outputVolume) == 0.75)
+            #expect(properties.float32(inputVolume) == 0.125)
+            #expect(properties.float32(left) == 0.5)
+            #expect(properties.float32(right) == 0.25)
+        }
+
+        @Test("balance uses the virtual balance in preference to a hardware pan control")
+        func testBalancePrefersVirtualBalance() {
+            let properties = FakeAudioProperties([(virtualBalance, 0.25), (stereoPan, 0.5)])
+            let harness = makeHarness(properties)
+
+            #expect(harness.evalDouble("dev.balance") == 0.25)
+            harness.eval("dev.balance = 0.75")
+            #expect(properties.float32(virtualBalance) == 0.75)
+            #expect(properties.float32(stereoPan) == 0.5)
+        }
+
+        @Test("balance falls back to a hardware pan control, and is null with neither")
+        func testBalanceFallsBackToStereoPan() {
+            let properties = FakeAudioProperties([(stereoPan, 0.25)])
+            let harness = makeHarness(properties)
+
+            #expect(harness.evalDouble("dev.balance") == 0.25)
+            harness.eval("dev.balance = 0.75")
+            #expect(properties.float32(stereoPan) == 0.75)
+
+            makeHarness(FakeAudioProperties([])).expectTrue("dev.balance === null")
+        }
+
+        @Test("volume and balance events fire once per change, and not when the value is the same")
+        func testEventsFireOncePerChange() async {
+            let properties = perChannelProperties()
+            let harness = makeHarness(properties)
+            harness.eval("""
+                var events = [];
+                var listeners = {};
+                ['vmout', 'vmin', 'balance'].forEach(function(name) {
+                    listeners[name] = function(value) { events.push(name + '=' + value); };
+                    dev.on(name, listeners[name]);
+                });
+            """)
+            #expect(!harness.hasException)
+
+            properties.setFloat32(0.75, outputVolume)
+            properties.notify(virtualBalance)   // CoreAudio does this when the volume changes
+            properties.setFloat32(0.125, inputVolume)
+            await JSTestHarness.drainMainActorQueue()
+            #expect(harness.evalString("events.join()") == "vmout=0.75,vmin=0.125")
+
+            // Balance changes are reported, as is going back to an earlier value
+            properties.setFloat32(0.5, virtualBalance)
+            properties.setFloat32(0.5, outputVolume)
+            await JSTestHarness.drainMainActorQueue()
+            #expect(harness.evalString("events.slice(2).join()") == "balance=0.5,vmout=0.5")
+
+            harness.eval("Object.keys(listeners).forEach(function(name) { dev.off(name, listeners[name]); })")
+            #expect(properties.listenerCount == 0)
+        }
     }
 }
 
