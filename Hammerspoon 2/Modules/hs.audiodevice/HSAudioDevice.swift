@@ -4,6 +4,7 @@
 //
 
 import Foundation
+import AudioToolbox
 import CoreAudio
 import JavaScriptCore
 import JavaScriptCoreExtras
@@ -315,7 +316,8 @@ private func caDataSourceName(_ objectID: AudioObjectID,
     @objc var muted: Bool { get set }
 
     /// Output stereo balance in the range `0.0` (full left)–`1.0` (full right),
-    /// or `null` if balance control is not available. Setting a value outside `0.0`–`1.0`
+    /// or `null` if balance control is not available, which is usual for devices that have a
+    /// single volume control rather than one per channel. Setting a value outside `0.0`–`1.0`
     /// logs an error and leaves the balance unchanged.
     /// - Example:
     /// ```js
@@ -588,36 +590,41 @@ nonisolated enum HSAudioDevicePropertyEvent: String, HSEventName {
     case configuration = "config" // The device's configuration changed (e.g. its streams or channel layout)
 }
 
-/// The CoreAudio volume operations ``HSAudioDevice`` uses to read and write a device's volume.
+/// The CoreAudio property access ``HSAudioDevice`` uses for its volume, balance and watcher.
 ///
-/// Extracted so tests can model devices that expose only per-channel volume controls - as
-/// Bluetooth headphones such as AirPods do - without one being connected to the test machine.
-protocol HSAudioDeviceVolumeIO {
-    func hasVolumeElement(scope: AudioObjectPropertyScope, element: AudioObjectPropertyElement) -> Bool
-    func channelCount(scope: AudioObjectPropertyScope) -> Int
-    func volume(scope: AudioObjectPropertyScope, element: AudioObjectPropertyElement) -> Float32?
-    @discardableResult
-    func setVolume(_ value: Float32, scope: AudioObjectPropertyScope, element: AudioObjectPropertyElement) -> Bool
+/// Tests replace it to model devices with no master volume control (as AirPods and some displays
+/// are), which neither CI nor the test VMs have.
+protocol HSAudioPropertyAccess {
+    func hasProperty(_ address: AudioObjectPropertyAddress) -> Bool
+    func float32(_ address: AudioObjectPropertyAddress) -> Float32?
+    func setFloat32(_ value: Float32, _ address: AudioObjectPropertyAddress)
+    func addListener(_ address: AudioObjectPropertyAddress, _ block: @escaping AudioObjectPropertyListenerBlock) -> Bool
+    func removeListener(_ address: AudioObjectPropertyAddress, _ block: @escaping AudioObjectPropertyListenerBlock)
 }
 
-private struct CoreAudioVolumeIO: HSAudioDeviceVolumeIO {
+private struct CoreAudioPropertyAccess: HSAudioPropertyAccess {
     let objectID: AudioObjectID
 
-    func hasVolumeElement(scope: AudioObjectPropertyScope, element: AudioObjectPropertyElement) -> Bool {
-        caHasProperty(objectID, kAudioDevicePropertyVolumeScalar, scope, element)
+    func hasProperty(_ address: AudioObjectPropertyAddress) -> Bool {
+        caHasProperty(objectID, address.mSelector, address.mScope, address.mElement)
     }
 
-    func channelCount(scope: AudioObjectPropertyScope) -> Int {
-        caChannelCount(objectID, scope: scope)
+    func float32(_ address: AudioObjectPropertyAddress) -> Float32? {
+        caGetFloat32(objectID, address.mSelector, address.mScope, address.mElement)
     }
 
-    func volume(scope: AudioObjectPropertyScope, element: AudioObjectPropertyElement) -> Float32? {
-        caGetFloat32(objectID, kAudioDevicePropertyVolumeScalar, scope, element)
+    func setFloat32(_ value: Float32, _ address: AudioObjectPropertyAddress) {
+        caSetFloat32(objectID, address.mSelector, address.mScope, address.mElement, value: value)
     }
 
-    @discardableResult
-    func setVolume(_ value: Float32, scope: AudioObjectPropertyScope, element: AudioObjectPropertyElement) -> Bool {
-        caSetFloat32(objectID, kAudioDevicePropertyVolumeScalar, scope, element, value: value)
+    func addListener(_ address: AudioObjectPropertyAddress, _ block: @escaping AudioObjectPropertyListenerBlock) -> Bool {
+        var a = address
+        return unsafe AudioObjectAddPropertyListenerBlock(objectID, &a, HALListener.queue, block) == noErr
+    }
+
+    func removeListener(_ address: AudioObjectPropertyAddress, _ block: @escaping AudioObjectPropertyListenerBlock) {
+        var a = address
+        unsafe AudioObjectRemovePropertyListenerBlock(objectID, &a, HALListener.queue, block)
     }
 }
 
@@ -655,23 +662,15 @@ private struct CoreAudioVolumeIO: HSAudioDeviceVolumeIO {
     }
 
     let objectID: AudioObjectID
-    /// The CoreAudio volume operations, replaceable in tests
-    private let volumeIO: any HSAudioDeviceVolumeIO
+    private let properties: any HSAudioPropertyAccess
     /// Set by the module each time it hands this device to JS. Device objects are cached across
     /// engines, so this is whichever engine's module most recently vended it.
     weak var tracker: HSObjectTracker<HSAudioDevice>?
 
-    init(objectID: AudioObjectID) {
+    /// - Parameter properties: Replaces the device's CoreAudio properties, for tests
+    init(objectID: AudioObjectID, properties: (any HSAudioPropertyAccess)? = nil) {
         self.objectID = objectID
-        self.volumeIO = CoreAudioVolumeIO(objectID: objectID)
-        super.init()
-    }
-
-    /// Creates a device backed by the given volume operations, for tests that model hardware
-    /// (e.g. a device with no master volume element) that may not be present on the test machine.
-    init(objectID: AudioObjectID, volumeIO: any HSAudioDeviceVolumeIO) {
-        self.objectID = objectID
-        self.volumeIO = volumeIO
+        self.properties = properties ?? CoreAudioPropertyAccess(objectID: objectID)
         super.init()
     }
 
@@ -681,18 +680,25 @@ private struct CoreAudioVolumeIO: HSAudioDeviceVolumeIO {
 
     // MARK: - Private helpers
 
-    /// The elements that carry volume in a given scope.
+    /// The volume control for a given scope.
     ///
-    /// Most devices expose a master element (0). Some, such as AirPods, expose only per-channel
-    /// controls: every channel element must then be read and written, or changing the volume
-    /// moves the stereo image (writing only the left channel makes the output sound left-heavy
-    /// when raised, and right-heavy when lowered).
-    private func volumeElements(scope: AudioObjectPropertyScope) -> [AudioObjectPropertyElement] {
-        if volumeIO.hasVolumeElement(scope: scope, element: kAudioObjectPropertyElementMain) {
-            return [kAudioObjectPropertyElementMain]
-        }
-        let channelCount = volumeIO.channelCount(scope: scope)
-        return (1...max(1, channelCount)).map { AudioObjectPropertyElement($0) }
+    /// Some devices (e.g. AirPods) have no master volume, only one per channel. CoreAudio's virtual
+    /// main volume is the master volume if there is one, and otherwise moves the channels of the
+    /// device's preferred layout together, keeping the balance between them.
+    private func volumeAddress(_ scope: AudioObjectPropertyScope) -> AudioObjectPropertyAddress {
+        caAddr(kAudioHardwareServiceDeviceProperty_VirtualMainVolume, scope)
+    }
+
+    /// The output balance control. Devices with per-channel volumes have a virtual one, which sets
+    /// the stereo pair's relative volumes. Failing that, use a pan control in the hardware, if any.
+    private var balanceAddress: AudioObjectPropertyAddress {
+        let virtual = caAddr(kAudioHardwareServiceDeviceProperty_VirtualMainBalance, kAudioDevicePropertyScopeOutput)
+        return properties.hasProperty(virtual)
+            ? virtual : caAddr(kAudioDevicePropertyStereoPan, kAudioDevicePropertyScopeOutput)
+    }
+
+    private func scalar(_ address: AudioObjectPropertyAddress) -> NSNumber? {
+        properties.float32(address).map { NSNumber(value: Double($0)) }
     }
 
     // MARK: - Identity
@@ -771,19 +777,11 @@ private struct CoreAudioVolumeIO: HSAudioDeviceVolumeIO {
 
     @objc var volume: NSNumber? {
         get {
-            for element in volumeElements(scope: kAudioDevicePropertyScopeOutput) {
-                if let v = volumeIO.volume(scope: kAudioDevicePropertyScopeOutput, element: element) {
-                    return NSNumber(value: Double(v))
-                }
-            }
-            return nil
+            scalar(volumeAddress(kAudioDevicePropertyScopeOutput))
         }
         set {
             guard let newValue, isUnitScalar(newValue, "volume") else { return }
-            let value = Float32(newValue.doubleValue)
-            for element in volumeElements(scope: kAudioDevicePropertyScopeOutput) {
-                volumeIO.setVolume(value, scope: kAudioDevicePropertyScopeOutput, element: element)
-            }
+            properties.setFloat32(Float32(newValue.doubleValue), volumeAddress(kAudioDevicePropertyScopeOutput))
         }
     }
 
@@ -794,14 +792,11 @@ private struct CoreAudioVolumeIO: HSAudioDeviceVolumeIO {
 
     @objc var balance: NSNumber? {
         get {
-            guard let v = caGetFloat32(objectID, kAudioDevicePropertyStereoPan,
-                                       kAudioDevicePropertyScopeOutput) else { return nil }
-            return NSNumber(value: Double(v))
+            scalar(balanceAddress)
         }
         set {
             guard let newValue, isUnitScalar(newValue, "balance") else { return }
-            caSetFloat32(objectID, kAudioDevicePropertyStereoPan, kAudioDevicePropertyScopeOutput,
-                         value: Float32(newValue.doubleValue))
+            properties.setFloat32(Float32(newValue.doubleValue), balanceAddress)
         }
     }
 
@@ -809,19 +804,11 @@ private struct CoreAudioVolumeIO: HSAudioDeviceVolumeIO {
 
     @objc var inputVolume: NSNumber? {
         get {
-            for element in volumeElements(scope: kAudioDevicePropertyScopeInput) {
-                if let v = volumeIO.volume(scope: kAudioDevicePropertyScopeInput, element: element) {
-                    return NSNumber(value: Double(v))
-                }
-            }
-            return nil
+            scalar(volumeAddress(kAudioDevicePropertyScopeInput))
         }
         set {
             guard let newValue, isUnitScalar(newValue, "inputVolume") else { return }
-            let value = Float32(newValue.doubleValue)
-            for element in volumeElements(scope: kAudioDevicePropertyScopeInput) {
-                volumeIO.setVolume(value, scope: kAudioDevicePropertyScopeInput, element: element)
-            }
+            properties.setFloat32(Float32(newValue.doubleValue), volumeAddress(kAudioDevicePropertyScopeInput))
         }
     }
 
@@ -932,6 +919,9 @@ private struct CoreAudioVolumeIO: HSAudioDeviceVolumeIO {
         }
     }
     private var watcherCallback: JSCallback?
+    // The volumes and balance the watcher last reported (or started from). CoreAudio notifies
+    // several times per change, and notifies balance listeners when only the volume changed.
+    private var lastScalars: [HSAudioDevicePropertyEvent: NSNumber?] = [:]
     // Not an event name: ends the watch when the device goes away (see _addWatcher)
     private static let deviceIsAliveRegistration = "_deviceIsAlive"
 
@@ -990,42 +980,38 @@ private struct CoreAudioVolumeIO: HSAudioDeviceVolumeIO {
         let callback = JSCallback(value: listener, owner: self)
         watcherCallback = callback
 
-        let candidates: [(AudioObjectPropertySelector, AudioObjectPropertyScope, HSAudioDevicePropertyEvent)] = [
-            // swiftlint:disable comma
-            (kAudioDevicePropertyVolumeScalar, kAudioDevicePropertyScopeOutput, .outputVolume),
-            (kAudioDevicePropertyVolumeScalar, kAudioDevicePropertyScopeInput,  .inputVolume),
-            (kAudioDevicePropertyMute,         kAudioDevicePropertyScopeOutput, .outputMute),
-            (kAudioDevicePropertyMute,         kAudioDevicePropertyScopeInput,  .inputMute),
-            (kAudioDevicePropertyNominalSampleRate, kAudioObjectPropertyScopeGlobal, .sampleRate),
-            (kAudioDevicePropertyDataSource,   kAudioDevicePropertyScopeOutput, .outputDataSource),
-            (kAudioDevicePropertyDataSource,   kAudioDevicePropertyScopeInput,  .inputDataSource),
-            (kAudioDevicePropertyStereoPan,    kAudioDevicePropertyScopeOutput, .balance),
-            (kAudioDevicePropertyDeviceIsRunningSomewhere, kAudioObjectPropertyScopeGlobal, .inUse),
-            (kAudioDevicePropertyJackIsConnected, jackScope,                    .jack),
-            (kAudioDevicePropertyDeviceHasChanged, kAudioObjectPropertyScopeGlobal, .configuration),
-            // swiftlint:enable comma
+        let output = kAudioDevicePropertyScopeOutput, input = kAudioDevicePropertyScopeInput
+        let candidates: [(AudioObjectPropertyAddress, HSAudioDevicePropertyEvent)] = [
+            (volumeAddress(output), .outputVolume),
+            (volumeAddress(input), .inputVolume),
+            (caAddr(kAudioDevicePropertyMute, output), .outputMute),
+            (caAddr(kAudioDevicePropertyMute, input), .inputMute),
+            (caAddr(kAudioDevicePropertyNominalSampleRate), .sampleRate),
+            (caAddr(kAudioDevicePropertyDataSource, output), .outputDataSource),
+            (caAddr(kAudioDevicePropertyDataSource, input), .inputDataSource),
+            (balanceAddress, .balance),
+            (caAddr(kAudioDevicePropertyDeviceIsRunningSomewhere), .inUse),
+            (caAddr(kAudioDevicePropertyJackIsConnected, jackScope), .jack),
+            (caAddr(kAudioDevicePropertyDeviceHasChanged), .configuration),
         ]
+        lastScalars = [.outputVolume: volume, .inputVolume: inputVolume, .balance: balance]
 
-        for (selector, scope, event) in candidates {
+        for (address, event) in candidates where properties.hasProperty(address) {
             let eventName = event.rawValue
-            // Volume can be exposed per channel rather than on the master element (see
-            // volumeElements), so listen on every element that carries it.
-            let elements = selector == kAudioDevicePropertyVolumeScalar
-                ? volumeElements(scope: scope)
-                : [kAudioObjectPropertyElementMain]
-            for element in elements {
-                guard caHasProperty(objectID, selector, scope, element) else { continue }
-                var a = caAddr(selector, scope, element)
-                let block = unsafe HALListener.audio { [weak self, weak callback] in
-                    // Delivery is asynchronous: skip an event queued for a watcher that has since been
-                    // replaced, or a new listener would receive a change from before it subscribed
-                    guard let self, let callback, self.watcherCallback === callback else { return }
-                    _ = callback.call(withArguments: [eventName] + self.eventArguments(event))
+            let block = unsafe HALListener.audio { [weak self, weak callback] in
+                // Delivery is asynchronous: skip an event queued for a watcher that has since been
+                // replaced, or a new listener would receive a change from before it subscribed
+                guard let self, let callback, self.watcherCallback === callback else { return }
+                let arguments = self.eventArguments(event)
+                if let last = self.lastScalars[event] {
+                    let current = arguments.first as? NSNumber
+                    guard current != last else { return }
+                    self.lastScalars[event] = .some(current)
                 }
-                if unsafe AudioObjectAddPropertyListenerBlock(objectID, &a, HALListener.queue, block) == noErr {
-                    let key = elements.count == 1 ? eventName : "\(eventName):\(element)"
-                    unsafe deviceRegistrations[key] = (address: a, block: block)
-                }
+                _ = callback.call(withArguments: [eventName] + arguments)
+            }
+            if unsafe properties.addListener(address, block) {
+                unsafe deviceRegistrations[eventName] = (address: address, block: block)
             }
         }
 
@@ -1038,14 +1024,14 @@ private struct CoreAudioVolumeIO: HSAudioDeviceVolumeIO {
 
         // End the watch when the device goes away (unplugged, or an aggregate device removed):
         // its listeners can never fire again, and it would otherwise stay active until reload.
-        var aliveAddress = caAddr(kAudioDevicePropertyDeviceIsAlive)
+        let aliveAddress = caAddr(kAudioDevicePropertyDeviceIsAlive)
         let aliveBlock = unsafe HALListener.audio { [weak self, weak callback] in
             guard let self, let callback, self.watcherCallback === callback,
                   caGetUInt32(self.objectID, kAudioDevicePropertyDeviceIsAlive) != 1 else { return }
             AKDebug("HSAudioDevice id=\(self.objectID): device went away, stopping its watcher")
             self._removeWatcher()
         }
-        if unsafe AudioObjectAddPropertyListenerBlock(objectID, &aliveAddress, HALListener.queue, aliveBlock) == noErr {
+        if unsafe properties.addListener(aliveAddress, aliveBlock) {
             unsafe deviceRegistrations[Self.deviceIsAliveRegistration] = (address: aliveAddress, block: aliveBlock)
         }
         AKDebug(unsafe "HSAudioDevice id=\(objectID): watcher started (\(deviceRegistrations.count) listeners)")
@@ -1080,9 +1066,8 @@ private struct CoreAudioVolumeIO: HSAudioDeviceVolumeIO {
         // cross-VM JSValue passing when subsequent harnesses reuse this device.
         _watcherEmitter = nil
         guard unsafe !deviceRegistrations.isEmpty else { return }
-        for eventName in unsafe Array(deviceRegistrations.keys) {
-            guard var registration = unsafe deviceRegistrations[eventName] else { continue }
-            unsafe AudioObjectRemovePropertyListenerBlock(objectID, &registration.address, HALListener.queue, registration.block)
+        for unsafe registration in unsafe deviceRegistrations.values {
+            unsafe properties.removeListener(registration.address, registration.block)
         }
         unsafe deviceRegistrations.removeAll()
         watcherCallback?.detach(from: self)
