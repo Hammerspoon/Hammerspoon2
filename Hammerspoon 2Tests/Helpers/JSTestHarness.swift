@@ -213,8 +213,8 @@ class JSTestHarness {
         print("⚠️ engine.js not found in bundle; EventEmitter/LazyWatcherEmitter unavailable in this test context")
     }
 
-    /// Reads a module's `hs.<name>.js` enhancement file source from the app bundle, without
-    /// evaluating it. Exposed so tests can run the real production JS against a custom `hs`
+    /// Reads a module's `hs.<name>.js` enhancement file source from the app bundle, wrapped in a
+    /// function as `ModuleRoot` does, without evaluating it. Exposed so tests can run the real production JS against a custom `hs`
     /// object (e.g. one where a module property is a computed accessor instead of a value
     /// stored by `loadModule`), rather than reimplementing the enhancement logic inline.
     static func enhancementScriptSource(for name: String) -> String? {
@@ -227,7 +227,7 @@ class JSTestHarness {
         for bundle in bundles {
             if let moduleJS = bundle.url(forResource: "hs.\(name)", withExtension: "js") {
                 do {
-                    return try String(contentsOf: moduleJS, encoding: .utf8)
+                    return JSEngine.wrappedInIIFE(try String(contentsOf: moduleJS, encoding: .utf8))
                 } catch {
                     print("⚠️ Could not load JavaScript enhancement for \(name): \(error)")
                 }

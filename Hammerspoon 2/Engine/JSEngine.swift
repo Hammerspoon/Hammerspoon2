@@ -182,6 +182,22 @@ extension JSEngine: JSEngineProtocol {
         return context?.evaluateScript(script)
     }
 
+    /// Wraps a script in an immediately-invoked function, so what it declares at the top level is
+    /// local to it.
+    ///
+    /// Without this, every top-level declaration is global. Its name can clash with a user's own
+    /// (#639), and a `const t = hs.timer.new(...)` is a permanent GC root, keeping the JS proxy
+    /// alive until the whole JSContext is torn down. With it, a declaration lives only as long as
+    /// something uses it, such as a function the script attached to `hs.foo`.
+    ///
+    /// The opening brace is placed on the same line as the script's first line so that JSC line
+    /// numbers match the file exactly (line N in the error = line N in the file). The only
+    /// artefact is a +12-column offset for errors on line 1, which is far less confusing than
+    /// every line number being off by one.
+    static func wrappedInIIFE(_ script: String) -> String {
+        "(function(){" + script + "\n})();"
+    }
+
     @discardableResult func evalFromURL(_ url: URL, wrapInIIFE: Bool = false) throws -> Any? {
         guard url.isFileURL else {
             throw HammerspoonError(.jsEvalURLKind, msg: "Refusing to eval remote URL")
@@ -189,18 +205,7 @@ extension JSEngine: JSEngineProtocol {
 
         var script = try String(contentsOf: url, encoding: .utf8)
         if wrapInIIFE {
-            // Wrapping in an IIFE scopes top-level `const`/`let` bindings to the function
-            // rather than the global lexical environment. Without this, every `const t = hs.timer.new(...)`
-            // creates a permanent GC root that prevents the JS proxy from
-            // being collected until the entire JSContext is torn down — which only happens after reload
-            // unwinds completely. With the IIFE, JSC's incremental GC can collect the proxy once the
-            // function returns, allowing moduleRoot.shutdown() to be the sole cleanup path.
-            //
-            // The opening brace is placed on the same line as the script's first line so that
-            // JSC line numbers match the user's file exactly (line N in the error = line N in the file).
-            // The only artefact is a +12-column offset for errors on line 1, which is far less
-            // confusing than every line number being off by one.
-            script = "(function(){" + script + "\n})();"
+            script = Self.wrappedInIIFE(script)
         }
         guard let context else { return nil }
 

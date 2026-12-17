@@ -122,7 +122,7 @@ import JavaScriptCore
         let requestedModule = moduleName.flatMap { ["undefined", "null", ""].contains($0) ? nil : $0 }
         let htmlFile = requestedModule.map { "\($0).html" } ?? "index.html"
         // Percent-encode the filename to handle any special characters in moduleName,
-        // then pass via a JS variable to avoid string-literal injection entirely.
+        // then pass as a function argument to avoid string-literal injection entirely.
         let encodedFile = htmlFile.addingPercentEncoding(withAllowedCharacters: .urlPathAllowed) ?? "index.html"
         let fileURL = "file://\(basePath)/\(encodedFile)"
 
@@ -138,7 +138,6 @@ import JavaScriptCore
             return
         }
 
-        context.setObject(fileURL, forKeyedSubscript: "__hsDsUrl" as NSString)
         let created = context.evaluateScript("""
             (function(url) {
                 const wv = hs.ui.webview()
@@ -148,9 +147,8 @@ import JavaScriptCore
                     .titled(true).closable(true).allowResize(true)
                     .level("normal").webview(wv).show();
                 return [win, wv];
-            })(__hsDsUrl);
-        """)
-        context.setObject(NSNull(), forKeyedSubscript: "__hsDsUrl" as NSString)
+            })
+        """)?.call(withArguments: [fileURL])
         if let exception = context.exception {
             AKError("hs.docs.show: JS exception: \(exception)")
             return

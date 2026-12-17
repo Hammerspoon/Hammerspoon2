@@ -311,7 +311,8 @@ import JavaScriptCoreExtras
             pinWrapper(of: module, named: name)
 
             if let moduleJS = Bundle.main.url(forResource: "hs.\(name)", withExtension: "js") {
-                try? _ = JSEngine.shared.evalFromURL(moduleJS)
+                // Wrapped, so the script's own helpers don't become globals
+                try? _ = JSEngine.shared.evalFromURL(moduleJS, wrapInIIFE: true)
             }
 
             return module

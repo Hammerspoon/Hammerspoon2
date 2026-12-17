@@ -359,11 +359,10 @@ final class HSIPCBrokerConnection {
     }
 
     private static func evalJS(_ code: String) -> (String, Bool) {
-        JSEngine.shared["__hs_ipc_eval"] = code
+        // The code is passed as an argument, rather than in a global, so nothing is left behind in
+        // the global scope
         let wrapper = """
-        (function() {
-            var __code = __hs_ipc_eval;
-            __hs_ipc_eval = undefined;
+        (function(__code) {
             try {
                 var result = (0, eval)(__code);
                 var str;
@@ -382,10 +381,10 @@ final class HSIPCBrokerConnection {
             } catch(err) {
                 return JSON.stringify([true, err.toString()]);
             }
-        })()
+        })
         """
-        defer { JSEngine.shared["__hs_ipc_eval"] = nil }
-        guard let raw = JSEngine.shared.eval(wrapper) as? String,
+        guard let result = JSEngine.shared.evalValue(wrapper)?.call(withArguments: [code]), result.isString,
+              let raw = result.toString(),
               let data = raw.data(using: .utf8),
               let arr = try? JSONSerialization.jsonObject(with: data) as? [Any],
               arr.count == 2,

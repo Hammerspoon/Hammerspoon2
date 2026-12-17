@@ -84,7 +84,10 @@ harness.loadModule(HSApplicationModule.self, as: "application")
 ```
 
 The companion `.js` file (`hs.foo.js`) is loaded automatically if it exists in the
-bundle, so JS enhancements are included in integration tests without extra setup.
+bundle, so JS enhancements are included in integration tests without extra setup. As in
+the app, it runs inside a function, so a test can't reach helpers declared at its top level:
+test them through what the script attaches to `hs.foo`. `GlobalScopeTests` loads every module
+and fails if one adds a global; new modules are covered automatically.
 
 ### Assertions
 

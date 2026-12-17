@@ -7,6 +7,13 @@
 
 // IMPORTANT NOTE: No code in this file can depend on any of the hs.foo modules, they have not been loaded when this code executes
 
+// This file is the exception to the rule that our scripts don't create globals. Module scripts
+// (hs.foo.js) each run inside their own function, so what they declare is private to them, but
+// this one isn't wrapped, because they need to reach what it declares. Every top-level declaration
+// here is therefore a global that a user's own names can clash with, and that shows up in Tab
+// completion. Only add something if several modules need it, and add its name to the list in
+// GlobalScopeTests.swift, which fails on any it doesn't know.
+
 "use strict";
 console.log("engine.js loading...")
 
