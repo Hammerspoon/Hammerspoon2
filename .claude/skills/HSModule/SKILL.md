@@ -339,6 +339,19 @@ When writing or reviewing a module's `shutdown()`, verify:
  * If HSFooModule includes an hs.foo.js file, and that file needs to store any properties/methods/objects/etc in the hs.foo namespace, there must be a declaration in HSFooModuleAPI to hold it. A plain JS property lives only on the module's JS wrapper. `ModuleRoot` now pins module wrappers, which keeps such properties from going out of scope (#185), but a declared property also makes the slot part of the documented API and lets `shutdown()` nil it.
  * In general we should avoid creating an hs.foo.js file unless absolutely necessary - it is strongly preferred to keep all code together in Swift. Legitimate uses of a .js file would include the watcher patterns mentioned below
 
+### hs.foo.js must not create globals
+
+`ModuleRoot` runs each hs.foo.js inside a function (`evalFromURL(_:wrapInIIFE: true)`), and `JSTestHarness` does the same, so:
+
+ * Top-level `const`, `let`, `class` and `function` declarations are private to the file. Declare helpers normally, without a prefix to avoid clashes, and don't wrap the file in another `(function() { ... })()`.
+ * The only way to expose something is to assign it to a declared property of the module: `hs.foo.bar = function() { ... }`. Never assign to `globalThis`, or to an undeclared name. Start the file with `"use strict";`, so the latter throws.
+ * Helpers stay alive as long as something uses them. A function assigned to `hs.foo` keeps every top-level helper it refers to, so nothing extra is needed to protect them from garbage collection. This does rely on the `hs.foo` property being declared in Swift, as above.
+ * One module's script can't see another's helpers. Something several modules need goes in `Engine/engine.js` (`EventEmitter`, `LazyWatcherEmitter`, `KeyedLazyWatcherEmitter`, `failedToStart`, `assertKnownEvent`), which is deliberately not wrapped. Everything at the top level of that file *is* a global that can clash with a user's own names, so avoid adding to it, and never put something there that only one module uses.
+
+The same goes for Swift code: don't pass values to JavaScript by setting a global on the context. Evaluate a function and `call(withArguments:)` it instead.
+
+`GlobalScopeTests` loads every module and fails if any of them adds a global, or if `engine.js` or anything else in the startup sequence adds one that isn't on its list. Adding to that list needs a reason.
+
 ## JavaScript API considerations
 
 The HSFooModuleAPI protocol should observe the following rules:
@@ -581,6 +594,8 @@ If the natural default behaviour maps to `true`, invert the parameter name so `f
   - shutdown() MUST call _removeWatcher() and nil `_watcherEmitter` and the on/off/once slots.
 
   #### Companion JS file (hs.xxx.js)
+
+  See "hs.foo.js must not create globals" above: anything declared here is private to the file.
 
   ```js
   "use strict";
