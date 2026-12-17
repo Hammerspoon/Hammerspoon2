@@ -56,7 +56,7 @@ struct GlobalScopeTests {
             let loaded = try #require(JSEngine.shared.moduleRoot).modules
             for (name, source) in scripts {
                 #expect(loaded[name] != nil, "hs.\(name) has a script, but wasn't loaded")
-                let leaked = topLevelDeclarations(in: source).filter { isDefined($0, in: context) }
+                let leaked = topLevelDeclarations(in: source).filter { isDeclared($0, in: context) }
                 #expect(leaked.isEmpty, "hs.\(name).js leaks these names into the global scope")
             }
             #expect(globalNames(in: context).subtracting(before).sorted() == [])
@@ -99,6 +99,21 @@ struct GlobalScopeTests {
         }
     }
 
+    @Test("A leaked declaration is noticed, whatever its value", arguments: [
+        "let leaked;", "var leaked;", "const leaked = undefined;", "class leaked {}", "function leaked() {}", "async function leaked() {}",
+    ])
+    func leaksAreNoticed(script: String) throws {
+        #expect(topLevelDeclarations(in: script) == ["leaked"])
+
+        let unwrapped = try #require(JSContext())
+        unwrapped.evaluateScript(script)
+        #expect(isDeclared("leaked", in: unwrapped))
+
+        let wrapped = try #require(JSContext())
+        wrapped.evaluateScript(JSEngine.wrappedInIIFE(script))
+        #expect(!isDeclared("leaked", in: wrapped))
+    }
+
     // MARK: - Helpers
 
     /// Runs `body` with a new context in `JSEngine.shared`, then leaves the engine as it was: with
@@ -122,8 +137,10 @@ struct GlobalScopeTests {
         Set(context.evaluateScript("Object.getOwnPropertyNames(globalThis)")?.toArray() as? [String] ?? [])
     }
 
-    private func isDefined(_ name: String, in context: JSContext) -> Bool {
-        context.evaluateScript("typeof \(name)")?.toString() != "undefined"
+    /// Whether a name is taken in the global scope. Reading one that isn't throws, whereas `typeof`
+    /// can't tell it from one that's declared but has no value (`let cached;`).
+    private func isDeclared(_ name: String, in context: JSContext) -> Bool {
+        context.evaluateScript("(function() { try { void \(name); return true } catch { return false } })()")?.toBool() ?? false
     }
 
     /// Each bundled `hs.foo.js`, by module name
