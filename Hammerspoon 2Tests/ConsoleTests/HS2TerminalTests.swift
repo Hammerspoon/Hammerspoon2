@@ -696,6 +696,15 @@ struct HS2TerminalTests {
             #expect(rows[9].hasSuffix("Hints"))
         }
 
+        @Test("A long item with its match near the end is cut to show the match without measuring it over and over")
+        func popupLongItem() {
+            let item = String(repeating: "x", count: 20_000) + "needle"
+            let popup = ConsolePopup(items: [item], highlighted: 0, anchor: 0,
+                                     matches: [20_000..<20_006], hints: "Hints")
+            let rows = frame([], popup: popup, width: 20, height: 10).rows.map(\.plainText)
+            #expect(rows.contains("│ …xxxxxxxxneedle  │"))
+        }
+
         @Test("The input line can have another prompt and placeholder")
         func otherPrompt() {
             let empty = frame([], prompt: "bck-i-search> ", placeholder: "Search history", width: 40)

@@ -780,7 +780,7 @@ nonisolated struct JSHistorySearch: Sendable {
 
     /// Each different entry, with where its most recent submission is, oldest first
     private let entries: [(entry: String, historyIndex: Int)]
-    /// The history index the highlighted match, once there's been one, is at
+    /// The history index of the match last highlighted, which changes to the query search from
     private var position: Int
 
     /// Starts a search, with an empty query, which every entry matches.
@@ -867,11 +867,12 @@ nonisolated struct JSHistorySearch: Sendable {
             return
         }
         // The nearest match in the search's direction from the last one, or failing that, the
-        // nearest the other way.
+        // nearest the other way. It becomes where the next change searches from, so changing the
+        // query back finds the same entry again.
         let index = switch direction {
         case .backward: matches.lastIndex { $0.historyIndex <= position } ?? 0
         case .forward: matches.firstIndex { $0.historyIndex >= position } ?? matches.count - 1
         }
-        highlighted = index
+        highlight(index)
     }
 }

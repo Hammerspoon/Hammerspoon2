@@ -673,6 +673,15 @@ struct JSCompletionTests {
             #expect(search.selected?.entry == "foo3")
         }
 
+        @Test("Narrowing the query and widening it again keeps the same entry highlighted")
+        func narrowingThenWidening() {
+            var search = JSHistorySearch(history: ["ab", "ax"], direction: .backward)
+            search.setQuery("ab")
+            #expect(search.selected?.entry == "ab")
+            search.setQuery("a")
+            #expect(search.selected?.entry == "ab")
+        }
+
         @Test("Nothing highlighted when nothing matches")
         func noMatches() {
             var search = JSHistorySearch(history: history, direction: .backward)

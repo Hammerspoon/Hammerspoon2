@@ -478,17 +478,19 @@ nonisolated final class ConsoleLayout {
     ///   - width: How many cells there are for the item, besides the space before it
     /// - Returns: The index of the first character to show
     private static func firstShownCharacter(of characters: [Character], showing match: Range<Int>, inWidth width: Int) -> Int {
-        func cells(_ range: Range<Int>) -> Int {
-            StyledText(String(characters[range])).width
-        }
+        guard match.lowerBound > 0, !match.isEmpty else { return 0 }
+        let cells = characters.map { StyledText(String($0)).width }
         // An item cut short ends in "…", so there's room for one cell less of it.
-        guard match.lowerBound > 0, !match.isEmpty, cells(0..<characters.count) > width, cells(0..<match.upperBound) > width - 1 else { return 0 }
-        // Room for "…" at each end, too.
-        var start = 1
-        while start < match.lowerBound, cells(start..<match.upperBound) > width - 2 {
-            start += 1
+        guard cells.reduce(0, +) > width, cells[..<match.upperBound].reduce(0, +) > width - 1 else { return 0 }
+        // Walk back from the match's end while there's room, leaving room for "…" at each end, and
+        // at least the first character dropped to make room for the one at the start.
+        var start = match.upperBound
+        var used = 0
+        while start > 1, used + cells[start - 1] <= width - 2 {
+            start -= 1
+            used += cells[start]
         }
-        return start
+        return min(start, match.lowerBound)
     }
 
     // MARK: Status line
