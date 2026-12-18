@@ -171,7 +171,11 @@
 		4F7E1B012F00000000000001 /* Exceptions for "hs2" folder in "Hammerspoon 2Tests" target */ = {
 			isa = PBXFileSystemSynchronizedBuildFileExceptionSet;
 			membershipExceptions = (
+				Evaluation.swift,
+				InteractiveConsole.swift,
+				InteractiveConsoleModel.swift,
 				Terminal/ConsoleLayout.swift,
+				Terminal/ConsoleTerminal.swift,
 				Terminal/LineEditor.swift,
 				Terminal/StyledText.swift,
 				Terminal/TerminalKeyDecoder.swift,
@@ -1014,6 +1018,7 @@
 				PRODUCT_BUNDLE_IDENTIFIER = "net.tenshu.Hammerspoon-2Tests";
 				PRODUCT_NAME = "$(TARGET_NAME)";
 				STRING_CATALOG_GENERATE_SYMBOLS = NO;
+				SWIFT_ACTIVE_COMPILATION_CONDITIONS = "HS2_TESTS $(inherited)";
 				SWIFT_APPROACHABLE_CONCURRENCY = YES;
 				SWIFT_EMIT_LOC_STRINGS = NO;
 				SWIFT_UPCOMING_FEATURE_MEMBER_IMPORT_VISIBILITY = YES;
@@ -1033,6 +1038,7 @@
 				PRODUCT_BUNDLE_IDENTIFIER = "net.tenshu.Hammerspoon-2Tests";
 				PRODUCT_NAME = "$(TARGET_NAME)";
 				STRING_CATALOG_GENERATE_SYMBOLS = NO;
+				SWIFT_ACTIVE_COMPILATION_CONDITIONS = "HS2_TESTS $(inherited)";
 				SWIFT_APPROACHABLE_CONCURRENCY = YES;
 				SWIFT_EMIT_LOC_STRINGS = NO;
 				SWIFT_UPCOMING_FEATURE_MEMBER_IMPORT_VISIBILITY = YES;
