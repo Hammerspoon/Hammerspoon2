@@ -44,6 +44,13 @@ test('a release outranks its prereleases, and main stays first', () => {
     );
 });
 
+test('2.0.0 release candidates follow the 1.0.0 betas, and the release follows them', () => {
+    const sorted = sortVersions(['1.0.0-beta.9', '2.0.0-rc.1', '1.0.0-beta.10', '2.0.0-rc.2', '0.0.18']);
+    assert.deepEqual(sorted, ['2.0.0-rc.2', '2.0.0-rc.1', '1.0.0-beta.10', '1.0.0-beta.9', '0.0.18']);
+    assert.deepEqual(groupVersions(sorted).latest, ['2.0.0-rc.2']);
+    assert.deepEqual(groupVersions(sortVersions([...sorted, '2.0.0'])).latest, ['2.0.0']);
+});
+
 test('comparePrerelease follows semver precedence', () => {
     assert.ok(comparePrerelease('alpha', 'alpha.1') < 0);
     assert.ok(comparePrerelease('alpha.1', 'alpha.beta') < 0);

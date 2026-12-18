@@ -93,6 +93,7 @@ test('titles prereleases readably', () => {
     assert.equal(displayVersion('1.0.0'), '1.0.0');
     assert.equal(displayVersion('1.0.0-beta.1'), '1.0.0 Beta 1');
     assert.equal(displayVersion('1.0.0-rc.2'), '1.0.0 RC 2');
+    assert.equal(displayVersion('2.0.0-rc.1'), '2.0.0 RC 1');
     assert.equal(displayVersion('1.0.0-alpha'), '1.0.0 Alpha');
     assert.match(
         update('', { metadata: { version: '1.0.0-beta.1' } }),

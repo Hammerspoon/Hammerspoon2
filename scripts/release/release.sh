@@ -172,8 +172,8 @@ Options:
   --install-to DIR   (local) Like --install, but into DIR.
   -h, --help         Show this help.
 
-<version> is a tag name like 0.0.15 or 1.0.0-beta.1. Versions with a suffix
-become GitHub prereleases titled like "1.0.0 Beta 1", but are offered to
+<version> is a tag name like 2.0.0 or 2.0.0-rc.1. Versions with a suffix
+become GitHub prereleases titled like "2.0.0 RC 1", but are offered to
 every install, like any other release, unless --channel says otherwise.
 EOF
 }
@@ -1366,6 +1366,11 @@ esac
 
 [ -n "$VERSION" ] || { usage >&2; exit 2; }
 [[ "$VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.]+)?$ ]] || die "version must look like 1.2.3 or 1.2.3-beta.1, got '$VERSION'"
+# A word run into a number ("rc1") is compared as text, so rc10 would come
+# before rc2 for Spoons' minimumHSVersion and the docs' version list, and the
+# release would be titled "2.0.0 Rc1". Separated ("rc.1"), it's "2.0.0 RC 1".
+[[ "$VERSION" =~ [-.][A-Za-z]+[0-9] ]] \
+    && die "separate the number in '$VERSION' with a dot, like ${VERSION%%-*}-rc.1 or ${VERSION%%-*}-beta.2"
 
 WORK="$WORK_ROOT/$VERSION"
 PREPARED="$WORK/prepared"
