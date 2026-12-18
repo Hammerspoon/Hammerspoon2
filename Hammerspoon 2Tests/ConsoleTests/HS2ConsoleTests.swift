@@ -505,4 +505,36 @@ struct HS2ToolTests {
         #expect(String(decoding: output, as: UTF8.self).contains(expected))
         #expect(process.terminationStatus == status)
     }
+
+    /// A new, empty folder for a test, removed when `body` returns
+    private func withTemporaryFolder(_ body: (URL) throws -> Void) throws {
+        let folder = FileManager.default.temporaryDirectory.appendingPathComponent("HS2ToolTests-\(UUID().uuidString)")
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: folder) }
+        try body(folder)
+    }
+
+    @Test("api.json is found in the app bundle, run directly or through a symlink like the one installBinary() makes")
+    func findsAPIJSON() throws {
+        let hs2 = try #require(Bundle.main.url(forAuxiliaryExecutable: "hs2"))
+        let apiJSON = try #require(Bundle.main.url(forResource: "api", withExtension: "json"))
+        #expect(findAPIJSON(executableURL: hs2)?.resolvingSymlinksInPath() == apiJSON.resolvingSymlinksInPath())
+
+        try withTemporaryFolder { folder in
+            let link = folder.appendingPathComponent("hs2")
+            try FileManager.default.createSymbolicLink(at: link, withDestinationURL: hs2)
+            #expect(findAPIJSON(executableURL: link)?.resolvingSymlinksInPath() == apiJSON.resolvingSymlinksInPath())
+        }
+    }
+
+    @Test("An app bundle without api.json has none")
+    func noAPIJSON() throws {
+        try withTemporaryFolder { folder in
+            let macOS = folder.appendingPathComponent("Empty.app/Contents/MacOS")
+            try FileManager.default.createDirectory(at: macOS, withIntermediateDirectories: true)
+            let hs2 = macOS.appendingPathComponent("hs2")
+            try Data().write(to: hs2)
+            #expect(findAPIJSON(executableURL: hs2) == nil)
+        }
+    }
 }

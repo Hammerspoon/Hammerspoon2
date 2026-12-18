@@ -7,20 +7,33 @@
 
 import Foundation
 
-/// Locates api.json from the running executable path.
-/// Resolves symlinks so the production symlink in `/usr/local/bin` points back into the app bundle.
-/// Uses the executable's real path: `CommandLine.arguments[0]` is just `"hs2"` when run via `$PATH`.
-nonisolated func findAPIJSON() -> URL? {
-    guard let execURL = Bundle.main.executableURL?.resolvingSymlinksInPath() else { return nil }
-    let execDir = execURL.deletingLastPathComponent()
+#if HS2_TESTS
+// The tests compile this file too, and get APICompletionData from the app.
+@testable import Hammerspoon_2
+#endif
 
-    // App bundle: …/Contents/MacOS/hs2 → …/Contents/Resources/api.json
-    let resources = execDir.deletingLastPathComponent().appendingPathComponent("Resources")
-    let bundleCandidate = resources.appendingPathComponent("api.json")
-    if FileManager.default.fileExists(atPath: bundleCandidate.path) { return bundleCandidate }
+/// Finds api.json for an hs2 executable.
+///
+/// `Bundle.main` can't be used for this: hs2 is usually run through the symlink
+/// `hs.ipc.installBinary()` puts in `/usr/local/bin`, and Foundation makes the symlink's directory
+/// the main bundle rather than following it. So the symlink is resolved first, and api.json looked
+/// up in the app bundle hs2 is in.
+/// - Parameter executableURL: Where hs2 is, possibly through a symlink
+/// - Returns: api.json in the app bundle hs2 is in, or for a development build outside an app
+///   bundle, `docs/api.json` in the source tree above it; nil if neither is there
+nonisolated func findAPIJSON(executableURL: URL? = Bundle.main.executableURL) -> URL? {
+    guard let execURL = executableURL?.resolvingSymlinksInPath() else { return nil }
 
-    // Development: walk up from the executable to find docs/api.json in the source tree
-    var dir = execDir
+    // App bundle: …/Hammerspoon 2.app/Contents/MacOS/hs2
+    let appURL = execURL.deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
+    if appURL.pathExtension == "app",
+       let url = Bundle(url: appURL)?.url(forResource: "api", withExtension: "json") {
+        return url
+    }
+
+    // Development: walk up from the executable to find docs/api.json in the source tree. This only
+    // finds it when the build folder is inside the source tree, e.g. build/vm/DerivedData.
+    var dir = execURL.deletingLastPathComponent()
     for _ in 0..<15 {
         dir = dir.deletingLastPathComponent()
         let candidate = dir.appendingPathComponent("docs/api.json")

@@ -171,6 +171,7 @@
 		4F7E1B012F00000000000001 /* Exceptions for "hs2" folder in "Hammerspoon 2Tests" target */ = {
 			isa = PBXFileSystemSynchronizedBuildFileExceptionSet;
 			membershipExceptions = (
+				APIData.swift,
 				Evaluation.swift,
 				InteractiveConsole.swift,
 				InteractiveConsoleModel.swift,
