@@ -209,6 +209,14 @@ struct HS2TerminalTests {
             #expect(editor.cursor == 2)
         }
 
+        @Test("Typing over a selection between two characters that would make one puts the text between them")
+        func replacingBetweenJoiningCharacters() {
+            var editor = LineEditor(text: "a\rx\nb", selection: 2..<3)
+            editor.insert("Y")
+            #expect(editor.text == "a\rY\nb")
+            #expect(editor.cursor == 3)
+        }
+
         @Test("A selection, like a completed method's first parameter, is replaced by typing")
         func selectionIsReplaced() {
             var editor = LineEditor(text: "hs.alert.show(message)", selection: 14..<21)

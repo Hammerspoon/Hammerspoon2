@@ -43,7 +43,9 @@ nonisolated struct LineEditor: Equatable, Sendable {
 
     /// Inserts text at the cursor, replacing the selection.
     mutating func insert(_ text: String) {
-        deleteSelection()
+        // Regrouped once the text is in, as removing the selection could join the characters
+        // either side of it, and the text has to go between them.
+        deleteSelection(regrouping: false)
         let inserted = Array(text)
         characters.insert(contentsOf: inserted, at: cursor)
         cursor += inserted.count
@@ -148,14 +150,15 @@ nonisolated struct LineEditor: Equatable, Sendable {
     // MARK: Helpers
 
     /// Deletes the selection, if there is one.
+    /// - Parameter regrouping: Whether to work out the characters again afterwards
     /// - Returns: Whether there was one
     @discardableResult
-    private mutating func deleteSelection() -> Bool {
+    private mutating func deleteSelection(regrouping: Bool = true) -> Bool {
         guard let selection else { return false }
         characters.removeSubrange(selection)
         cursor = selection.lowerBound
         self.selection = nil
-        regroup()
+        if regrouping { regroup() }
         return true
     }
 
