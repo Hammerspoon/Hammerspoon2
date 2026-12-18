@@ -18,16 +18,16 @@ struct SettingsView: View {
         // Animating the selection makes SwiftUI animate the window resizing to fit the new tab,
         // as Apple's own Settings windows do
         TabView(selection: $appWindows.settingsTab.animation()) {
-            Tab("Settings - Configuration", systemImage: "gearshape", value: .configuration) {
+            Tab("Configuration", systemImage: "gearshape", value: .configuration) {
                 SettingsConfigView()
             }
-            Tab("Settings - Permissions", systemImage: "lock.shield", value: .permissions) {
+            Tab("Permissions", systemImage: "lock.shield", value: .permissions) {
                 SettingsPermissionsView()
             }
-            Tab("Settings - Console", systemImage: "line.3.horizontal", value: .console) {
+            Tab("Console", systemImage: "line.3.horizontal", value: .console) {
                 SettingsConsoleView()
             }
-            Tab("Settings - Advanced", systemImage: "hammer", value: .advanced) {
+            Tab("Advanced", systemImage: "hammer", value: .advanced) {
                 SettingsAdvancedView()
             }
         }
