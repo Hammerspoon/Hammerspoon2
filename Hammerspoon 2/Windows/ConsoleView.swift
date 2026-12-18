@@ -7,6 +7,7 @@
 
 import SwiftUI
 import AppKit
+import JavaScriptCore
 import UniformTypeIdentifiers
 
 class ConsoleViewModel: WindowAccessorDelegate {
@@ -198,9 +199,21 @@ struct ConsoleView: View {
         // Format with the same inspector console.log() uses, so results look the same either way.
         // undefined is skipped, as it's what statements and thrown exceptions evaluate to.
         if let result = JSEngine.shared.evalValue(evalString), !result.isUndefined {
-            AKConsole(NodeUtil.inspect(result))
+            AKConsole(NodeUtil.inspect(result), imagePNG: Self.thumbnail(of: result))
         }
         evalString = ""
+    }
+
+    /// The largest thumbnail the Console shows for an image result, in pixels across or down.
+    /// The log shows thumbnails at half their size in pixels, so they're sharp on Retina displays.
+    static let resultThumbnailPixelSize = 128
+
+    /// A thumbnail of an evaluation's result, if it's an image
+    /// - Parameter result: The result
+    /// - Returns: The thumbnail as PNG, or nil if the result isn't an image
+    static func thumbnail(of result: JSValue) -> Data? {
+        guard result.isObject, let image = result.toObjectOf(HSImage.self) as? HSImage else { return nil }
+        return image.thumbnailPNGData(maxPixelSize: resultThumbnailPixelSize)
     }
 
     var body: some View {
