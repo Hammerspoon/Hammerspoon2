@@ -419,6 +419,91 @@ private nonisolated let pageUp = "\(esc)[5~"
         }
     }
 
+    // MARK: Searching history
+
+    private let controlR = "\u{12}"
+    private let controlS = "\u{13}"
+
+    @Test("^R searches history: typing narrows a menu with the newest at the bottom, and Return takes the highlighted one")
+    func searchBackward() async throws {
+        try await RunningConsole.run { running in
+            running.send("alpha\rbeta\ralpine\r\(controlR)")
+            #expect(running.inputLine == "bck-i-search> Search history")
+            #expect(running.statusLine.contains("^R older · ^S newer"))
+
+            running.send("AL")
+            #expect(running.inputLine == "bck-i-search> AL")
+            let rows = running.rows
+            let alpha = try #require(rows.firstIndex { $0.contains("│ alpha  │") })
+            let alpine = try #require(rows.firstIndex { $0.contains("│ alpine │") })
+            #expect(alpha < alpine)
+            #expect(!rows.contains { $0.contains("│ beta") })
+            #expect(running.model.historySearch?.selected?.entry == "alpine")
+
+            running.send("\(controlR)\r")
+            #expect(running.inputLine == "hs2> alpha")
+            #expect(running.model.historySearch == nil)
+
+            // The arrows carry on through history from what was found.
+            running.send(down)
+            #expect(running.inputLine == "hs2> beta")
+        }
+    }
+
+    @Test("^S searches forward from the oldest entry, beeps at the newest, and ^R turns back")
+    func searchForward() async throws {
+        try await RunningConsole.run { running in
+            running.send("one\rtwo\r\(controlS)")
+            #expect(running.inputLine == "fwd-i-search> Search history")
+            #expect(running.model.historySearch?.selected?.entry == "one")
+            running.send(controlS)
+            #expect(running.model.historySearch?.selected?.entry == "two")
+            running.send(controlS)
+            await waitUntil("the beep") { running.terminal.output.contains("\u{7}") }
+            running.send(controlR)
+            #expect(running.inputLine == "bck-i-search> Search history")
+            #expect(running.model.historySearch?.selected?.entry == "one")
+        }
+    }
+
+    @Test("Escape ends a search, putting back what was typed before it")
+    func cancelSearch() async throws {
+        try await RunningConsole.run { running in
+            running.send("one\rdraft\(controlR)o")
+            running.send(esc)
+            await waitUntil("the search to end") { running.model.historySearch == nil }
+            #expect(running.inputLine == "hs2> draft")
+        }
+    }
+
+    @Test("Other keys take the highlighted entry, then do what they usually do")
+    func otherKeysAccept() async throws {
+        try await RunningConsole.run { running in
+            running.send("one\r\(controlR)\u{1}X")
+            #expect(running.model.historySearch == nil)
+            #expect(running.model.editor.text == "Xone")
+        }
+    }
+
+    @Test("A search that finds nothing says so, and Return puts back what was typed before it")
+    func searchFindsNothing() async throws {
+        try await RunningConsole.run { running in
+            running.send("one\rdraft\(controlR)zz")
+            #expect(running.statusLine.contains("Nothing in history matches"))
+            #expect(!running.rows.contains { $0.contains("│") })
+            running.send("\r")
+            #expect(running.inputLine == "hs2> draft")
+        }
+    }
+
+    @Test("Searching with no history says there's nothing to search")
+    func searchWithoutHistory() async throws {
+        try await RunningConsole.run { running in
+            running.send(controlR)
+            #expect(running.statusLine.contains("Nothing's been evaluated yet"))
+        }
+    }
+
     @Test("Tab beeps when there's nothing to complete")
     func beeps() async throws {
         try await RunningConsole.run { running in

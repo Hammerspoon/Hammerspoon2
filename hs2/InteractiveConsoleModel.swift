@@ -50,6 +50,12 @@ nonisolated enum ConnectionEvent: Sendable {
     }
     /// Tab completion of the input line, and its menu
     let completion: JSCompletionSession
+    /// The search of the history that ^R or ^S started, while there is one
+    private(set) var historySearch: JSHistorySearch? {
+        didSet { onChange?() }
+    }
+    /// What's being searched for, typed into the input line in place of the input while searching
+    private(set) var searchQuery = LineEditor()
     /// Called after anything the console shows changes.
     var onChange: (() -> Void)?
     /// Called when Tab finds nothing to complete.
@@ -57,6 +63,8 @@ nonisolated enum ConnectionEvent: Sendable {
 
     private var nextLineID = 0
     private var history = JSInputHistory()
+    /// The input as it was before searching the history, which cancelling the search puts back
+    private var inputBeforeSearch = LineEditor()
     private let evaluate: Evaluator
     /// Submitted input waiting to be evaluated, in order.
     private let submissions: AsyncStream<String>
@@ -201,6 +209,62 @@ nonisolated enum ConnectionEvent: Sendable {
         if let entry = history.next() {
             editor = LineEditor(text: entry)
         }
+    }
+
+    // MARK: Searching history
+
+    /// Starts searching the history, or while searching, steps to the next match one way, as ^R
+    /// and ^S do. Each search starts with an empty query, matching everything.
+    /// - Parameter direction: Which way to search: backward for ^R, forward for ^S
+    func searchHistory(_ direction: JSHistorySearch.Direction) {
+        guard historySearch != nil else {
+            completion.cancel()
+            inputBeforeSearch = editor
+            searchQuery = LineEditor()
+            historySearch = JSHistorySearch(history: history.entries, direction: direction)
+            return
+        }
+        if historySearch?.step(direction) == false {
+            onBeep?()
+        }
+    }
+
+    /// Edits what's being searched for, as typing does while searching.
+    /// - Parameter edit: The change to make to the query
+    func editSearchQuery(_ edit: (inout LineEditor) -> Void) {
+        guard historySearch != nil else { return }
+        edit(&searchQuery)
+        historySearch?.setQuery(searchQuery.text)
+        onChange?()
+    }
+
+    /// Moves the search's highlight, as the arrow keys do while searching.
+    /// - Parameter change: What to do to the search
+    func moveSearchHighlight(_ change: (inout JSHistorySearch) -> Void) {
+        guard var search = historySearch else { return }
+        change(&search)
+        historySearch = search
+    }
+
+    /// Ends the search, putting the highlighted match in the input line without evaluating it, as
+    /// Return does while searching. Stepping through history with the arrows then carries on from
+    /// it. With nothing matching, the input is put back as it was.
+    func acceptHistorySearch() {
+        guard let search = historySearch else { return }
+        historySearch = nil
+        if let match = search.selected {
+            editor = LineEditor(text: match.entry)
+            history.show(match.historyIndex)
+        } else {
+            editor = inputBeforeSearch
+        }
+    }
+
+    /// Ends the search, putting the input back as it was before it, as Escape does while searching.
+    func cancelHistorySearch() {
+        guard historySearch != nil else { return }
+        historySearch = nil
+        editor = inputBeforeSearch
     }
 }
 

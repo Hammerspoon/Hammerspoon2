@@ -598,5 +598,112 @@ struct JSCompletionTests {
             history.add("two")
             #expect(history.previous() == "two")
         }
+
+        @Test("Showing an entry makes stepping carry on from it")
+        func showing() {
+            var history = JSInputHistory()
+            ["one", "two", "three"].forEach { history.add($0) }
+            history.show(1)
+            #expect(history.previous() == "one")
+            history.show(1)
+            #expect(history.next() == "three")
+        }
+    }
+
+    @Suite("Searching input history")
+    struct HistorySearchTests {
+        private let history = ["foo1", "bar", "foo2", "bar", "foo3"]
+
+        private func entries(_ search: JSHistorySearch) -> [String] {
+            search.matches.map(\.entry)
+        }
+
+        @Test("An empty query matches each entry once, by when it was last submitted")
+        func emptyQuery() {
+            let search = JSHistorySearch(history: history, direction: .backward)
+            #expect(entries(search) == ["foo1", "foo2", "bar", "foo3"])
+            #expect(search.matches.map(\.historyIndex) == [0, 2, 3, 4])
+            #expect(search.matches.allSatisfy { $0.range.isEmpty })
+        }
+
+        @Test("Searching backward starts at the newest match, and forward at the oldest")
+        func startingPoint() {
+            var backward = JSHistorySearch(history: history, direction: .backward)
+            backward.setQuery("foo")
+            #expect(backward.selected?.entry == "foo3")
+            var forward = JSHistorySearch(history: history, direction: .forward)
+            forward.setQuery("foo")
+            #expect(forward.selected?.entry == "foo1")
+        }
+
+        @Test("Matches ignore case, and say where the query is")
+        func ranges() {
+            var search = JSHistorySearch(history: ["hs.alert('Hi')", "x"], direction: .backward)
+            search.setQuery("ALERT")
+            #expect(search.matches.map(\.entry) == ["hs.alert('Hi')"])
+            #expect(search.matches.first?.range == 3..<8)
+        }
+
+        @Test("Stepping moves a match at a time, stops at the ends, and changes direction")
+        func stepping() {
+            var search = JSHistorySearch(history: history, direction: .backward)
+            search.setQuery("foo")
+            let steps = [search.step(.backward)]
+            #expect(search.selected?.entry == "foo2")
+            let moreSteps = [search.step(.backward), search.step(.backward)]
+            #expect(steps + moreSteps == [true, true, false])
+            #expect(search.selected?.entry == "foo1")
+            let forward = search.step(.forward)
+            #expect(forward)
+            #expect(search.direction == .forward)
+            #expect(search.selected?.entry == "foo2")
+        }
+
+        @Test("A changed query finds the nearest match from the last one, in the search's direction")
+        func refining() {
+            var search = JSHistorySearch(history: history, direction: .backward)
+            search.setQuery("f")
+            search.step(.backward)
+            #expect(search.selected?.entry == "foo2")
+            // foo3 is newer, so foo2 is still the nearest going backward.
+            search.setQuery("foo")
+            #expect(search.selected?.entry == "foo2")
+            // Nothing older matches, so it's the nearest the other way.
+            search.setQuery("3")
+            #expect(search.selected?.entry == "foo3")
+        }
+
+        @Test("Narrowing the query and widening it again keeps the same entry highlighted")
+        func narrowingThenWidening() {
+            var search = JSHistorySearch(history: ["ab", "ax"], direction: .backward)
+            search.setQuery("ab")
+            #expect(search.selected?.entry == "ab")
+            search.setQuery("a")
+            #expect(search.selected?.entry == "ab")
+        }
+
+        @Test("Nothing highlighted when nothing matches")
+        func noMatches() {
+            var search = JSHistorySearch(history: history, direction: .backward)
+            search.setQuery("zzz")
+            #expect(search.matches.isEmpty)
+            #expect(search.selected == nil)
+            let stepped = search.step(.backward)
+            #expect(!stepped)
+            #expect(search.hasHistory)
+            #expect(!JSHistorySearch(history: [], direction: .forward).hasHistory)
+        }
+
+        @Test("The highlight moves within the matches")
+        func movingHighlight() {
+            var search = JSHistorySearch(history: history, direction: .backward)
+            search.moveHighlight(by: -10)
+            #expect(search.selected?.entry == "foo1")
+            search.highlightLast()
+            #expect(search.selected?.entry == "foo3")
+            search.highlightFirst()
+            search.moveHighlight(by: 1)
+            #expect(search.selected?.entry == "foo2")
+        }
     }
 }
