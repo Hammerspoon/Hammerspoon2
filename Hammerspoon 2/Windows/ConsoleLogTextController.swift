@@ -24,7 +24,8 @@ final class ConsoleLogTextController: NSObject {
     private let logScrollView = ConsoleLogScrollView()
     private let textView = ConsoleLogNSTextView(usingTextLayoutManager: false)
 
-    /// A line of the text view's text, i.e. one entry and its trailing newline
+    /// A line of the text view's text, i.e. one entry and its trailing newline, plus its thumbnail
+    /// (and another newline) if it has one
     private struct RenderedLine {
         let sequence: UInt64
         /// In UTF-16 code units, as NSString ranges count
@@ -205,14 +206,36 @@ final class ConsoleLogTextController: NSObject {
         var lines: [RenderedLine] = []
         lines.reserveCapacity(entries.count)
         for entry in entries {
-            let line = format.line(for: entry) + "\n"
-            text.append(NSAttributedString(string: line, attributes: [
+            let line = NSMutableAttributedString(string: format.line(for: entry) + "\n", attributes: [
                 .font: ConsoleLogFormat.font,
                 .foregroundColor: ConsoleLogFormat.color(for: entry.logType),
-            ]))
-            lines.append(RenderedLine(sequence: entry.sequence, length: line.utf16.count))
+            ])
+            if let thumbnail = entry.imagePNG.flatMap(Self.thumbnail(fromPNG:)) {
+                line.append(NSAttributedString(attachment: thumbnail))
+                line.append(NSAttributedString(string: "\n", attributes: [.font: ConsoleLogFormat.font]))
+            }
+            text.append(line)
+            lines.append(RenderedLine(sequence: entry.sequence, length: line.length))
         }
         return (text, lines)
+    }
+
+    /// The most points across or down the log shows a thumbnail
+    static let maxThumbnailPoints: CGFloat = 64
+
+    /// Makes an attachment showing a thumbnail, at most `maxThumbnailPoints` across or down
+    /// - Parameter data: The thumbnail as PNG
+    /// - Returns: The attachment, or nil if `data` isn't an image
+    private static func thumbnail(fromPNG data: Data) -> NSTextAttachment? {
+        guard let image = NSImage(data: data),
+              let pixels = image.representations.first.map({ NSSize(width: $0.pixelsWide, height: $0.pixelsHigh) }),
+              pixels.width > 0, pixels.height > 0 else { return nil }
+        // Thumbnails have 2 pixels per point, so they're sharp on Retina displays.
+        let scale = min(1 / HSImage.thumbnailPixelsPerPoint, maxThumbnailPoints / max(pixels.width, pixels.height))
+        image.size = NSSize(width: pixels.width * scale, height: pixels.height * scale)
+        let attachment = NSTextAttachment()
+        attachment.image = image
+        return attachment
     }
 
     /// Where a location in the text ends up once `deletions` are deleted

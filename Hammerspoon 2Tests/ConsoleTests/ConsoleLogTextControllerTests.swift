@@ -130,6 +130,36 @@ struct ConsoleLogTextControllerTests {
         #expect(text == expectedText([a, b, c]))
     }
 
+    @Test("An entry's thumbnail is shown beneath it, and removing the entry keeps later selections")
+    func thumbnails() throws {
+        let image = NSImage(size: NSSize(width: 200, height: 100), flipped: false) { rect in
+            NSColor.green.setFill()
+            rect.fill()
+            return true
+        }
+        let png = try #require(HSImage(image: image).thumbnailPNGData(maxPixelSize: 128))
+        var a = entry(1, "alpha")
+        a.imagePNG = png
+        let b = entry(2, "bravo"), c = entry(3, "charlie")
+        show([a, b])
+
+        // The thumbnail's attachment character, and its own line, follow the entry's line
+        #expect(text == format.line(for: a) + "\n\u{FFFC}\n" + expectedText([b]))
+        let storage = try #require(controller.logTextView.textStorage)
+        let attachmentLocation = (text as NSString).range(of: "\u{FFFC}").location
+        let attachment = try #require(storage.attribute(.attachment, at: attachmentLocation,
+                                                        effectiveRange: nil) as? NSTextAttachment)
+        // 128x64 pixels, shown at 2 pixels per point
+        #expect(attachment.image?.size == NSSize(width: 64, height: 32))
+
+        try select(from: "rav", in: b, to: "rav", in: b)
+        let before = selectedText
+        show([b, c])
+
+        #expect(text == expectedText([b, c]))
+        #expect(selectedText == before)
+    }
+
     @Test("Clearing every entry empties the text")
     func clearing() {
         let a = entry(1, "alpha"), b = entry(2, "bravo")

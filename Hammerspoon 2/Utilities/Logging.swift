@@ -21,6 +21,8 @@ struct HammerspoonLogEntry: Identifiable, Equatable, Hashable {
     let sequence: UInt64
     let logType: HammerspoonLogType
     let msg: String
+    /// A PNG thumbnail to show beneath the message, e.g. when the Console evaluates an image
+    var imagePNG: Data?
 
     var levelString: String {
         return self.logType.asString
@@ -65,13 +67,14 @@ final class HammerspoonLog {
         level == .Garbage ? Self.garbageBufferCapacity : SettingsManager.shared.consoleHistoryLength
     }
 
-    func log(_ level: HammerspoonLogType, _ msg: String) {
+    func log(_ level: HammerspoonLogType, _ msg: String, imagePNG: Data? = nil) {
         sequenceCounter += 1
         latestSequence = sequenceCounter
 
         // Mutated in place through the dictionary's default subscript, rather than copied out and
         // written back, which would copy the whole buffer on every call.
-        buffers[level, default: []].append(HammerspoonLogEntry(sequence: sequenceCounter, logType: level, msg: msg))
+        buffers[level, default: []].append(HammerspoonLogEntry(sequence: sequenceCounter, logType: level, msg: msg,
+                                                                imagePNG: imagePNG))
 
         let cap = capacity(for: level)
         if let count = buffers[level]?.count, count > cap {
@@ -96,9 +99,9 @@ final class HammerspoonLog {
 }
 
 @_documentation(visibility: private)
-nonisolated func AKLog(_ level: HammerspoonLogType, _ msg: String) {
+nonisolated func AKLog(_ level: HammerspoonLogType, _ msg: String, imagePNG: Data? = nil) {
     Task { @MainActor in
-        HammerspoonLog.shared.log(level, msg)
+        HammerspoonLog.shared.log(level, msg, imagePNG: imagePNG)
     }
 }
 
@@ -127,9 +130,9 @@ nonisolated func AKDebug(_ msg: String) {
 }
 
 @_documentation(visibility: private)
-nonisolated func AKConsole(_ msg: String) {
+nonisolated func AKConsole(_ msg: String, imagePNG: Data? = nil) {
     Logger.Hammerspoon.info("JS Console: \(msg)")
-    AKLog(.Console, msg)
+    AKLog(.Console, msg, imagePNG: imagePNG)
 }
 
 @_documentation(visibility: private)
