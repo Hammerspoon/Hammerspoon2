@@ -26,7 +26,7 @@ class AppDelegate: NSObject, NSApplicationDelegate {
         AXSelfRequestGuard.install()
         // Before anything posts a notification, and before launching finishes
         UserNotificationRouter.shared.install()
-        ConsoleCompletionEngine.shared.prewarm()
+        ConsoleCompletionEngine.prewarm()
         // Looks for crashes in the background and doesn't hold up startup. Crashes are only marked
         // as seen once they've been offered, so if the config crashes the app before then, they're
         // offered again next time.
