@@ -64,12 +64,10 @@ struct ConsoleView: View {
     @State private var settingsManager = SettingsManager.shared
 
     @State var evalString: String = ""
-    @State var evalHistory: [String] = []
-    @State var evalIndex: Int = -1
+    @State var history = JSInputHistory()
 
-    /// Non-nil while a completion session is active (user keeps pressing Tab).
-    @State var activeCompletion: ConsoleCompletionEngine.Result?
-    @State var completionCycleIndex: Int = 0
+    /// Turns Tab presses into completions, shared with hs2's interactive mode.
+    @State var completion = JSCompletionSession(engine: ConsoleCompletionEngine.shared)
     @State var textSelection: TextSelection?
 
     @State var searchString: String = ""
@@ -103,18 +101,8 @@ struct ConsoleView: View {
     }
 
     fileprivate func handleUpArrow() -> KeyPress.Result {
-        guard !evalHistory.isEmpty else { return .ignored }
-        switch evalIndex {
-        case -1:
-            // Start walking up the history
-            evalIndex = evalHistory.count - 1
-        case 0:
-            // We can go no further, evalIndex has taken us to the start of history
-            return .ignored
-        default:
-            evalIndex -= 1
-        }
-        evalString = evalHistory[evalIndex]
+        guard let entry = history.previous() else { return .ignored }
+        evalString = entry
         // The system's default up-arrow action (move cursor to start) fires before this
         // handler runs. Override it by explicitly placing the cursor at the end.
         textSelection = TextSelection(range: evalString.endIndex..<evalString.endIndex)
@@ -122,80 +110,98 @@ struct ConsoleView: View {
     }
 
     fileprivate func handleDownArrow() -> KeyPress.Result {
-        switch evalIndex {
-        case -1:
-            // We're not in history yet, pressing down here has no effect
-            return .ignored
-        case evalHistory.count - 1:
-            // We've reached the end of history, return to emptiness
-            evalString = ""
-            evalIndex = -1
-            textSelection = nil
-            return .handled
-        default:
-            evalIndex += 1
-        }
-        evalString = evalHistory[evalIndex]
-        textSelection = TextSelection(range: evalString.endIndex..<evalString.endIndex)
+        guard let entry = history.next() else { return .ignored }
+        evalString = entry
+        textSelection = entry.isEmpty ? nil : TextSelection(range: evalString.endIndex..<evalString.endIndex)
         return .handled
     }
 
-    /// If `evalString` contains a call with parameters starting at `completionOffset`,
-    /// selects the first parameter so the user can immediately type its value.
-    /// Always writes to `textSelection` — sets nil when there is no parameter to select,
-    /// which causes the cursor to move to the end of the new text.
-    private func selectFirstParam(completionOffset: Int) {
-        let s = evalString
-        guard completionOffset < s.count,
-              let openParen = s[s.index(s.startIndex, offsetBy: completionOffset)...].firstIndex(of: "(")
-        else { textSelection = nil; return }
-        let afterOpen = s.index(after: openParen)
-        // Empty parens — nothing to select, move cursor to end.
-        guard afterOpen < s.endIndex, s[afterOpen] != ")" else { textSelection = nil; return }
-        let end = s[afterOpen...].firstIndex(where: { $0 == "," || $0 == ")" }) ?? s.endIndex
-        textSelection = TextSelection(range: afterOpen..<end)
+    /// The input field, for completion to edit
+    private var completionField: JSCompletionField {
+        JSCompletionField(text: { evalString }, apply: apply)
     }
 
-    fileprivate func handleTab() -> KeyPress.Result {
-        if let active = activeCompletion {
-            // Subsequent Tab presses cycle through the candidate list.
-            completionCycleIndex = (completionCycleIndex + 1) % active.candidates.count
-            evalString = active.inputPrefix + active.prefix + active.candidates[completionCycleIndex].completion
-            selectFirstParam(completionOffset: active.inputPrefix.count + active.prefix.count)
-            return .handled
-        }
-
-        guard let result = ConsoleCompletionEngine.shared.complete(input: evalString) else {
+    /// Edits the input as completion says to.
+    private func apply(_ edit: JSCompletionEdit) {
+        switch edit {
+        case .none:
             NSSound.beep()
-            return .handled
+        case .ignored:
+            break
+        case .complete(let text, let selection):
+            evalString = text
+            // Selecting the first parameter lets the user type its value straight away;
+            // with no parameter to select, nil moves the cursor to the end.
+            textSelection = selection.map { range in
+                let start = text.index(text.startIndex, offsetBy: range.lowerBound)
+                let end = text.index(text.startIndex, offsetBy: range.upperBound)
+                return TextSelection(range: start..<end)
+            }
+        case .showMenu(let text):
+            evalString = text
+            textSelection = nil   // move cursor to end
         }
+    }
 
-        if result.isUnique {
-            evalString = result.inputPrefix + result.prefix + result.candidates[0].completion
-            selectFirstParam(completionOffset: result.inputPrefix.count + result.prefix.count)
-            // No cycling state needed for a unique match.
-            return .handled
+    /// Handles the keys that work the completion menu while it's open: the arrows, PgUp, PgDn, Home
+    /// and End move its highlight, Return accepts, and Escape closes it. Keys that move the cursor close it too,
+    /// since completions go at the end.
+    fileprivate func handleCompletionMenuKey(_ press: KeyPress) -> KeyPress.Result {
+        guard completion.menu != nil else {
+            // A completion could still be being worked out.
+            if press.key == .escape { completion.cancel() }
+            return .ignored
         }
-
-        // Multiple candidates: fill to the longest common prefix and print all options.
-        let lcp = result.longestCommonPrefix
-        evalString = result.inputPrefix + result.prefix + lcp
-        textSelection = nil   // move cursor to end
-
-        AKAutocomplete(result.displayString)
-
-        // Enter cycling state so the next Tab cycles through candidates.
-        activeCompletion = result
-        completionCycleIndex = -1
+        switch press.key {
+        case .upArrow:
+            completion.moveHighlight(by: -1)
+        case .downArrow:
+            completion.moveHighlight(by: 1)
+        case .pageUp:
+            completion.moveHighlight(by: 1 - ConsoleCompletionPopup.maxVisibleItems, wrapping: false)
+        case .pageDown:
+            completion.moveHighlight(by: ConsoleCompletionPopup.maxVisibleItems - 1, wrapping: false)
+        case .home:
+            completion.highlightFirst()
+        case .end:
+            completion.highlightLast()
+        case .return where !press.modifiers.contains(.option):
+            completion.accept(in: completionField)
+        case .escape:
+            completion.cancel()
+        default:
+            completion.cancel()
+            return .ignored
+        }
         return .handled
+    }
+
+    /// Whether a selection is just the cursor, at the end of the text
+    /// - Parameters:
+    ///   - selection: The selection. Nil puts the cursor at the end.
+    ///   - text: The text it's in
+    /// - Returns: Whether it's an empty selection at the end of `text`
+    static func isInsertionPoint(_ selection: TextSelection?, atEndOf text: String) -> Bool {
+        guard let selection else { return true }
+        guard case .selection(let range) = selection.indices else { return false }
+        return range.isEmpty && range.lowerBound == text.endIndex
+    }
+
+    /// How far across to put the completion menu, so its items line up under the name being
+    /// completed, as near as can be told without the text field's own layout.
+    private func completionPopupIndent(for menu: JSCompletionMenu) -> CGFloat {
+        let textBefore = String(evalString.prefix(menu.stemOffset))
+        // Text fields lay out in the system font. The field's text starts about 22 points in, and
+        // the popup's items about 10 points into it.
+        let width = (textBefore as NSString).size(withAttributes: [.font: NSFont.systemFont(ofSize: NSFont.systemFontSize)]).width
+        return max(min(width + 12, 400), 0)
     }
 
     fileprivate func handleSubmit() {
         // Echo the command
         AKInfo("> \(evalString)")
 
-        evalHistory.append(evalString)
-        evalIndex = -1
+        history.add(evalString)
         // Format with the same inspector console.log() uses, so results look the same either way.
         // undefined is skipped, as it's what statements and thrown exceptions evaluate to.
         if let result = JSEngine.shared.evalValue(evalString), !result.isUndefined {
@@ -223,35 +229,50 @@ struct ConsoleView: View {
                 .frame(width: 0, height: 0)
 
             ConsoleLogView(minimumLevel: minimumLogLevel, searchString: searchString)
+                // The completion menu goes just above the input field, over the bottom of the log.
+                .overlay(alignment: .bottomLeading) {
+                    if let menu = completion.menu {
+                        ConsoleCompletionPopup(menu: menu) { index in
+                            completion.accept(in: completionField, highlighting: index)
+                        }
+                        .padding(.leading, completionPopupIndent(for: menu))
+                    }
+                }
 
             TextField(">", text: $evalString, selection: $textSelection, prompt: Text("Javascript: >"), axis: .vertical)
                 .focused($evalFocused)
                 .padding()
+                .onKeyPress(keys: [.upArrow, .downArrow, .return, .escape, .leftArrow, .rightArrow,
+                                   .pageUp, .pageDown, .home, .end],
+                            phases: .down, action: handleCompletionMenuKey)
                 .onKeyPress(keys: [.upArrow], phases: .up, action: { _ in
-                    activeCompletion = nil
+                    // The menu used the arrow on its way down.
+                    guard completion.menu == nil else { return .handled }
                     return handleUpArrow()
                 })
                 .onKeyPress(keys: [.downArrow], phases: .up, action: { _ in
-                    activeCompletion = nil
+                    guard completion.menu == nil else { return .handled }
                     return handleDownArrow()
                 })
-                .onKeyPress(keys: [.tab], phases: .down, action: { _ in
-                    return handleTab()
+                // Shift-Tab can arrive as the backtab character rather than Tab with Shift.
+                .onKeyPress(keys: [.tab, KeyEquivalent("\u{19}")], phases: .down, action: { press in
+                    let isBackTab = press.key != .tab || press.modifiers.contains(.shift)
+                    // Shift-Tab with no menu moves the focus, as usual.
+                    return completion.pressTab(in: completionField, backwards: isBackTab) ? .handled : .ignored
                 })
                 .onChange(of: evalString) { _, newValue in
-                    // Any edit that isn't a completion or the LCP fill cancels the cycling session.
-                    if let active = activeCompletion {
-                        let isCandidate = active.candidates.contains(where: {
-                            active.inputPrefix + active.prefix + $0.completion == newValue
-                        })
-                        let isLCP = newValue == active.inputPrefix + active.prefix + active.longestCommonPrefix
-                        if !isCandidate && !isLCP {
-                            activeCompletion = nil
-                        }
+                    // The menu narrows to what's typed, or closes when the input no longer fits it.
+                    completion.inputDidChange(newValue)
+                }
+                .onChange(of: textSelection) { _, newValue in
+                    // Completions go at the end, so moving the cursor anywhere else, e.g. by
+                    // clicking or dragging in the field, closes the menu, as the arrow keys do.
+                    if !Self.isInsertionPoint(newValue, atEndOf: evalString) {
+                        completion.cancel()
                     }
                 }
                 .onSubmit {
-                    activeCompletion = nil
+                    completion.cancel()
                     handleSubmit()
                 }
         }

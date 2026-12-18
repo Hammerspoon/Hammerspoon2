@@ -135,12 +135,6 @@ nonisolated func AKConsole(_ msg: String, imagePNG: Data? = nil) {
     AKLog(.Console, msg, imagePNG: imagePNG)
 }
 
-@_documentation(visibility: private)
-func AKAutocomplete(_ msg: String) {
-    // NOTE: This does not pass into Logger, there's really no need
-    AKLog(.Autocomplete, msg)
-}
-
 /// Lock-free, thread-agnostic gate for `AKGarbage`. `AKGarbage` is called from
 /// arbitrary threads/actors (including deinits of non-MainActor types) on some
 /// hot paths, so checking whether garbage logging is enabled must not require

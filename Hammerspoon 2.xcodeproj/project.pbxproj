@@ -129,6 +129,7 @@
 			membershipExceptions = (
 				Utilities/APICompletionData.swift,
 				Utilities/LoggingLevels.swift,
+				Windows/JSCompletion.swift,
 			);
 			target = 4FE4C0032F00000000000003 /* hs2 */;
 		};

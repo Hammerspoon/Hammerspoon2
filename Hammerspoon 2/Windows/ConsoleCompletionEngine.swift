@@ -5,84 +5,27 @@
 
 import Foundation
 
-/// Tab-completion engine for the Console input field.
-///
-/// ## Completion strategy
-///
-/// | Input shape                    | Strategy                                          |
-/// |-------------------------------|---------------------------------------------------|
-/// | `hs.`                         | api.json members and sub-modules of `hs`          |
-/// | `hs.screen.`                  | api.json module-level items for `hs.screen`       |
-/// | `hs.screen.primary().`        | api.json return-type lookup → HSScreen instances  |
-/// | `hs.screen.primary().next().` | No completion (nested call, too risky)            |
-///
-/// ## Formatting
-///
-/// Completions are formatted using api.json metadata:
-/// - Properties → bare name (e.g. `frame`)
-/// - 0-param methods → `name()` (e.g. `all()`)
-/// - N-param methods → `name(p1, p2, …)` (e.g. `setMode(width, height, scale, frequency)`)
-@MainActor final class ConsoleCompletionEngine {
+/// The Console's tab-completion engine: the shared `JSCompletionEngine`, inspecting live objects
+/// in this process's JavaScript engine.
+@MainActor enum ConsoleCompletionEngine {
+    static let shared = JSCompletionEngine(reflector: InProcessCompletionReflector())
 
-    static let shared = ConsoleCompletionEngine()
-    private init() {}
-
-    // MARK: - Result type
-
-    struct Result {
-        // swiftlint:disable:next nesting
-        struct Candidate {
-            /// Bare name, used for stem filtering and LCP computation.
-            let name: String
-            /// What gets inserted into the input field.
-            let completion: String
-        }
-
-        /// Text that precedes the expression being completed (e.g. `"var x = "`).
-        /// Must be prepended when writing back to the input field.
-        let inputPrefix: String
-        /// The object expression plus a trailing dot (e.g. `"hs.screen."`).
-        let prefix: String
-        let stem: String
-        let candidates: [Candidate]
-
-        var isUnique: Bool { candidates.count == 1 }
-
-        /// Longest common prefix across all candidate *names* (always ≥ stem).
-        var longestCommonPrefix: String {
-            guard let first = candidates.first else { return stem }
-            var lcp = first.name
-            for c in candidates.dropFirst() {
-                while !c.name.hasPrefix(lcp) { lcp = String(lcp.dropLast()) }
-                if lcp.isEmpty { break }
-            }
-            return lcp
-        }
-
-        /// Space-separated list of completions, suitable for printing to the console.
-        var displayString: String {
-            candidates.map(\.completion).joined(separator: "  ")
-        }
-    }
-
-    // MARK: - Startup
-
-    /// Loads api.json on a background thread and stores the result.
-    /// Call once at startup so the first Tab press never blocks the main thread.
-    func prewarm() {
+    /// Loads api.json in the background, so the first Tab press never blocks the main thread.
+    /// Call once at startup.
+    static func prewarm() {
         Task { await load() }
     }
 
-    /// Loads api.json off the main actor and stores the result, returning once it's in place.
-    func load() async {
-        apiData = await ConsoleCompletionEngine.loadFromDisk()
+    /// Loads api.json off the main actor, returning once the engine has it.
+    static func load() async {
+        guard let url = apiJSONURL() else { return }
+        shared.apiData = await APICompletionData.load(from: url)
     }
 
-    /// Reads and parses api.json. `@concurrent nonisolated` so it may run on any thread.
-    @concurrent
-    nonisolated private static func loadFromDisk() async -> APICompletionData? {
+    /// Where api.json is: in the app bundle, or for development builds, in the source tree.
+    private static func apiJSONURL() -> URL? {
         if let url = Bundle.main.url(forResource: "api", withExtension: "json") {
-            return APICompletionData(url: url)
+            return url
         }
         // Dev fallback: walk up from the bundle to find docs/api.json in the source tree.
         var dir = URL(fileURLWithPath: Bundle.main.bundlePath)
@@ -90,255 +33,18 @@ import Foundation
             dir = dir.deletingLastPathComponent()
             let candidate = dir.appendingPathComponent("docs/api.json")
             if FileManager.default.fileExists(atPath: candidate.path) {
-                return APICompletionData(url: candidate)
+                return candidate
             }
         }
         return nil
     }
+}
 
-    // MARK: - API data
-
-    private(set) var apiData: APICompletionData?
-
-    // MARK: - Entry point
-
-    /// Returns a `Result` for `input`, or `nil` if no completion can be offered.
-    func complete(input: String) -> Result? {
-        guard let dotIdx = input.lastIndex(of: ".") else {
-            return completeGlobalVariable(input: input)
-        }
-
-        let stem = String(input[input.index(after: dotIdx)...])
-
-        // Extract only the expression fragment that ends at the last dot.
-        // Walk backward to find the first character that cannot be part of an
-        // expression chain (letter, digit, _, ., (, )) — everything after that
-        // separator is the object expression. This lets completion work when the
-        // input field contains a larger statement like "var x = hs.screen.pri".
-        let beforeDot = String(input[input.startIndex..<dotIdx])
-        let isExprChar: (Character) -> Bool = {
-            $0.isLetter || $0.isNumber || $0 == "_" || $0 == "." || $0 == "(" || $0 == ")"
-        }
-        let objectExpr: String
-        let inputPrefix: String
-        if let lastSep = beforeDot.lastIndex(where: { !isExprChar($0) }) {
-            inputPrefix = String(beforeDot[...lastSep])
-            objectExpr = String(beforeDot[beforeDot.index(after: lastSep)...])
-        } else {
-            inputPrefix = ""
-            objectExpr = beforeDot
-        }
-
-        // Stem must look like a partial identifier — no brackets.
-        guard !stem.contains("("), !stem.contains(")") else { return nil }
-        guard !objectExpr.isEmpty else { return nil }
-
-        if !objectExpr.contains("(") {
-            // Pure property chain: `hs.screen` etc.
-            return completePropertyChain(objectExpr: objectExpr, stem: stem, inputPrefix: inputPrefix)
-        } else if objectExpr.hasSuffix("()") {
-            // Ends with a single no-argument call: `hs.screen.primary()`
-            let calleeExpr = String(objectExpr.dropLast(2))
-            if !calleeExpr.contains("(") {
-                // Callee is itself a pure property chain — safe to look up statically.
-                return completeAfterCall(calleeExpr: calleeExpr,
-                                         objectExpr: objectExpr,
-                                         stem: stem,
-                                         inputPrefix: inputPrefix)
-            }
-        }
-        // Nested calls, calls with arguments, etc. — don't complete.
-        return nil
-    }
-
-    // MARK: - Completion strategies
-
-    /// Handles bare identifier input with no dot (e.g. `"scr"` → `"screen"`).
-    ///
-    /// Enumerates user-defined globals in the JS context and filters by stem.
-    private func completeGlobalVariable(input: String) -> Result? {
-        let isIdentChar: (Character) -> Bool = { $0.isLetter || $0.isNumber || $0 == "_" }
-        let stem: String
-        let inputPrefix: String
-        if let lastSep = input.lastIndex(where: { !isIdentChar($0) }) {
-            inputPrefix = String(input[...lastSep])
-            stem = String(input[input.index(after: lastSep)...])
-        } else {
-            inputPrefix = ""
-            stem = input
-        }
-        // Always include "hs" — it may not be enumerable on globalThis.
-        var names = (reflectedGlobalNames() ?? []).filter { !$0.hasPrefix("_jsCoreExtras") }
-        if !names.contains("hs") { names.insert("hs", at: 0) }
-        let candidates = names.compactMap { name -> Result.Candidate? in
-            guard stem.isEmpty || name.range(of: stem, options: [.caseInsensitive, .anchored]) != nil else { return nil }
-            return Result.Candidate(name: name, completion: name)
-        }
-        guard !candidates.isEmpty else { return nil }
-        return Result(inputPrefix: inputPrefix, prefix: "", stem: stem, candidates: candidates)
-    }
-
-    /// Handles pure property chains (no `()` in the expression).
-    ///
-    /// Uses api.json for known modules (authoritative, no prototype noise).
-    /// Falls back to JS reflection for anything else (e.g. a user variable holding an HS object).
-    private func completePropertyChain(objectExpr: String, stem: String, inputPrefix: String) -> Result? {
-        // api.json path — preferred. A module's own members plus its sub-modules
-        // (e.g. `hs.` offers both `reload()` and `screen.`).
-        if let apiData, apiData.moduleNames.contains(objectExpr) {
-            let subModules = apiData.subModuleNames(of: objectExpr)
-                .filter { stem.isEmpty || $0.range(of: stem, options: [.caseInsensitive, .anchored]) != nil }
-                .map { Result.Candidate(name: $0, completion: $0 + ".") }
-            let members = candidates(from: apiData.moduleItems[objectExpr] ?? [], stem: stem)
-            // Loaded Spoons are attached to hs.spoons at runtime, so api.json can't list them.
-            let spoons = objectExpr == "hs.spoons" ? loadedSpoonNames()
-                .filter { stem.isEmpty || $0.range(of: stem, options: [.caseInsensitive, .anchored]) != nil }
-                .map { Result.Candidate(name: $0, completion: $0 + ".") } : []
-            let candidates = (members + subModules + spoons).sorted { $0.name < $1.name }
-            if !candidates.isEmpty {
-                return Result(inputPrefix: inputPrefix, prefix: objectExpr + ".", stem: stem, candidates: candidates)
-            }
-        }
-
-        // If the expression evaluates to a known HS type, use api.json for proper formatting.
-        if let typeName = reflectedTypeName(of: objectExpr),
-           let items = apiData?.instanceItems[typeName] {
-            let candidates = candidates(from: items, stem: stem)
-            if !candidates.isEmpty {
-                return Result(inputPrefix: inputPrefix, prefix: objectExpr + ".", stem: stem, candidates: candidates)
-            }
-        }
-
-        // JS reflection fallback for objects api.json doesn't describe.
-        guard let names = reflectedNames(of: objectExpr) else { return nil }
-        let candidates = names.compactMap { name -> Result.Candidate? in
-            guard stem.isEmpty || name.range(of: stem, options: [.caseInsensitive, .anchored]) != nil else { return nil }
-            // If this name is itself a known module, append "." so the user lands
-            // directly in module-completion on the next Tab press.
-            let isModule = apiData?.moduleNames.contains(objectExpr + "." + name) ?? false
-            return Result.Candidate(name: name, completion: isModule ? name + "." : name)
-        }
-        guard !candidates.isEmpty else { return nil }
-        return Result(inputPrefix: inputPrefix, prefix: objectExpr + ".", stem: stem, candidates: candidates)
-    }
-
-    /// Handles a single no-argument call at the end, e.g. `hs.screen.primary()`.
-    ///
-    /// Looks up the method's return type in api.json, then returns the instance-level
-    /// items for that type.  Never evaluates JavaScript.
-    private func completeAfterCall(calleeExpr: String,
-                                   objectExpr: String,
-                                   stem: String,
-                                   inputPrefix: String) -> Result? {
-        // calleeExpr: "hs.screen.primary" → split into module + method
-        guard let dotIdx = calleeExpr.lastIndex(of: ".") else { return nil }
-        let moduleName = String(calleeExpr[calleeExpr.startIndex..<dotIdx])
-        let methodName = String(calleeExpr[calleeExpr.index(after: dotIdx)...])
-
-        let lookupKey = "\(moduleName).\(methodName)"
-        guard let returnType = apiData?.returnTypes[lookupKey],
-              let items = apiData?.instanceItems[returnType] else { return nil }
-
-        let candidates = candidates(from: items, stem: stem)
-        guard !candidates.isEmpty else { return nil }
-        return Result(inputPrefix: inputPrefix, prefix: objectExpr + ".", stem: stem, candidates: candidates)
-    }
-
-    // MARK: - Helpers
-
-    private func candidates(from items: [APICompletionItem],
-                            stem: String) -> [Result.Candidate] {
-        items
-            .filter { stem.isEmpty || $0.name.range(of: stem, options: [.caseInsensitive, .anchored]) != nil }
-            .sorted { $0.name < $1.name }
-            .map { Result.Candidate(name: $0.name, completion: $0.formattedCompletion) }
-    }
-
-    // MARK: - JS reflection
-
-    /// Returns the `typeName` property of the evaluated expression, or `nil` if unavailable.
-    /// Returns the name wrapped in a single-element array so JSEngine.eval handles it correctly
-    /// (scalar JS return values are not reliably bridged to Swift — arrays always are).
-    private func reflectedTypeName(of expression: String) -> String? {
-        let js = """
-        (function() {
-            try {
-                var obj = \(expression);
-                if (obj === null || obj === undefined) return [];
-                var t = obj.typeName;
-                return (typeof t === 'string' && t.length > 0) ? [t] : [];
-            } catch (e) {
-                return [];
-            }
-        })()
-        """
-        guard let raw = JSEngine.shared.eval(js),
-              let array = raw as? [Any],
-              let first = array.first else { return nil }
-        return first as? String
-    }
-
-    /// Names of the Spoons currently loaded onto `hs.spoons`.
-    private func loadedSpoonNames() -> [String] {
-        guard let raw = JSEngine.shared.eval(APICompletionData.loadedSpoonNamesJS),
-              let json = raw as? String,
-              let data = json.data(using: .utf8),
-              let names = try? JSONSerialization.jsonObject(with: data) as? [String] else { return [] }
-        return names
-    }
-
-    /// Returns user-defined global variable names from the JS context.
-    private func reflectedGlobalNames() -> [String]? {
-        let js = """
-        (function() {
-            try {
-                var builtins = new Set(['undefined','NaN','Infinity','eval','isFinite','isNaN',
-                    'parseFloat','parseInt','decodeURI','decodeURIComponent','encodeURI',
-                    'encodeURIComponent','Object','Function','Array','String','Number',
-                    'Boolean','Symbol','BigInt','Date','RegExp','Error','EvalError',
-                    'RangeError','ReferenceError','SyntaxError','TypeError','URIError',
-                    'Map','Set','WeakMap','WeakSet','WeakRef','Promise','Proxy','Reflect',
-                    'JSON','Math','Intl','ArrayBuffer','DataView','console','globalThis']);
-                return Object.keys(globalThis).filter(function(n) {
-                    return !builtins.has(n) && n.indexOf('__') !== 0;
-                }).sort();
-            } catch(e) { return []; }
-        })()
-        """
-        guard let raw = JSEngine.shared.eval(js),
-              let array = raw as? [Any] else { return nil }
-        let names = array.compactMap { $0 as? String }
-        return names.isEmpty ? nil : names
-    }
-
-    private func reflectedNames(of expression: String) -> [String]? {
-        let js = """
-        (function() {
-            try {
-                var obj = \(expression);
-                if (obj === null || obj === undefined) return [];
-                var seen = Object.create(null);
-                var cur = obj;
-                while (cur !== null && cur !== undefined) {
-                    Object.getOwnPropertyNames(cur).forEach(function(n) { seen[n] = true; });
-                    var proto = Object.getPrototypeOf(cur);
-                    if (!proto || proto === cur) break;
-                    cur = proto;
-                }
-                return Object.keys(seen).filter(function(n) {
-                    return typeof n === 'string'
-                        && n.indexOf('__') !== 0
-                        && n !== 'constructor'
-                        && n !== 'typeName';
-                }).sort();
-            } catch (e) {
-                return [];
-            }
-        })()
-        """
-        guard let raw = JSEngine.shared.eval(js),
-              let array = raw as? [Any] else { return nil }
-        let names = array.compactMap { $0 as? String }
-        return names.isEmpty ? nil : names
+/// Evaluates completion's JavaScript in this process's JavaScript engine.
+@MainActor struct InProcessCompletionReflector: JSCompletionReflecting {
+    func strings(evaluating javaScript: String) async -> [String]? {
+        // Arrays bridge reliably to Swift, which is why the reflection JavaScript returns them.
+        guard let array = JSEngine.shared.eval(javaScript) as? [Any] else { return nil }
+        return array.compactMap { $0 as? String }
     }
 }

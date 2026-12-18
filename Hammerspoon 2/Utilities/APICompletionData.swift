@@ -2,7 +2,8 @@
 //  APICompletionData.swift
 //  Hammerspoon 2
 //
-//  Shared by the Console (ConsoleCompletionEngine) and the hs2 REPL (CompletionTable).
+//  What Tab completion (JSCompletionEngine) knows from api.json. Compiled into both
+//  Hammerspoon 2, for the Console, and hs2.
 //
 
 import Foundation
@@ -39,6 +40,14 @@ nonisolated struct APICompletionData: Sendable {
     init?(url: URL) {
         guard let data = try? Data(contentsOf: url) else { return nil }
         self.init(data: data)
+    }
+
+    /// Reads and parses api.json, off the caller's actor.
+    /// - Parameter url: Where api.json is
+    /// - Returns: The parsed data, or nil if it couldn't be read or parsed
+    @concurrent
+    static func load(from url: URL) async -> APICompletionData? {
+        APICompletionData(url: url)
     }
 
     init?(data: Data) {
@@ -87,7 +96,7 @@ nonisolated struct APICompletionData: Sendable {
         self.returnTypes = retTypes
     }
 
-    /// JavaScript that evaluates to a JSON array of the Spoons loaded onto `hs.spoons`.
+    /// JavaScript that evaluates to an array of the names of the Spoons loaded onto `hs.spoons`.
     ///
     /// They're attached at runtime, so api.json can't list them. They're the namespace's only
     /// own object-valued properties; its functions (`use`, `load`, …) come from api.json.
@@ -96,9 +105,9 @@ nonisolated struct APICompletionData: Sendable {
     /// left out: completion always inserts after `hs.spoons.`, and `hs.spoons.My-Spoon` isn't valid.
     /// So are names starting with `_`, which are private.
     static let loadedSpoonNamesJS = """
-        (function(){try{var s=hs.spoons;return JSON.stringify(Object.keys(s).filter(function(k){\
-        return /^[A-Za-z$][A-Za-z0-9_$]*$/.test(k)&&typeof s[k]==='object'&&s[k]!==null}))}\
-        catch(e){return '[]'}})()
+        (function(){try{var s=hs.spoons;return Object.keys(s).filter(function(k){\
+        return /^[A-Za-z$][A-Za-z0-9_$]*$/.test(k)&&typeof s[k]==='object'&&s[k]!==null})}\
+        catch(e){return []}})()
         """
 
     /// Names of the modules directly below `moduleName` (e.g. `"hs"` → `["screen", "window", …]`).
