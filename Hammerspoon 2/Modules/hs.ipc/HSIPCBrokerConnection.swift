@@ -4,6 +4,7 @@
 //
 
 import Foundation
+import JavaScriptCore
 import Observation
 import ServiceManagement
 import XPC
@@ -340,8 +341,9 @@ final class HSIPCBrokerConnection {
     private func handle(_ message: HSIPCBrokerToHost) -> (any Encodable & Sendable)? {
         switch message {
         case .evaluate(let code):
-            let (result, isError) = Self.evalJS(code)
-            return HSIPCEvaluationReply(result: result, isError: isError)
+            let evaluation = Self.evalJS(code)
+            return HSIPCEvaluationReply(result: evaluation.result, isError: evaluation.isError,
+                                        imagePNG: evaluation.imagePNG)
         case .setMinimumLogLevel(let level):
             hasReceivedLogLevelUpdate = true
             setMinLogLevel(level)
@@ -358,7 +360,19 @@ final class HSIPCBrokerConnection {
         }
     }
 
-    private static func evalJS(_ code: String) -> (String, Bool) {
+    /// The largest thumbnail sent for an image result, in pixels across or down. Big enough to look
+    /// sharp in a terminal that can show images, small enough to keep the reply small.
+    static let resultThumbnailPixelSize = 256
+
+    /// Evaluates JavaScript for hs2
+    /// - Parameters:
+    ///   - code: The JavaScript
+    ///   - context: Where to evaluate it
+    /// - Returns: The result's text (strings as they are, other values as JSON), whether it threw,
+    ///   and a PNG thumbnail if the result is an image
+    static func evalJS(_ code: String,
+                       in context: JSContext? = JSEngine.shared.context) -> (result: String, isError: Bool, imagePNG: Data?) {
+        guard let context else { return ("undefined", false, nil) }
         // The code is passed as an argument, rather than in a global, so nothing is left behind in
         // the global scope
         let wrapper = """
@@ -377,22 +391,27 @@ final class HSIPCBrokerConnection {
                 } else {
                     try { str = JSON.stringify(result, null, 2); } catch(_e) { str = String(result); }
                 }
-                return JSON.stringify([false, str]);
+                return [false, str, result];
             } catch(err) {
-                return JSON.stringify([true, err.toString()]);
+                return [true, String(err)];
             }
         })
         """
-        guard let result = JSEngine.shared.evalValue(wrapper)?.call(withArguments: [code]), result.isString,
-              let raw = result.toString(),
-              let data = raw.data(using: .utf8),
-              let arr = try? JSONSerialization.jsonObject(with: data) as? [Any],
-              arr.count == 2,
-              let isError = arr[0] as? Bool,
-              let resultStr = arr[1] as? String else {
-            return ("undefined", false)
+        guard let value = context.evaluateScript(wrapper)?.call(withArguments: [code]), value.isArray,
+              let isErrorValue = value.atIndex(0), isErrorValue.isBoolean,
+              let resultValue = value.atIndex(1), resultValue.isString,
+              let resultString = resultValue.toString() else {
+            return ("undefined", false, nil)
         }
-        return (resultStr, isError)
+        let isError = isErrorValue.toBool()
+
+        // Images get a thumbnail, and since JSON.stringify can't see their (non-enumerable)
+        // properties, a description rather than "{}".
+        if !isError, let raw = value.atIndex(2), raw.isObject,
+           let image = raw.toObjectOf(HSImage.self) as? HSImage {
+            return (image.toString(), false, image.thumbnailPNGData(maxPixelSize: resultThumbnailPixelSize))
+        }
+        return (resultString, isError, nil)
     }
 
     // MARK: - Log forwarding

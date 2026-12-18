@@ -18,8 +18,9 @@ import MachO
 import XPC
 
 nonisolated enum HSIPC {
-    /// Bumped whenever any of the message types below change shape, so mismatched
-    /// binaries (e.g. an hs2 symlink pointing at an older app bundle) fail clearly.
+    /// Bumped whenever any of the message types below change incompatibly, so mismatched
+    /// binaries (e.g. an hs2 symlink pointing at an older app bundle) fail clearly. Adding an
+    /// optional field isn't incompatible: either side can leave it out.
     static let protocolVersion = 1
 
     /// Mach service that hs2 connects to.
@@ -134,11 +135,15 @@ nonisolated struct HSIPCEvaluationReply: Codable {
     /// didn't reply, or couldn't decode the request), in which case `isError` reports that
     /// failure rather than a JavaScript error.
     let wasEvaluated: Bool
+    /// A PNG thumbnail of the result, when it's an image, for interactive clients to show
+    /// alongside `result`. Always nil from a host or broker that predates it.
+    let imagePNG: Data?
 
-    init(result: String, isError: Bool, wasEvaluated: Bool = true) {
+    init(result: String, isError: Bool, wasEvaluated: Bool = true, imagePNG: Data? = nil) {
         self.result = result
         self.isError = isError
         self.wasEvaluated = wasEvaluated
+        self.imagePNG = imagePNG
     }
 
     init(from decoder: any Decoder) throws {
@@ -147,5 +152,6 @@ nonisolated struct HSIPCEvaluationReply: Codable {
         isError = try container.decode(Bool.self, forKey: .isError)
         // Replies from a broker or host that predates this field only ever came from evaluating.
         wasEvaluated = try container.decodeIfPresent(Bool.self, forKey: .wasEvaluated) ?? true
+        imagePNG = try container.decodeIfPresent(Data.self, forKey: .imagePNG)
     }
 }
