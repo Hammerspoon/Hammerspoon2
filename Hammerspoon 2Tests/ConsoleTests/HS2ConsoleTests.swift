@@ -321,6 +321,26 @@ private nonisolated let pageUp = "\(esc)[5~"
         }
     }
 
+    @Test("Making the window tall enough to show everything stops it being scrolled back")
+    func resizingWhileScrolledBack() async throws {
+        try await RunningConsole.run { running in
+            (1...20).forEach { running.model.append(.result, "line \($0)") }
+            running.send(pageUp)
+            #expect(running.statusLine.contains("Scrolled back"))
+
+            running.terminal.size = (80, 40)
+            running.terminal.onInput?(.resized)
+            #expect(running.rows.contains("line 20"))
+            #expect(running.rows.last?.contains("Scrolled back") == false)
+
+            // New output isn't counted as hidden below, and shows.
+            running.model.append(.result, "line 21")
+            let rows = running.rows
+            #expect(rows.contains("line 21"))
+            #expect(rows.last?.contains("Scrolled back") == false)
+        }
+    }
+
     // MARK: Completing
 
     private func offerGlobals(_ names: String, in running: RunningConsole) {
@@ -384,6 +404,18 @@ private nonisolated let pageUp = "\(esc)[5~"
             running.hammerspoon.finish(running.hammerspoon.evaluated[1], .value(#"["frame"]"#, imagePNG: nil))
             for _ in 0..<20 { await Task.yield() }
             #expect(running.model.editor.text == "obj.")
+        }
+    }
+
+    @Test("Tab beeps, changing nothing, with the cursor away from the end or something selected")
+    func tabAwayFromEnd() async throws {
+        try await RunningConsole.run { running in
+            running.send("obj.fr\(esc)[D\(esc)[D\t")
+            await waitUntil("the beep") { running.terminal.output.contains("\u{7}") }
+            #expect(running.model.editor.text == "obj.fr")
+            #expect(running.model.editor.cursor == 4)
+            #expect(running.hammerspoon.evaluated.isEmpty)
+            #expect(running.model.completion.menu == nil)
         }
     }
 

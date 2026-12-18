@@ -153,8 +153,15 @@ nonisolated enum ConnectionEvent: Sendable {
     }
 
     /// Completes the input line, or while the completion menu is open, moves its highlight.
+    ///
+    /// Completions go at the end of the input, so with the cursor anywhere else, or something
+    /// selected, Tab beeps rather than changing text away from the cursor.
     /// - Parameter backwards: Whether it's Shift-Tab, rather than Tab
     func tab(backwards: Bool = false) {
+        if completion.menu == nil, editor.selection != nil || editor.cursor < editor.characters.count {
+            if !backwards { onBeep?() }
+            return
+        }
         completion.pressTab(in: completionField, backwards: backwards)
     }
 

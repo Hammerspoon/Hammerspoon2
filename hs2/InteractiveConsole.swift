@@ -110,7 +110,9 @@ import Foundation
         case .bytes(let bytes):
             readKeys(bytes)
         case .resized:
-            // Everything is laid out again.
+            // Everything is laid out again. A taller or wider window can need less scrolling back,
+            // or none.
+            scroll(by: 0)
             render()
         case .closed:
             quit()
