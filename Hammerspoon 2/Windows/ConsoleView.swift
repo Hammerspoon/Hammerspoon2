@@ -257,6 +257,13 @@ struct ConsoleView: View {
                 // Shift-Tab can arrive as the backtab character rather than Tab with Shift.
                 .onKeyPress(keys: [.tab, KeyEquivalent("\u{19}")], phases: .down, action: { press in
                     let isBackTab = press.key != .tab || press.modifiers.contains(.shift)
+                    // Completions go at the end, so with the cursor anywhere else, or something
+                    // selected, Tab beeps rather than changing text away from the cursor.
+                    if completion.menu == nil, !Self.isInsertionPoint(textSelection, atEndOf: evalString) {
+                        guard !isBackTab else { return .ignored }
+                        NSSound.beep()
+                        return .handled
+                    }
                     // Shift-Tab with no menu moves the focus, as usual.
                     return completion.pressTab(in: completionField, backwards: isBackTab) ? .handled : .ignored
                 })

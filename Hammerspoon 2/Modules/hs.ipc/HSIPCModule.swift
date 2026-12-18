@@ -10,7 +10,7 @@ import JavaScriptCore
 ///
 /// IPC must be explicitly started from your configuration — it does not run by default.
 /// Once started, the `hs2` command-line tool can evaluate JavaScript interactively, with
-/// optional live log streaming.
+/// live log messages.
 ///
 /// `hs2` and Hammerspoon 2 talk to each other via XPC, through a small broker process
 /// (`HammerspoonIPCBroker`) that ships inside the app bundle. The first call to `start()`
@@ -34,19 +34,20 @@ import JavaScriptCore
 /// hs.ipc.installBinary()   // symlinks hs2 to /usr/local/bin/hs2
 /// ```
 ///
-/// Then in a terminal:
+/// Then run `hs2` in a terminal. It shows a full-screen console, like Hammerspoon 2's Console
+/// window: type JavaScript to evaluate it, with Tab completion and history, while results and log
+/// messages scroll above. `^D` quits, and the console's output goes with it.
+///
+/// Choose which log messages it shows (`info` and above by default):
 /// ```bash
-/// hs2
-/// hs2> hs.reload()
-/// undefined
-/// hs2> 2 + 2
-/// 4
+/// hs2 --log-level debug
 /// ```
 ///
-/// Run with live log output:
-/// ```bash
-/// hs2 --log-level info
-/// ```
+/// To select text with the mouse, hold Fn in Terminal, Option in iTerm2, or Shift in most other
+/// terminals. `hs2 --help` lists the rest of its keys and options.
+///
+/// With `--no-prompt`, or in a terminal that can't show the console (such as an Emacs shell), `hs2`
+/// reads and evaluates a line at a time instead.
 ///
 /// JavaScript can also be piped or redirected into `hs2`, one statement per line. When it
 /// isn't running interactively, `hs2` exits with status 65 if any of the lines threw an
