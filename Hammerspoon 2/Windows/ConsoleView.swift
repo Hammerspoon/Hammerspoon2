@@ -175,6 +175,17 @@ struct ConsoleView: View {
         return .handled
     }
 
+    /// Whether a selection is just the cursor, at the end of the text
+    /// - Parameters:
+    ///   - selection: The selection. Nil puts the cursor at the end.
+    ///   - text: The text it's in
+    /// - Returns: Whether it's an empty selection at the end of `text`
+    static func isInsertionPoint(_ selection: TextSelection?, atEndOf text: String) -> Bool {
+        guard let selection else { return true }
+        guard case .selection(let range) = selection.indices else { return false }
+        return range.isEmpty && range.lowerBound == text.endIndex
+    }
+
     /// How far across to put the completion menu, so its items line up under the name being
     /// completed, as near as can be told without the text field's own layout.
     private func completionPopupIndent(for menu: JSCompletionMenu) -> CGFloat {
@@ -240,7 +251,13 @@ struct ConsoleView: View {
                     // The menu narrows to what's typed, or closes when the input no longer fits it.
                     completion.inputDidChange(newValue)
                 }
-
+                .onChange(of: textSelection) { _, newValue in
+                    // Completions go at the end, so moving the cursor anywhere else, e.g. by
+                    // clicking or dragging in the field, closes the menu, as the arrow keys do.
+                    if !Self.isInsertionPoint(newValue, atEndOf: evalString) {
+                        completion.cancel()
+                    }
+                }
                 .onSubmit {
                     completion.cancel()
                     handleSubmit()

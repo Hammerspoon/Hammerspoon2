@@ -7,6 +7,7 @@
 //
 
 import Foundation
+import SwiftUI
 import Testing
 @testable import Hammerspoon_2
 
@@ -243,5 +244,28 @@ struct APICompletionDataTests {
     @Test("Invalid JSON isn't parsed")
     func invalidJSON() {
         #expect(APICompletionData(data: Data("{}".utf8)) == nil)
+    }
+}
+
+// MARK: - Closing the menu when the cursor moves
+
+/// The completion menu closes when the cursor leaves the end of the input, e.g. after a click.
+@MainActor
+struct ConsoleCompletionCursorTests {
+    @Test("No selection, or just the cursor at the end, keeps the menu open")
+    func cursorAtEnd() {
+        let text = "hs.screen."
+        #expect(ConsoleView.isInsertionPoint(nil, atEndOf: text))
+        #expect(ConsoleView.isInsertionPoint(TextSelection(insertionPoint: text.endIndex), atEndOf: text))
+        #expect(ConsoleView.isInsertionPoint(TextSelection(insertionPoint: "".endIndex), atEndOf: ""))
+    }
+
+    @Test("The cursor anywhere else, or a selection, closes the menu")
+    func cursorElsewhere() throws {
+        let text = "hs.screen."
+        #expect(!ConsoleView.isInsertionPoint(TextSelection(insertionPoint: text.startIndex), atEndOf: text))
+        let dot = try #require(text.lastIndex(of: "."))
+        #expect(!ConsoleView.isInsertionPoint(TextSelection(insertionPoint: dot), atEndOf: text))
+        #expect(!ConsoleView.isInsertionPoint(TextSelection(range: dot..<text.endIndex), atEndOf: text))
     }
 }
