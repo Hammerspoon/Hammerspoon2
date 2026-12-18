@@ -505,13 +505,16 @@ struct HS2TerminalTests {
         private func frame(_ lines: [ConsoleLine],
                            layout: ConsoleLayout? = nil,
                            editor: LineEditor = LineEditor(),
+                           prompt: String = ConsoleLayout.prompt,
+                           placeholder: String = ConsoleLayout.placeholder,
                            status: ConsoleStatus = ConsoleStatus(),
                            scrollOffset: Int = 0,
                            newLinesBelow: Int = 0,
                            popup: ConsolePopup? = nil,
                            width: Int = 40,
                            height: Int = 8) -> ConsoleFrame {
-            (layout ?? self.layout).frame(lines: lines, editor: editor, status: status, scrollOffset: scrollOffset,
+            (layout ?? self.layout).frame(lines: lines, editor: editor, prompt: prompt, placeholder: placeholder,
+                                          status: status, scrollOffset: scrollOffset,
                                           newLinesBelow: newLinesBelow, popup: popup, width: width, height: height)
         }
 
@@ -525,7 +528,7 @@ struct HS2TerminalTests {
                 "hs2> JavaScript",
             ])
             // The hints are cut short to fit.
-            #expect(frame.rows[7].plainText.hasPrefix("● Connected  Tab completes · ↑↓ history"))
+            #expect(frame.rows[7].plainText.hasPrefix("● Connected  Tab completes · ↑↓ ^R"))
             #expect(frame.rows[7].width <= 40)
             #expect(frame.cursor == (6, 5))
         }
@@ -675,6 +678,32 @@ struct HS2TerminalTests {
             popup.highlighted = 10
             rows = frame([], layout: layout, editor: editor, popup: popup, width: 40, height: 10).rows.map(\.plainText)
             #expect(rows[1].contains("│ item9 "))
+        }
+
+        @Test("A popup's matches can be anywhere in its items, and long items are cut so the match shows")
+        func popupMatches() {
+            let popup = ConsolePopup(items: ["let a = 1; hs.alert('hello')", "a hello"],
+                                     highlighted: 0,
+                                     anchor: 0,
+                                     matches: [21..<26, 2..<7],
+                                     hints: "Hints")
+            let frame = frame([], popup: popup, width: 20, height: 10)
+            let rows = frame.rows.map(\.plainText)
+            #expect(rows.contains("│ …s.alert('hello… │"))
+            #expect(rows.contains("│ a hello          │"))
+            #expect(frame.rows.contains { $0.runs.contains { $0.text == "hello" && $0.style.isBold && $0.style.isInverse } })
+            #expect(frame.rows.contains { $0.runs.contains { $0.text == "hello" && $0.style.isBold && !$0.style.isInverse } })
+            #expect(rows[9].hasSuffix("Hints"))
+        }
+
+        @Test("The input line can have another prompt and placeholder")
+        func otherPrompt() {
+            let empty = frame([], prompt: "bck-i-search> ", placeholder: "Search history", width: 40)
+            #expect(empty.rows[6].plainText == "bck-i-search> Search history")
+            #expect(empty.cursor == (6, 14))
+            let typed = frame([], editor: LineEditor(text: "al"), prompt: "bck-i-search> ", width: 40)
+            #expect(typed.rows[6].plainText == "bck-i-search> al")
+            #expect(typed.cursor == (6, 16))
         }
 
         @Test("Images beneath a popup stop above it")

@@ -140,6 +140,9 @@ import Foundation
         statusMessage = nil
         defer { setNeedsRender() }
 
+        if model.historySearch != nil, handleHistorySearchKey(event) {
+            return
+        }
         if model.completion.menu != nil, handleCompletionMenuKey(event) {
             return
         }
@@ -229,6 +232,53 @@ import Foundation
         return true
     }
 
+    /// Handles a key while searching the history: typing edits the query, and the popup's keys
+    /// choose a match. Keys that scroll, clear or suspend leave the search open. Any other key
+    /// accepts the highlighted match, then does what it usually does, as in shells.
+    /// - Returns: Whether the key was dealt with; if not, it's handled as usual
+    private func handleHistorySearchKey(_ event: TerminalKeyEvent) -> Bool {
+        let byWord = event.modifiers.contains(.option) || event.modifiers.contains(.control)
+        switch event.key {
+        case .text(let text) where !event.modifiers.contains(.option):
+            model.editSearchQuery { $0.insert(text) }
+        case .paste(let text):
+            model.editSearchQuery { $0.insert(text.replacingOccurrences(of: "\r\n", with: "\n").replacingOccurrences(of: "\r", with: "\n")) }
+        case .backspace:
+            model.editSearchQuery { if byWord { $0.deleteWordBackward() } else { $0.deleteBackward() } }
+        case .control("w"):
+            model.editSearchQuery { $0.deleteWordBackward() }
+        case .control("u"):
+            model.editSearchQuery { $0.deleteToStart() }
+        case .control("r"):
+            model.searchHistory(.backward)
+        case .control("s"):
+            model.searchHistory(.forward)
+        case .up where !event.modifiers.contains(.shift), .control("p"):
+            model.moveSearchHighlight { $0.moveHighlight(by: -1) }
+        case .down where !event.modifiers.contains(.shift), .control("n"):
+            model.moveSearchHighlight { $0.moveHighlight(by: 1) }
+        case .pageUp:
+            model.moveSearchHighlight { $0.moveHighlight(by: -popupPage) }
+        case .pageDown:
+            model.moveSearchHighlight { $0.moveHighlight(by: popupPage) }
+        case .home:
+            model.moveSearchHighlight { $0.highlightFirst() }
+        case .end:
+            model.moveSearchHighlight { $0.highlightLast() }
+        case .enter where !event.modifiers.contains(.option):
+            model.acceptHistorySearch()
+        case .escape, .control("g"), .control("c"):
+            model.cancelHistorySearch()
+        case .up, .down, .scrollUp, .scrollDown, .control("l"), .control("z"):
+            // Shift with the arrows, and the wheel, scroll the output.
+            return false
+        default:
+            model.acceptHistorySearch()
+            return false
+        }
+        return true
+    }
+
     /// How many items PgUp and PgDn move by in the completion menu: one less than it shows
     private var popupPage: Int {
         max(ConsoleLayout.popupVisibleItems(screenHeight: terminal.size.height) - 1, 1)
@@ -246,6 +296,8 @@ import Foundation
         case "w": model.editor.deleteWordBackward()
         case "p": model.previousHistory()
         case "n": model.nextHistory()
+        case "r": model.searchHistory(.backward)
+        case "s": model.searchHistory(.forward)
         case "l":
             model.clear()
             scrollToBottom()
@@ -326,15 +378,30 @@ import Foundation
 
         noteNewLines(width: size.width)
 
-        let status = ConsoleStatus(isConnected: model.isHostConnected, isWaiting: model.isWaiting, message: statusMessage)
-        let popup = model.completion.menu.map { menu in
-            ConsolePopup(items: menu.candidates.map(\.completion),
-                         highlighted: menu.highlighted,
-                         anchor: menu.stemOffset,
-                         matchLength: menu.stem.count)
+        let search = model.historySearch
+        let status = ConsoleStatus(isConnected: model.isHostConnected,
+                                   isWaiting: model.isWaiting,
+                                   message: statusMessage ?? search.flatMap(Self.searchMessage))
+        let popup: ConsolePopup?
+        if let search {
+            popup = Self.searchPopup(search)
+        } else {
+            popup = model.completion.menu.map { menu in
+                ConsolePopup(items: menu.candidates.map(\.completion),
+                             highlighted: menu.highlighted,
+                             anchor: menu.stemOffset,
+                             matchLength: menu.stem.count)
+            }
+        }
+        let prompt = switch search?.direction {
+        case nil: ConsoleLayout.prompt
+        case .backward: ConsoleLayout.backwardSearchPrompt
+        case .forward: ConsoleLayout.forwardSearchPrompt
         }
         let frame = layout.frame(lines: model.lines,
-                                 editor: model.editor,
+                                 editor: search == nil ? model.editor : model.searchQuery,
+                                 prompt: prompt,
+                                 placeholder: search == nil ? ConsoleLayout.placeholder : ConsoleLayout.searchPlaceholder,
                                  status: status,
                                  scrollOffset: scrollOffset,
                                  newLinesBelow: newLinesBelow,
@@ -343,5 +410,32 @@ import Foundation
                                  height: size.height)
         self.frame = frame
         terminal.write(renderer.render(frame, width: size.width, height: size.height))
+    }
+
+    /// The popup of a history search's matches, newest at the bottom, nearest the input line.
+    /// Each match shows on one line, its newlines as ⏎. Nothing shows while nothing matches.
+    private static func searchPopup(_ search: JSHistorySearch) -> ConsolePopup? {
+        guard let highlighted = search.highlighted else { return nil }
+        // One character for one character, so the matches' ranges stay the same.
+        let items = search.matches.map { match in
+            String(match.entry.map { character -> Character in
+                switch character {
+                case "\n", "\r\n": "⏎"
+                case "\t": " "
+                default: character
+                }
+            })
+        }
+        return ConsolePopup(items: items,
+                            highlighted: highlighted,
+                            anchor: 0,
+                            matches: search.matches.map(\.range),
+                            hints: ConsoleLayout.searchHints)
+    }
+
+    /// What the status line says while a search finds nothing.
+    private static func searchMessage(_ search: JSHistorySearch) -> String? {
+        guard search.matches.isEmpty else { return nil }
+        return search.hasHistory ? "Nothing in history matches" : "Nothing's been evaluated yet to search"
     }
 }

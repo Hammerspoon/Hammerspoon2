@@ -734,4 +734,144 @@ nonisolated struct JSInputHistory: Sendable {
             return entries[index]
         }
     }
+
+    /// Makes an entry the one being shown, so stepping back and forward continues from it, e.g.
+    /// once one has been found by searching.
+    /// - Parameter entryIndex: The entry's index in `entries`
+    mutating func show(_ entryIndex: Int) {
+        guard entries.indices.contains(entryIndex) else { return }
+        index = entryIndex
+    }
+}
+
+/// A search of the input history for entries containing some text, as ^R and ^S search in shells.
+///
+/// It finds every entry containing the query, ignoring case, each entry once, ordered by when it
+/// was last submitted. One match is highlighted. The direction says which way stepping through the
+/// matches goes, and which match is highlighted when the query changes: searching backward, the
+/// newest match no newer than the highlighted one; forward, the oldest no older than it.
+nonisolated struct JSHistorySearch: Sendable {
+    /// Which way a search steps through history.
+    enum Direction: Equatable, Sendable {
+        /// Towards older entries, as ^R does
+        case backward
+        /// Towards newer entries, as ^S does
+        case forward
+    }
+
+    /// An entry that contains the query.
+    struct Match: Equatable, Sendable {
+        /// The entry
+        var entry: String
+        /// Where its most recent submission is in the history's entries
+        var historyIndex: Int
+        /// Where the query is in it, in characters
+        var range: Range<Int>
+    }
+
+    /// What to search for
+    private(set) var query = ""
+    /// Which way the search goes
+    private(set) var direction: Direction
+    /// The entries containing the query, oldest first
+    private(set) var matches: [Match] = []
+    /// Which match is highlighted, or nil when nothing matches
+    private(set) var highlighted: Int?
+
+    /// Each different entry, with where its most recent submission is, oldest first
+    private let entries: [(entry: String, historyIndex: Int)]
+    /// The history index the highlighted match, once there's been one, is at
+    private var position: Int
+
+    /// Starts a search, with an empty query, which every entry matches.
+    /// - Parameters:
+    ///   - history: The entries to search, oldest first, as `JSInputHistory.entries` has them
+    ///   - direction: Which way to search. Backward starts at the newest entry, and forward at the oldest.
+    init(history: [String], direction: Direction) {
+        var seen = Set<String>()
+        var entries: [(entry: String, historyIndex: Int)] = []
+        for (index, entry) in history.enumerated().reversed() where seen.insert(entry).inserted {
+            entries.append((entry, index))
+        }
+        self.entries = entries.reversed()
+        self.direction = direction
+        position = direction == .backward ? history.count : -1
+        findMatches()
+    }
+
+    /// The highlighted match, if anything matches
+    var selected: Match? {
+        highlighted.map { matches[$0] }
+    }
+
+    /// Whether there's history to search at all
+    var hasHistory: Bool {
+        !entries.isEmpty
+    }
+
+    /// Searches for something else.
+    /// - Parameter query: What to search for
+    mutating func setQuery(_ query: String) {
+        guard query != self.query else { return }
+        self.query = query
+        findMatches()
+    }
+
+    /// Steps to the next match in a direction, which becomes the search's direction, as pressing
+    /// ^R or ^S again does.
+    /// - Parameter direction: Which way to step
+    /// - Returns: Whether there was a match that way to step to
+    @discardableResult
+    mutating func step(_ direction: Direction) -> Bool {
+        self.direction = direction
+        guard let highlighted else { return false }
+        let next = direction == .backward ? highlighted - 1 : highlighted + 1
+        guard matches.indices.contains(next) else { return false }
+        highlight(next)
+        return true
+    }
+
+    /// Moves the highlight, stopping at the first and last matches.
+    /// - Parameter offset: How many matches to move by; negative moves to older ones
+    mutating func moveHighlight(by offset: Int) {
+        guard let highlighted else { return }
+        highlight(min(max(highlighted + offset, 0), matches.count - 1))
+    }
+
+    /// Highlights the oldest match.
+    mutating func highlightFirst() {
+        if !matches.isEmpty { highlight(0) }
+    }
+
+    /// Highlights the newest match.
+    mutating func highlightLast() {
+        if !matches.isEmpty { highlight(matches.count - 1) }
+    }
+
+    private mutating func highlight(_ index: Int) {
+        highlighted = index
+        position = matches[index].historyIndex
+    }
+
+    private mutating func findMatches() {
+        matches = entries.compactMap { entry, historyIndex in
+            if query.isEmpty {
+                return Match(entry: entry, historyIndex: historyIndex, range: 0..<0)
+            }
+            guard let found = entry.range(of: query, options: .caseInsensitive) else { return nil }
+            let start = entry.distance(from: entry.startIndex, to: found.lowerBound)
+            return Match(entry: entry, historyIndex: historyIndex, range: start..<(start + entry[found].count))
+        }
+        guard !matches.isEmpty else {
+            highlighted = nil
+            return
+        }
+        // The nearest match in the search's direction from the last one, or failing that, the
+        // nearest the other way.
+        let index = switch direction {
+        case .backward: matches.lastIndex { $0.historyIndex <= position } ?? 0
+        case .forward: matches.firstIndex { $0.historyIndex >= position } ?? matches.count - 1
+        }
+        highlighted = index
+    }
 }

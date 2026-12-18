@@ -75,8 +75,37 @@ nonisolated struct ConsolePopup: Equatable {
     var highlighted: Int
     /// The character in the input that the items line up under
     var anchor: Int
-    /// How many characters at the start of each item to show in bold, e.g. because they've been typed
-    var matchLength: Int
+    /// Which characters of each item to show in bold, e.g. because they've been typed. An item cut
+    /// short to fit drops characters from its start if that's what it takes to show them.
+    var matches: [Range<Int>]
+    /// What the status line says while the popup's shown
+    var hints: String
+
+    /// Creates a popup.
+    /// - Parameters:
+    ///   - items: The choices
+    ///   - highlighted: Which item is highlighted
+    ///   - anchor: The character in the input that the items line up under
+    ///   - matches: Which characters of each item to show in bold
+    ///   - hints: What the status line says while it's shown
+    init(items: [String], highlighted: Int, anchor: Int, matches: [Range<Int>], hints: String = ConsoleLayout.popupHints) {
+        self.items = items
+        self.highlighted = highlighted
+        self.anchor = anchor
+        self.matches = matches
+        self.hints = hints
+    }
+
+    /// Creates a popup whose items all start with what's been typed, e.g. completions.
+    /// - Parameters:
+    ///   - items: The choices
+    ///   - highlighted: Which item is highlighted
+    ///   - anchor: The character in the input that the items line up under
+    ///   - matchLength: How many characters at the start of each item to show in bold
+    init(items: [String], highlighted: Int, anchor: Int, matchLength: Int) {
+        self.init(items: items, highlighted: highlighted, anchor: anchor,
+                  matches: Array(repeating: 0..<max(matchLength, 0), count: items.count))
+    }
 }
 
 /// What the console's status line says.
@@ -93,9 +122,15 @@ nonisolated struct ConsoleStatus: Equatable {
 nonisolated final class ConsoleLayout {
     static let prompt = "hs2> "
     static let placeholder = "JavaScript"
-    static let hints = "Tab completes · ↑↓ history · PgUp/PgDn scroll · ^L clears · ^D quits"
+    static let hints = "Tab completes · ↑↓ ^R history · PgUp/PgDn scroll · ^L clears · ^D quits"
     static let scrolledHints = "Esc returns to the bottom"
     static let popupHints = "Tab or ↑↓ chooses · Return accepts · Esc closes"
+    /// The prompt while searching the history backward, as ^R does
+    static let backwardSearchPrompt = "bck-i-search> "
+    /// The prompt while searching the history forward, as ^S does
+    static let forwardSearchPrompt = "fwd-i-search> "
+    static let searchPlaceholder = "Search history"
+    static let searchHints = "^R older · ^S newer · Return accepts · Esc cancels"
     /// The most items a popup shows at once
     static let popupMaxItems = 10
 
@@ -131,6 +166,8 @@ nonisolated final class ConsoleLayout {
     /// - Parameters:
     ///   - lines: The output
     ///   - editor: The input line
+    ///   - prompt: What the input line starts with
+    ///   - placeholder: What the input line shows while it's empty
     ///   - status: What the status line says
     ///   - scrollOffset: How many rows the output is scrolled back from the bottom
     ///   - newLinesBelow: How many lines have arrived below what's shown, when scrolled back
@@ -139,6 +176,8 @@ nonisolated final class ConsoleLayout {
     ///   - height: The screen's height, in cells
     func frame(lines: [ConsoleLine],
                editor: LineEditor,
+               prompt: String = ConsoleLayout.prompt,
+               placeholder: String = ConsoleLayout.placeholder,
                status: ConsoleStatus,
                scrollOffset: Int,
                newLinesBelow: Int,
@@ -152,7 +191,7 @@ nonisolated final class ConsoleLayout {
         var images: [ImagePlacement] = []
 
         let outputHeight = Self.outputHeight(screenHeight: height)
-        let (inputRow, cursorColumn, anchorColumn) = inputLine(editor: editor, anchor: popup?.anchor, width: width)
+        let (inputRow, cursorColumn, anchorColumn) = inputLine(editor: editor, prompt: prompt, placeholder: placeholder, anchor: popup?.anchor, width: width)
         if outputHeight > 0 {
             let output = outputRows(lines: lines, width: width)
             let scroll = min(scrollOffset, max(output.count - outputHeight, 0))
@@ -195,7 +234,7 @@ nonisolated final class ConsoleLayout {
             rows.append(statusLine(status,
                                    scrollOffset: scrollOffset,
                                    newLinesBelow: newLinesBelow,
-                                   isShowingPopup: popup != nil,
+                                   popupHints: popup?.hints,
                                    width: width))
         }
         // A screen too short for everything shows the input line first.
@@ -276,21 +315,28 @@ nonisolated final class ConsoleLayout {
     /// The input line, the column the cursor goes in, and the column a character is shown in.
     /// - Parameters:
     ///   - editor: The input
+    ///   - prompt: What the line starts with
+    ///   - placeholder: What the line shows while the input's empty
     ///   - anchor: A character to find the column of, if any
     ///   - width: The screen's width
     /// - Returns: The row, the cursor's column, and the anchor's column, or nil if there's no anchor
     ///   or no room for the input. If the anchor's scrolled out of view, it's the nearest column.
-    private func inputLine(editor: LineEditor, anchor: Int?, width: Int) -> (StyledText, Int, Int?) {
-        var row = StyledText(Self.prompt, style: TextStyle(foreground: .blue, bold: true))
-        let available = width - Self.prompt.count
+    private func inputLine(editor: LineEditor,
+                           prompt: String,
+                           placeholder: String,
+                           anchor: Int?,
+                           width: Int) -> (StyledText, Int, Int?) {
+        var row = StyledText(prompt, style: TextStyle(foreground: .blue, bold: true))
+        let promptWidth = row.width
+        let available = width - promptWidth
         guard available > 1 else {
-            return (row.truncated(toWidth: width), min(Self.prompt.count, width - 1), nil)
+            return (row.truncated(toWidth: width), min(promptWidth, width - 1), nil)
         }
 
         if editor.isEmpty {
             inputScroll = 0
-            row.append(Self.placeholder, style: .secondary)
-            return (row.truncated(toWidth: width), Self.prompt.count, anchor == 0 ? Self.prompt.count : nil)
+            row.append(placeholder, style: .secondary)
+            return (row.truncated(toWidth: width), promptWidth, anchor == 0 ? promptWidth : nil)
         }
 
         // Each character's cell; newlines in pasted code show as ⏎.
@@ -342,8 +388,8 @@ nonisolated final class ConsoleLayout {
             used += cell.width
         }
         // An anchor scrolled out of view counts as being at the edge it's beyond, so a popup still shows.
-        let anchorColumn = anchorCell.map { Self.prompt.count + min(max($0 - inputScroll, 0), available) }
-        return (row, Self.prompt.count + cursorCell - inputScroll, anchorColumn)
+        let anchorColumn = anchorCell.map { promptWidth + min(max($0 - inputScroll, 0), available) }
+        return (row, promptWidth + cursorCell - inputScroll, anchorColumn)
     }
 
     // MARK: Popup
@@ -383,9 +429,14 @@ nonisolated final class ConsoleLayout {
         for index in popupScroll..<(popupScroll + visibleCount) {
             var item = StyledText(" ")
             let characters = Array(StyledText(popup.items[index]).plainText)
-            let match = String(characters.prefix(popup.matchLength))
-            item.append(match, style: TextStyle(bold: true))
-            item.append(String(characters.dropFirst(popup.matchLength)))
+            let match = popup.matches.indices.contains(index) ? popup.matches[index].clamped(to: 0..<characters.count) : 0..<0
+            let start = Self.firstShownCharacter(of: characters, showing: match, inWidth: itemWidth)
+            if start > 0 {
+                item.append("…")
+            }
+            item.append(String(characters[start..<match.lowerBound]))
+            item.append(String(characters[match]), style: TextStyle(bold: true))
+            item.append(String(characters[match.upperBound...]))
             if item.width > itemWidth + 1 {
                 item = item.truncated(toWidth: itemWidth)
                 item.append("…")
@@ -419,12 +470,33 @@ nonisolated final class ConsoleLayout {
         }
     }
 
+    /// Where an item that's too long to show whole starts, so its match shows: at its start if the
+    /// match fits there, and otherwise after "…", far enough along to show the match's end.
+    /// - Parameters:
+    ///   - characters: The item's characters
+    ///   - match: The characters to show
+    ///   - width: How many cells there are for the item, besides the space before it
+    /// - Returns: The index of the first character to show
+    private static func firstShownCharacter(of characters: [Character], showing match: Range<Int>, inWidth width: Int) -> Int {
+        func cells(_ range: Range<Int>) -> Int {
+            StyledText(String(characters[range])).width
+        }
+        // An item cut short ends in "…", so there's room for one cell less of it.
+        guard match.lowerBound > 0, !match.isEmpty, cells(0..<characters.count) > width, cells(0..<match.upperBound) > width - 1 else { return 0 }
+        // Room for "…" at each end, too.
+        var start = 1
+        while start < match.lowerBound, cells(start..<match.upperBound) > width - 2 {
+            start += 1
+        }
+        return start
+    }
+
     // MARK: Status line
 
     private func statusLine(_ status: ConsoleStatus,
                             scrollOffset: Int,
                             newLinesBelow: Int,
-                            isShowingPopup: Bool,
+                            popupHints: String?,
                             width: Int) -> StyledText {
         var row = if !status.isConnected {
             StyledText("○ Disconnected", style: TextStyle(foreground: .red))
@@ -442,8 +514,8 @@ nonisolated final class ConsoleLayout {
                 text += " · \(newLinesBelow) new line\(newLinesBelow == 1 ? "" : "s") below"
             }
             row.append(text + " · " + Self.scrolledHints, style: TextStyle(foreground: .yellow))
-        } else if isShowingPopup {
-            row.append(Self.popupHints, style: .secondary)
+        } else if let popupHints {
+            row.append(popupHints, style: .secondary)
         } else {
             row.append(Self.hints, style: .secondary)
         }
