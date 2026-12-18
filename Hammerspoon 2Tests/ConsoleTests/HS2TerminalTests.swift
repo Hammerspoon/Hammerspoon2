@@ -118,6 +118,9 @@ struct HS2TerminalTests {
             #expect(decoder.decode(Array("\(esc)[1;\u{3}a".utf8)) == [
                 TerminalKeyEvent(.control("c")), TerminalKeyEvent(.text("a")),
             ])
+            #expect(decoder.decode(Array("\(esc)O\u{3}a".utf8)) == [
+                TerminalKeyEvent(.control("c")), TerminalKeyEvent(.text("a")),
+            ])
         }
 
         @Test("A lone escape is the Escape key once nothing follows it")
@@ -138,6 +141,19 @@ struct HS2TerminalTests {
             #expect(decoder.decode(Array("alert(a)\(esc)[20".utf8)).isEmpty)
             #expect(decoder.decode(Array("1~x".utf8)) == [
                 TerminalKeyEvent(.paste("let a = 1;\nhs.alert(a)")),
+                TerminalKeyEvent(.text("x")),
+            ])
+        }
+
+        @Test("An escape byte in a paste waits for the rest of the end marker, rather than being the Escape key")
+        func escapeInPaste() {
+            var decoder = TerminalKeyDecoder()
+            #expect(decoder.decode(Array("\(esc)[200~".utf8)).isEmpty)
+            #expect(decoder.decode([0x1B]).isEmpty)
+            #expect(!decoder.hasPendingEscape)
+            #expect(decoder.flushPendingEscape().isEmpty)
+            #expect(decoder.decode(Array("[201~x".utf8)) == [
+                TerminalKeyEvent(.paste("")),
                 TerminalKeyEvent(.text("x")),
             ])
         }
@@ -165,6 +181,32 @@ struct HS2TerminalTests {
             editor.insert("x = ")
             #expect(editor.text == "x = hs.alert")
             #expect(editor.cursor == 4)
+        }
+
+        @Test("Characters typed separately that make one, like a letter and its accent, are one character")
+        func combiningCharacters() {
+            var editor = LineEditor(text: "x")
+            editor.moveToStart()
+            editor.insert("e")
+            editor.insert("\u{301}")
+            #expect(editor.text == "e\u{301}x")
+            #expect(editor.characters.count == 2)
+            #expect(editor.cursor == 1)
+            // The same as if it had been typed in one go
+            var typedTogether = LineEditor(text: "e\u{301}x")
+            typedTogether.moveToStart()
+            typedTogether.moveRight()
+            #expect(editor == typedTogether)
+        }
+
+        @Test("Deleting what's between two characters that make one joins them")
+        func deletingJoinsCharacters() {
+            var editor = LineEditor(text: "a\rx\nb")
+            editor.moveToStart()
+            (0..<3).forEach { _ in editor.moveRight() }
+            editor.deleteBackward()
+            #expect(editor.characters == ["a", "\r\n", "b"])
+            #expect(editor.cursor == 2)
         }
 
         @Test("A selection, like a completed method's first parameter, is replaced by typing")

@@ -116,6 +116,8 @@ private nonisolated enum CrashRestoration {
     private static var isRestoreRegistered = false
 
     private var sources: [any DispatchSourceProtocol] = []
+    /// What the signals the console handles did before it took them over, to put back when it's done
+    private var previousSignalActions: [(signal: Int32, action: sig_t?)] = []
 
     var size: (width: Int, height: Int) {
         var windowSize = winsize()
@@ -133,7 +135,7 @@ private nonisolated enum CrashRestoration {
         // SIGHUP means the terminal's window closed.
         for (signalNumber, input) in [(SIGWINCH, TerminalInput.resized), (SIGTERM, .closed), (SIGHUP, .closed), (SIGINT, .closed)] {
             // Ignored, so the dispatch source gets them rather than the default action.
-            _ = signal(signalNumber, SIG_IGN)
+            previousSignalActions.append((signalNumber, signal(signalNumber, SIG_IGN)))
             addSource(DispatchSource.makeSignalSource(signal: signalNumber, queue: .main)) {
                 onInput(input)
             }
@@ -143,6 +145,11 @@ private nonisolated enum CrashRestoration {
     func leave() {
         sources.forEach { $0.cancel() }
         sources = []
+        // So ^C and the like work as before, e.g. if hs2 has more to do before it exits.
+        for (signalNumber, action) in previousSignalActions.reversed() {
+            _ = signal(signalNumber, action)
+        }
+        previousSignalActions = []
         restoreTerminal()
     }
 

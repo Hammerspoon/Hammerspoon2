@@ -69,9 +69,12 @@ nonisolated struct TerminalKeyDecoder {
     /// What's been pasted so far, while a bracketed paste is arriving
     private var paste: [UInt8]?
 
-    /// Whether the last byte was an escape that may or may not start an escape sequence
+    /// Whether the last byte was an escape that may or may not start an escape sequence.
+    ///
+    /// Never during a bracketed paste: there, an escape byte is the start of the end marker, still
+    /// to arrive, and taking it as the Escape key would leave the paste with no end.
     var hasPendingEscape: Bool {
-        pending == [Self.escape]
+        paste == nil && pending == [Self.escape]
     }
 
     /// Decodes the next bytes from the terminal.
@@ -152,7 +155,10 @@ nonisolated struct TerminalKeyDecoder {
             return decodeControlSequence(at: start)
         case UInt8(ascii: "O"):
             guard start + 2 < pending.count else { return nil }
-            let key: TerminalKey? = switch pending[start + 2] {
+            let third = pending[start + 2]
+            // Something else arriving, such as ^C, means the sequence was never finished.
+            if third < 0x20 || third == 0x7F { return (2, nil) }
+            let key: TerminalKey? = switch third {
             case UInt8(ascii: "A"): .up
             case UInt8(ascii: "B"): .down
             case UInt8(ascii: "C"): .right

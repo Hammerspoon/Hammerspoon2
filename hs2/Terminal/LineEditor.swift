@@ -47,6 +47,7 @@ nonisolated struct LineEditor: Equatable, Sendable {
         let inserted = Array(text)
         characters.insert(contentsOf: inserted, at: cursor)
         cursor += inserted.count
+        regroup()
     }
 
     /// Deletes the selection, or the character before the cursor (Backspace).
@@ -54,12 +55,14 @@ nonisolated struct LineEditor: Equatable, Sendable {
         guard !deleteSelection(), cursor > 0 else { return }
         characters.remove(at: cursor - 1)
         cursor -= 1
+        regroup()
     }
 
     /// Deletes the selection, or the character after the cursor (Delete).
     mutating func deleteForward() {
         guard !deleteSelection(), cursor < characters.count else { return }
         characters.remove(at: cursor)
+        regroup()
     }
 
     /// Deletes back to the start of the word before the cursor (^W, Option-Backspace).
@@ -68,18 +71,21 @@ nonisolated struct LineEditor: Equatable, Sendable {
         let start = wordStart(before: cursor)
         characters.removeSubrange(start..<cursor)
         cursor = start
+        regroup()
     }
 
     /// Deletes up to the end of the word after the cursor (Option-D).
     mutating func deleteWordForward() {
         guard !deleteSelection() else { return }
         characters.removeSubrange(cursor..<wordEnd(after: cursor))
+        regroup()
     }
 
     /// Deletes from the cursor to the end (^K).
     mutating func deleteToEnd() {
         selection = nil
         characters.removeSubrange(cursor...)
+        regroup()
     }
 
     /// Deletes from the start to the cursor (^U).
@@ -87,6 +93,7 @@ nonisolated struct LineEditor: Equatable, Sendable {
         selection = nil
         characters.removeSubrange(..<cursor)
         cursor = 0
+        regroup()
     }
 
     // MARK: Moving
@@ -148,7 +155,21 @@ nonisolated struct LineEditor: Equatable, Sendable {
         characters.removeSubrange(selection)
         cursor = selection.lowerBound
         self.selection = nil
+        regroup()
         return true
+    }
+
+    /// Works out the characters again after an edit, keeping the cursor after the same text.
+    ///
+    /// An edit can join characters up: an accent typed on its own combines with the letter before
+    /// it, and deleting what's between a `\r` and a `\n` leaves one character. Without this, the
+    /// cursor would count the parts separately, while what's drawn has them in one cell.
+    private mutating func regroup() {
+        let regrouped = Array(String(characters))
+        guard regrouped.count != characters.count else { return }
+        let beforeCursor = String(characters[..<cursor])
+        characters = regrouped
+        cursor = min(beforeCursor.count, characters.count)
     }
 
     /// Whether a character is part of a JavaScript identifier, for moving and deleting by word
