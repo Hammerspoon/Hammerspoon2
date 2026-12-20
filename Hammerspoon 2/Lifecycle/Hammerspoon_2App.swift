@@ -31,6 +31,7 @@ class AppDelegate: NSObject, NSApplicationDelegate {
         // as seen once they've been offered, so if the config crashes the app before then, they're
         // offered again next time.
         CrashReportManager.shared.offerToReportNewCrashes()
+        StatusItemController.shared.start()
         let managerManager = ManagerManager.shared
         do {
             try managerManager.boot()
@@ -179,55 +180,10 @@ struct Hammerspoon2App: App {
     }
 
     var body: some Scene {
-        MenuBarExtra(isInserted: $settingsManager.dockMenuBehaviour.showMenuItem) {
-            let managerManager = ManagerManager.shared
-
-            Button("Reload Config") {
-                try? managerManager.reload()
-            }
-
-            Button("Show Config") {
-                NSWorkspace.shared.open(SettingsManager.shared.configLocation.deletingLastPathComponent())
-            }
-
-            Divider()
-
-            Button("Settings...") {
-                NSApplication.shared.activate(ignoringOtherApps: true)
-                openSettings()
-            }
-
-            Button("Console...") {
-                AppWindows.shared.showConsole()
-            }
-
-            Button("API Documentation") {
-                NSApplication.shared.activate(ignoringOtherApps: true)
-                JSEngine.shared.eval("hs.docs.show()")
-            }
-
-            Divider()
-
-            CheckForUpdatesView(updater: AppUpdater.updater)
-
-            Divider()
-
-            Button("Quit") {
-                managerManager.shutdown()
-            }
-        } label: {
-            Label {Text("Hammerspoon 2") } icon: {
-                // FIXME: This is an ugly hack because a regular Image() here, backed by our SVG, renders vastly too large
-                let image: NSImage = {
-                    let ratio = $0.size.height / $0.size.width
-                    $0.size.height = 18
-                    $0.size.width = 18 / ratio
-                    return $0
-                }(NSImage(named: "MenubarIcon")!)
-
-                Image(nsImage: image)
-            }
+        Window("Console", id: "console") {
+            ConsoleView()
         }
+        .restorationBehavior(.disabled)
         .onChange(of: settingsManager.dockMenuBehaviour, initial: true) {
             // Info.plist declares LSUIElement, so we start as .accessory and promote ourselves here.
             // Without it, LaunchServices resets an .accessory app to .regular (showing a Dock icon)
@@ -238,11 +194,6 @@ struct Hammerspoon2App: App {
             // Runs once, when the scenes exist, so code outside SwiftUI can open Settings and the Console
             AppWindows.shared.register(openSettings: openSettings, openWindow: openWindow)
         }
-
-        Window("Console", id: "console") {
-            ConsoleView()
-        }
-        .restorationBehavior(.disabled)
         .windowLevel(settingsManager.consoleAlwaysOnTop ? .floating : .normal)
         .handlesExternalEvents(matching: ["openConsole", "closeConsole"])
         .commands {
