@@ -69,7 +69,9 @@ class ManagerManager {
         let escaped = path.replacingOccurrences(of: "'", with: "'\\''")
         let task = Process()
         task.executableURL = URL(fileURLWithPath: "/bin/sh")
-        task.arguments = ["-c", "while kill -0 \(pid) 2>/dev/null; do sleep 0.05; done; open '\(escaped)'"]
+        // -n: LaunchServices can still have the old instance registered for a moment after its
+        // process exits, and a plain `open` would send it a reopen event instead of launching.
+        task.arguments = ["-c", "while kill -0 \(pid) 2>/dev/null; do sleep 0.05; done; open -n '\(escaped)'"]
         try? task.run()
         isRelaunching = true
         NSApplication.shared.terminate(nil)
