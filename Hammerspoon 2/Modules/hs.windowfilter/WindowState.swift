@@ -35,6 +35,9 @@ nonisolated struct WindowState: Equatable {
     /// Whether it's the focused window of the active application. See `hasFocus`.
     var isFocused: Bool
     var isAppActive: Bool
+    /// Whether it's a new window that macOS hasn't put on any Space yet, so which Space it will be
+    /// on isn't known. Lasts a moment at most. See `WindowStore.awaitSpace(_:)`.
+    var isAwaitingSpace = false
 
     /// Not minimized, and its application isn't hidden: the window is shown on some Space
     var isVisible: Bool { !isMinimized && !isAppHidden }
@@ -48,8 +51,10 @@ nonisolated struct WindowState: Equatable {
     /// Focused, as far as filters are concerned: a hidden or minimized window can't really have
     /// focus. Activating a hidden application focuses its window before unhiding it, so this
     /// makes the window gain focus once it's visible, after windowVisible, rather than while it's
-    /// hidden, when a filter of visible windows wouldn't pass the event on.
-    var hasFocus: Bool { isFocused && isVisible }
+    /// hidden, when a filter of visible windows wouldn't pass the event on. Likewise, a new window
+    /// is often focused before it's on a Space, so it gains focus once it's on one, when a filter
+    /// of the current Space's windows allows it.
+    var hasFocus: Bool { isFocused && isVisible && !isAwaitingSpace }
 }
 
 /// The events a window filter emits, both those about windows and the ones about the filter's

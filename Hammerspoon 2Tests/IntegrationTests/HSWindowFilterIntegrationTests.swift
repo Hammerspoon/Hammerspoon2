@@ -51,6 +51,14 @@ struct HSWindowFilterIntegrationTests {
             ])
         }
 
+        @Test("a new window focused before it's on a Space only gains focus once it's on one")
+        func testFocusedWhileAwaitingSpace() {
+            var awaiting = windowState(isOnCurrentSpace: false, isFocused: true)
+            awaiting.isAwaitingSpace = true
+            #expect(changes(nil, awaiting) == [.windowCreated, .windowVisible])
+            #expect(changes(awaiting, windowState(isFocused: true)) == [.windowInCurrentSpace, .windowOnScreen, .windowFocused])
+        }
+
         @Test("a new minimized window on another Space is created minimized, and counts as in the current Space")
         func testCreatedMinimized() {
             #expect(changes(nil, windowState(isMinimized: true, isOnCurrentSpace: false)) == [
@@ -729,6 +737,46 @@ struct HSWindowFilterIntegrationTests {
             #expect(harness.evalString("events.filter(e => e.endsWith(':' + newID)).slice(-2).join()")
                     == "windowDestroyed:\(harness.evalInt("newID") ?? -1),windowRejected:\(harness.evalInt("newID") ?? -1)")
             harness.eval("wf.off('windowAllowed', record); wf.off('windowCreated', record); wf.off('windowDestroyed', record); wf.off('windowRejected', record)")
+        }
+
+        /// #659: macOS often announces a window a moment before putting it on a Space
+        @Test("a new window announced before it's on a Space is allowed by a currentSpace filter once it's on one",
+              .disabled("Spaces are unavailable") { await MainActor.run { HSSkyLight.shared == nil } })
+        func testNewWindowAwaitingSpace() async throws {
+            let harness = makeHarness()
+            let pid = try #require(TestAppControl.pid)
+            let realLookup = WindowStore.spacesOfWindow
+            defer {
+                WindowStore.spacesOfWindow = realLookup
+                TestAppControl.closeWindows()
+            }
+            listen(harness, to: ["windowCreated"])
+            harness.eval("""
+                var here = hs.windowfilter.create({ default: { allowRoles: '*' }, override: { visible: true, currentSpace: true } });
+                var hereEvents = [];
+                var recordHere = (win, appName, event) => { if (win.pid === testAppPID) hereEvents.push(event + ":" + win.id); };
+                for (const name of ['windowAllowed', 'windowInCurrentSpace', 'windowOnScreen']) here.on(name, recordHere);
+                """)
+
+            // Only this copy of the test app's windows, as other suites use the store too
+            WindowStore.spacesOfWindow = { WindowServerSnapshot.ownerPID(of: $0) == pid ? [] : realLookup($0) }
+            TestAppControl.openWindow()
+            #expect(await harness.waitForAsync(timeout: 3) { harness.eval("events.length > 0") as? Bool == true })
+            harness.eval("""
+                var newID = Number(events[0].split(':')[1]);
+                var newWindow = hs.application.fromPID(testAppPID).allWindows.find(w => w.id === newID);
+                """)
+            let id = try #require(harness.evalInt("newID"))
+            harness.expectFalse("here.isWindowAllowed(newWindow)")
+            #expect(harness.evalString("hereEvents.join()") == "")
+
+            // Nothing about the window changes but its Space
+            WindowStore.spacesOfWindow = realLookup
+            #expect(await harness.waitForAsync(timeout: 2) { harness.evalInt("hereEvents.length") ?? 0 >= 3 })
+            #expect(harness.evalString("hereEvents.join()") == "windowAllowed:\(id),windowInCurrentSpace:\(id),windowOnScreen:\(id)")
+            harness.expectTrue("here.isWindowAllowed(newWindow)")
+            harness.eval("wf.off('windowCreated', record); for (const name of ['windowAllowed', 'windowInCurrentSpace', 'windowOnScreen']) here.off(name, recordHere)")
+            #expect(!harness.hasException)
         }
 
         @Test("moving a window and changing its title are reported once they settle")
