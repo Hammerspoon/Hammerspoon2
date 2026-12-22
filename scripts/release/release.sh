@@ -19,8 +19,8 @@
 # the Developer ID certificate and notarytool profile, but not the Sparkle key.
 #
 # prepare changes nothing outside build/release/<version>. Once it has checked
-# that <version> is unused and that every tool, key and permission both phases
-# need is in place, it:
+# that <version> is unused, that the current branch has everything origin's does
+# and that every tool, key and permission both phases need is in place, it:
 #
 #   1. archives the Release scheme from HEAD with MARKETING_VERSION=<version>
 #      and CURRENT_PROJECT_VERSION=<commit count>, so Sparkle's build numbers
@@ -320,6 +320,26 @@ check_build_is_newest() {
     fi
 }
 
+# Check that the current branch has every commit its counterpart on origin does,
+# so a forgotten `git pull` can't leave merged work out of a release. Origin
+# must already be fetched. To release an older commit on purpose, check it out
+# detached.
+check_up_to_date() {
+    local branch behind
+    branch="$(git symbolic-ref --quiet --short HEAD)" || {
+        warn "HEAD is detached, so not checking for newer commits on origin"
+        return 0
+    }
+    git rev-parse -q --verify "refs/remotes/origin/$branch" >/dev/null || {
+        warn "there's no $branch branch on origin, so not checking for newer commits there"
+        return 0
+    }
+    behind="$(git rev-list --count "HEAD..refs/remotes/origin/$branch")"
+    [ "$behind" = 0 ] && return
+    git log --oneline --max-count=20 "HEAD..refs/remotes/origin/$branch" >&2
+    die "$branch is missing $behind commit(s) that are on origin, the newest of which are listed above (run: git pull)"
+}
+
 # Set PREVIOUS_RELEASE_TAG to the newest published release whose tag HEAD
 # contains, or nothing if there isn't one. The changelog covers the commits
 # since it. Not a $(...) function, so a failed lookup stops the script
@@ -525,6 +545,7 @@ cmd_prepare() {
     git fetch --quiet origin
     HEAD_SHA="$(git rev-parse HEAD)"
     [ -n "$(git branch -r --contains "$HEAD_SHA")" ] || die "HEAD ($HEAD_SHA) has not been pushed to origin"
+    check_up_to_date
 
     git rev-parse -q --verify "refs/tags/$VERSION" >/dev/null && die "tag $VERSION already exists locally"
     [ -z "$(remote_tag_commit)" ] || die "tag $VERSION already exists on origin"
