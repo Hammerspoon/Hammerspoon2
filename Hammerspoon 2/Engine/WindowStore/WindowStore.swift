@@ -122,6 +122,14 @@ final class WindowStore {
     /// (and reported) a moment before it's ordered onto one.
     private static let offSpaceGrace: Duration = .seconds(1)
 
+    /// How often to check whether a new window that was on no Space has been put on one, and how
+    /// long to keep checking. It usually takes less than 0.1s.
+    private static let spaceCheckInterval: Duration = .milliseconds(50)
+    private static let spaceCheckLimit: Duration = .seconds(3)
+
+    /// The Spaces a window is on. Internal so tests can delay a new window being put on one.
+    static var spacesOfWindow: (CGWindowID) -> [HSSkyLight.SpaceID] = { HSSkyLight.shared?.spaces(forWindow: $0) ?? [] }
+
     /// Tracked applications and windows keep their `HSApplication` and `HSWindow` alive, so the
     /// same object is handed to JavaScript each time (see `AXObjectCache`)
     private struct TrackedApp {
@@ -787,7 +795,12 @@ final class WindowStore {
             return
         }
         let state = Self.makeState(found.read, app: app.app, id: id, currentSpaces: Self.currentSpaceIDs(),
-                                   focusedWindowID: focusedWindowID, activePID: activePID)
+                                   focusedWindowID: focusedWindowID, activePID: activePID, mayAwaitSpace: true)
+        defer {
+            if state.isAwaitingSpace {
+                awaitSpace(id)
+            }
+        }
         let now = Date().timeIntervalSince1970
         guard announce else {
             // Windows that existed before the store saw them have no real creation or focus
@@ -804,6 +817,28 @@ final class WindowStore {
         track(element, state: state, createdAt: now, focusedAt: state.hasFocus ? now : 0)
         if let tracked = windows[id] {
             deliver(Change(windowID: id, old: nil, new: state, events: HSWindowFilterEvent.changes(from: nil, to: state), window: tracked.window))
+        }
+    }
+
+    /// Watches for macOS putting a new window on a Space, and reports it once it has. A window is
+    /// often announced a moment before that happens, and nothing says when it does, so without this
+    /// it would be taken not to be on the current Space until something else about it changed (#659).
+    private func awaitSpace(_ id: Int) {
+        Task { [weak self] in
+            let deadline = ContinuousClock.now + Self.spaceCheckLimit
+            while true {
+                try? await Task.sleep(for: Self.spaceCheckInterval)
+                // It may have gone, or been read again since it was put on a Space
+                guard let self, self.windows[id]?.state.isAwaitingSpace == true else { return }
+                let placement = Self.placement(ofWindowWithID: id, currentSpaces: Self.currentSpaceIDs())
+                guard placement.isOnAnySpace || ContinuousClock.now >= deadline else { continue }
+                self.update(id) {
+                    $0.isOnCurrentSpace = placement.isOnCurrentSpace
+                    $0.isAwaitingSpace = false
+                }
+                self.scheduleFlush()
+                return
+            }
         }
     }
 
@@ -884,7 +919,8 @@ final class WindowStore {
         }
         refreshRetries.removeValue(forKey: id)
         var state = Self.makeState(read, app: app.app, id: id, currentSpaces: Self.currentSpaceIDs(),
-                                   focusedWindowID: focusedWindowID, activePID: activePID)
+                                   focusedWindowID: focusedWindowID, activePID: activePID,
+                                   mayAwaitSpace: tracked.state.isAwaitingSpace)
         let subrole = Self.reconcileSubrole(read: state.subrole, previous: tracked.state.subrole, isVisible: state.isVisible,
                                             freshness: tracked.subroleFreshness, now: .now, grace: Self.settleDelay)
         state.subrole = subrole.subrole
@@ -1113,17 +1149,21 @@ final class WindowStore {
         return makeState(read, app: app, id: id, currentSpaces: currentSpaces, focusedWindowID: focusedWindowID, activePID: activePID)
     }
 
+    /// Whether a window is on any Space, and on one of those currently shown. If Spaces are
+    /// unavailable (`currentSpaces` is nil), every window is taken to be on both.
+    private static func placement(ofWindowWithID id: Int, currentSpaces: Set<Int>?) -> (isOnAnySpace: Bool, isOnCurrentSpace: Bool) {
+        guard let currentSpaces else { return (true, true) }
+        let spaces = spacesOfWindow(CGWindowID(id))
+        return (!spaces.isEmpty, spaces.contains { currentSpaces.contains(Int($0)) })
+    }
+
     /// A window's state, from what its worker read and what's known here
+    /// - Parameter mayAwaitSpace: Whether the window is new, so if it's on no Space, it's expected
+    ///   to be put on one soon
     static func makeState(_ read: WindowRead, app: NSRunningApplication, id: Int, currentSpaces: Set<Int>?,
-                          focusedWindowID: Int?, activePID: pid_t?) -> WindowState {
+                          focusedWindowID: Int?, activePID: pid_t?, mayAwaitSpace: Bool = false) -> WindowState {
         let screen = HSWindow.screen(containing: read.frame)
-        let isOnCurrentSpace: Bool
-        if let currentSpaces {
-            let spaces = HSSkyLight.shared?.spaces(forWindow: CGWindowID(id)) ?? []
-            isOnCurrentSpace = spaces.contains { currentSpaces.contains(Int($0)) }
-        } else {
-            isOnCurrentSpace = true
-        }
+        let placement = placement(ofWindowWithID: id, currentSpaces: currentSpaces)
         return WindowState(
             id: id,
             pid: app.resolvedPID,
@@ -1138,9 +1178,10 @@ final class WindowStore {
             isAppHidden: app.isHidden,
             isFullscreen: read.isFullscreen,
             hasTitlebar: read.hasTitlebar,
-            isOnCurrentSpace: isOnCurrentSpace,
+            isOnCurrentSpace: placement.isOnCurrentSpace,
             isFocused: id == focusedWindowID,
-            isAppActive: app.resolvedPID == activePID
+            isAppActive: app.resolvedPID == activePID,
+            isAwaitingSpace: mayAwaitSpace && !placement.isOnAnySpace
         )
     }
 }
