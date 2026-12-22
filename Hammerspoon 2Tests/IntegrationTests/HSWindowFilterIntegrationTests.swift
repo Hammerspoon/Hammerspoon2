@@ -740,7 +740,8 @@ struct HSWindowFilterIntegrationTests {
         }
 
         /// #659: macOS often announces a window a moment before putting it on a Space
-        @Test("a new window announced before it's on a Space is allowed by a currentSpace filter once it's on one")
+        @Test("a new window announced before it's on a Space is allowed by a currentSpace filter once it's on one",
+              .disabled("Spaces are unavailable") { await MainActor.run { HSSkyLight.shared == nil } })
         func testNewWindowAwaitingSpace() async throws {
             let harness = makeHarness()
             let pid = try #require(TestAppControl.pid)

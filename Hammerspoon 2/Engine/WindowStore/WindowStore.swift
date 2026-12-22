@@ -437,7 +437,8 @@ final class WindowStore {
             let windowID = CGWindowID(id)
             if !snapshot.contains(windowID) {
                 gone[pid, default: []].append((windowID, "the WindowServer no longer has it"))
-            } else if now - tracked.trackedAt > Self.offSpaceGrace
+            } else if !tracked.state.isAwaitingSpace // Still being waited for: see `awaitSpace(_:)`
+                        && now - tracked.trackedAt > Self.offSpaceGrace
                         && !(snapshot.onScreenIDs[pid]?.contains(windowID) ?? false)
                         && !WindowServerSnapshot.isOnAnySpace(windowID) {
                 gone[pid, default: []].append((windowID, "it isn't on any Space"))
