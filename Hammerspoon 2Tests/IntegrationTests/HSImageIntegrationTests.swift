@@ -240,8 +240,10 @@ struct HSImageIntegrationTests {
         let bitmap = NSBitmapImageRep(cgImage: cgImage)
         guard let color = bitmap.colorAt(x: bitmap.pixelsWide / 2, y: bitmap.pixelsHigh / 2)?
             .usingColorSpace(.sRGB) else { return .other }
-        if color.redComponent > 0.9 && color.blueComponent < 0.1 { return .red }
-        if color.blueComponent > 0.9 && color.redComponent < 0.1 { return .blue }
+        // Drawing converts to the display's color space, so the colors don't come back pure: on
+        // macOS 27.3, red's sRGB components are around (0.94, 0.29, 0.18).
+        if color.redComponent - color.blueComponent > 0.5 { return .red }
+        if color.blueComponent - color.redComponent > 0.5 { return .blue }
         return .other
     }
 }
