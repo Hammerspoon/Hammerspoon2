@@ -5,6 +5,12 @@ name: VM base image
 # This checks for a newer push of that image's `latest` tag and opens a pull request to move the
 # pin; once it's merged, hs2vm tells anyone whose golden image is older to re-provision.
 #
+# A digest says nothing about what's in the image, so a second job comments on the pull request with
+# what changed. GitHub's Apple silicon runners can't boot VMs, but they can mount an image's disk
+# (see scripts/vm-image-report.js). It's part of this workflow because workflows triggered by a pull
+# request that GitHub Actions opened wait for someone to approve them. To comment on an existing
+# pull request (or refresh its comment), run this workflow by hand with its number.
+#
 # A new major macOS version comes as a new repository (macos-<name>-base), which this doesn't
 # look for: change scripts/vm/base-image by hand for that.
 
@@ -12,11 +18,18 @@ on:
   schedule:
     - cron: '17 6 * * 1'
   workflow_dispatch:
+    inputs:
+      pull-request:
+        description: Only comment on this pull request with what changes in the base image
+        type: number
 
 jobs:
   check:
     name: Check for a newer base image
+    if: ${{ !inputs.pull-request }}
     runs-on: ubuntu-latest
+    outputs:
+      pull-request: ${{ steps.open.outputs.pull-request }}
     permissions:
       contents: write
       pull-requests: write
@@ -50,6 +63,7 @@ jobs:
           } >>"$GITHUB_OUTPUT"
 
       - name: Open a pull request
+        id: open
         if: steps.latest.outputs.changed == 'true'
         env:
           GH_TOKEN: ${{ github.token }}
@@ -76,7 +90,7 @@ jobs:
             git commit -am "Update the VM base image" -m "$REPO:latest was pushed again on $UPLOADED."
             git push origin "$branch"
           fi
-          gh pr create --base main --head "$branch" \
+          url="$(gh pr create --base main --head "$branch" \
             --title "Update the VM base image" \
             --body "$(cat <<EOF
           Cirrus Labs pushed a new \`$REPO:latest\` on $UPLOADED.
@@ -88,4 +102,76 @@ jobs:
 
           Opened by the VM base image workflow.
           EOF
-          )"
+          )")"
+          echo "pull-request=${url##*/}" >>"$GITHUB_OUTPUT"
+
+  compare:
+    name: Report what changed
+    needs: check
+    # `check` is skipped when a pull request is given.
+    if: ${{ !cancelled() && (inputs.pull-request || needs.check.outputs.pull-request) }}
+    runs-on: xcode-27
+    timeout-minutes: 90
+    permissions:
+      contents: read
+      pull-requests: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+      PR: ${{ inputs.pull-request || needs.check.outputs.pull-request }}
+
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v7
+
+      - name: Find the old and new images
+        run: |
+          diff="$(gh pr diff "$PR")"
+          image='ghcr\.io/[a-z0-9._/-]+@sha256:[0-9a-f]{64}'
+          old="$(grep -E "^-$image\$" <<<"$diff" | cut -c2-)" || true
+          new="$(grep -E "^\+$image\$" <<<"$diff" | cut -c2-)" || true
+          [[ -n "$old" && -n "$new" && "$old$new" != *$'\n'* ]] || { echo "::error::#$PR doesn't change one pinned image to another"; exit 1; }
+          echo "OLD_IMAGE=$old" >>"$GITHUB_ENV"
+          echo "NEW_IMAGE=$new" >>"$GITHUB_ENV"
+
+      - name: Install Tart
+        run: |
+          # Homebrew trusts a formula named on its command line, but not its dependencies.
+          brew tap openai/tools
+          brew trust --formula openai/tools/softnet
+          brew install openai/tools/tart
+
+      # An image is about 40 GB once unpacked. Nothing here needs Xcode or its simulators.
+      - name: Make room for an image
+        run: |
+          df -h /System/Volumes/Data
+          free_gb="$(df -g /System/Volumes/Data | awk 'NR == 2 { print $4 }')"
+          if (( free_gb < 60 )); then
+            sudo xcode-select -s /Library/Developer/CommandLineTools
+            sudo rm -rf /Applications/Xcode*.app
+            df -h /System/Volumes/Data
+          fi
+
+      # One at a time, as there may not be room for both.
+      - name: List what's in each image
+        run: |
+          for which in old new; do
+            [[ "$which" == old ]] && image="$OLD_IMAGE" || image="$NEW_IMAGE"
+            echo "::group::Pull $image"
+            time tart pull "$image" --concurrency 8
+            echo "::endgroup::"
+            disk="$HOME/.tart/cache/OCIs/${image/@//}/disk.img"
+            node scripts/vm-image-report.js inventory "$disk" >"$RUNNER_TEMP/$which.json"
+            tart delete "$image"
+          done
+
+      - name: Comment on the pull request
+        run: |
+          node scripts/vm-image-report.js compare "$RUNNER_TEMP/old.json" "$RUNNER_TEMP/new.json" >"$RUNNER_TEMP/report.md"
+          cat "$RUNNER_TEMP/report.md" >>"$GITHUB_STEP_SUMMARY"
+          comment="$(gh api --paginate "repos/$GITHUB_REPOSITORY/issues/$PR/comments" \
+            --jq '.[] | select(.user.login == "github-actions[bot]" and (.body | startswith("<!-- vm-image-report -->"))) | .id' | head -1)"
+          if [[ -n "$comment" ]]; then
+            gh api --silent -X PATCH "repos/$GITHUB_REPOSITORY/issues/comments/$comment" -F body=@"$RUNNER_TEMP/report.md"
+          else
+            gh pr comment "$PR" --body-file "$RUNNER_TEMP/report.md"
+          fi
