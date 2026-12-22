@@ -46,6 +46,12 @@ function list(dir) {
     }
 }
 
+/** A short hash of a file's contents, or undefined if it doesn't exist. An unreadable one throws. */
+function fileHash(file) {
+    if (!fs.existsSync(file)) return undefined;
+    return crypto.createHash('sha256').update(fs.readFileSync(file)).digest('hex').slice(0, 12);
+}
+
 function plistValue(file, key) {
     return attempt(() => run('plutil', '-extract', key, 'raw', '-o', '-', file).trim());
 }
@@ -150,8 +156,7 @@ function takeInventory(system, data) {
         'Users/admin/.zprofile',
         'Users/admin/.ssh/known_hosts',
         'private/etc/sudoers.d/admin-nopasswd',
-    ].map(file => [`/${file}`, attempt(() =>
-        crypto.createHash('sha256').update(fs.readFileSync(path.join(data, file))).digest('hex').slice(0, 12))]));
+    ].map(file => [`/${file}`, fileHash(path.join(data, file))]));
 
     section('Applications', () => list(path.join(data, 'Applications')).filter(name => name.endsWith('.app'))
         .map(name => [name, plistValue(path.join(data, 'Applications', name, 'Contents/Info.plist'), 'CFBundleShortVersionString')]));
