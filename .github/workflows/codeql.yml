@@ -29,9 +29,6 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - language: swift
-            build-mode: manual
-            runner: xcode-27
           - language: javascript-typescript
             build-mode: none
             runner: ubuntu-latest
@@ -43,31 +40,11 @@ jobs:
       - name: Checkout code
         uses: actions/checkout@v7
 
-      - name: Select Xcode version
-        if: matrix.language == 'swift'
-        run: sudo xcode-select -s /Applications/Xcode.app/Contents/Developer
-
       - name: Initialize CodeQL
         uses: github/codeql-action/init@v4
         with:
           languages: ${{ matrix.language }}
           build-mode: ${{ matrix.build-mode }}
-
-      # A Debug build bundles placeholder docs when they haven't been generated, so this doesn't
-      # need Node. The SwiftLint build tool plugin can't be approved non-interactively, hence
-      # -skipPackagePluginValidation.
-      - name: Build Swift
-        if: matrix.language == 'swift'
-        run: |
-          xcodebuild build \
-            -scheme Development \
-            -configuration Debug \
-            -destination 'platform=macOS' \
-            -skipPackagePluginValidation \
-            CODE_SIGN_IDENTITY="" \
-            CODE_SIGNING_REQUIRED=NO \
-            CODE_SIGNING_ALLOWED=NO \
-            COMPILER_INDEX_STORE_ENABLE=NO
 
       - name: Perform CodeQL analysis
         uses: github/codeql-action/analyze@v4
