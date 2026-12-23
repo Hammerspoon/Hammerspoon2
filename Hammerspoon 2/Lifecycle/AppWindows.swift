@@ -80,6 +80,15 @@ final class AppWindows {
         }
     }
 
+    /// Closes the Console window if it's open.
+    ///
+    /// This closes the window directly rather than through hammerspoon2://closeConsole, because
+    /// LaunchServices activates an app when it opens a URL with it.
+    func closeConsole() {
+        consoleRaisePending = false
+        consoleWindow?.close()
+    }
+
     /// Makes the Console window key and Hammerspoon the frontmost app.
     ///
     /// `NSApplication.activate` can't be relied on for this: since macOS 14 activation is
