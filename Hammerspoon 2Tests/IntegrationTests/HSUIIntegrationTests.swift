@@ -689,6 +689,38 @@ struct HSUITests {
             #expect(window.canBecomeKey == !enable)
         }
 
+        @Test("setFrame() moves and resizes the window, keeping any keys left out",
+              arguments: [true, false])
+        func testSetFrame(titled: Bool) throws {
+            let primaryHeight = try #require(NSScreen.screens.first?.frame.height)
+            let harness = makeHarness()
+
+            // Before show(): the window opens with the new frame, and the call chains
+            harness.eval("""
+                var w = hs.ui.window({x: 100, y: 200, w: 200, h: 150})
+                    .titled(\(titled))
+                    .text("Test")
+                var chained = w.setFrame({w: 260})
+                w.show()
+                void 0
+            """)
+            defer { harness.eval("w.destroy()") }
+            #expect(!harness.hasException)
+            #expect(harness.evalBool("chained === w") == true)
+            let window = try nsWindow(harness)
+            #expect(window.frame == CGRect(x: 100, y: primaryHeight - 350, width: 260, height: 150))
+
+            // After show(), on the live window, whether or not it's resizable by the user
+            harness.eval("w.setFrame({x: 50, h: 300}); void 0")
+            #expect(!harness.hasException)
+            #expect(window.frame == CGRect(x: 50, y: primaryHeight - 500, width: 260, height: 300))
+
+            // An HSRect replaces the whole frame
+            harness.eval("w.setFrame(new HSRect(120, 220, 180, 90)); void 0")
+            #expect(!harness.hasException)
+            #expect(window.frame == CGRect(x: 120, y: primaryHeight - 310, width: 180, height: 90))
+        }
+
         @Test("behaviorList() set before show() is applied to the window")
         func testBehaviorListBeforeShow() throws {
             let harness = makeHarness()
