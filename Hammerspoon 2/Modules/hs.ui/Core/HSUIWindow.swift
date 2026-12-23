@@ -240,6 +240,27 @@ import SwiftUI
     /// ```
     @objc func allowResize(_ enable: Bool) -> HSUIWindow
 
+    /// Make the first click on the window act on its content
+    ///
+    /// Normally a click on a web view in a window that isn't focused, or while Hammerspoon isn't
+    /// the active app, only focuses the window, and a second click is needed to press a button
+    /// or follow a link on the page. With this enabled, that first click focuses the window and
+    /// also reaches the page, which is what a floating panel or overlay usually wants. Elements
+    /// such as `.button()` already take the first click either way. Off by default.
+    ///
+    /// - Parameter enable: Pass `true` to make the first click reach the window's content
+    /// - Returns: Self for chaining
+    /// - Example:
+    /// ```js
+    /// hs.ui.window({x: 100, y: 100, w: 400, h: 300})
+    ///     .titled(false)
+    ///     .level("floating")
+    ///     .acceptFirstClick(true)
+    ///     .webview(hs.ui.webview().loadHTML("<button onclick='...'>Go</button>"))
+    ///     .show()
+    /// ```
+    @objc func acceptFirstClick(_ enable: Bool) -> HSUIWindow
+
     /// Set the text shown in the window's title bar
     ///
     /// Only visible when `.titled(true)` is set (the default). Can be called before or after `show()`.
@@ -620,6 +641,7 @@ import SwiftUI
     private var isClosable: Bool = true
     private var isMiniaturizable: Bool = true
     private var isResizable: Bool = true
+    private var acceptsFirstClick = false
     private var windowTitleText: String = ""
     private var windowLevelName: String = "normal"
     private var windowBehavior: NSWindow.CollectionBehavior = []
@@ -736,6 +758,7 @@ import SwiftUI
         window.backgroundColor = NSColor(windowBackgroundColor)
         window.level = resolvedLevel()
         window.canBecomeKeyOverride = canBecomeKeyOverride
+        window.acceptsFirstClick = acceptsFirstClick
         window.collectionBehavior = windowBehavior
         window.isReleasedWhenClosed = false
         window.delegate = self
@@ -861,6 +884,11 @@ import SwiftUI
     @objc func closable(_ show: Bool) -> HSUIWindow { isClosable = show; return self }
     @objc func miniaturizable(_ show: Bool) -> HSUIWindow { isMiniaturizable = show; return self }
     @objc func allowResize(_ enable: Bool) -> HSUIWindow { isResizable = enable; return self }
+    @objc func acceptFirstClick(_ enable: Bool) -> HSUIWindow {
+        acceptsFirstClick = enable
+        (nsWindow as? HSUIWindowNSWindow)?.acceptsFirstClick = enable
+        return self
+    }
     @objc func windowTitle(_ text: String) -> HSUIWindow {
         windowTitleText = text
         nsWindow?.title = text

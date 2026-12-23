@@ -721,6 +721,117 @@ struct HSUITests {
             #expect(window.frame == CGRect(x: 120, y: primaryHeight - 310, width: 180, height: 90))
         }
 
+        @Test("acceptFirstClick() sets whether the window passes its first click on", arguments: [true, false])
+        func testAcceptFirstClickSetting(enable: Bool) throws {
+            let harness = makeHarness()
+
+            // Off by default
+            harness.eval("""
+                var w = hs.ui.window({x: 0, y: 0, w: 100, h: 100}).text("Test").show()
+                void 0
+            """)
+            #expect(!harness.hasException)
+            #expect(try #require(nsWindow(harness) as? HSUIWindowNSWindow).acceptsFirstClick == false)
+            harness.eval("w.destroy()")
+
+            // Set before show(), and chainable
+            harness.eval("""
+                w = hs.ui.window({x: 0, y: 0, w: 100, h: 100}).text("Test")
+                var chained = w.acceptFirstClick(\(enable))
+                w.show()
+                void 0
+            """)
+            defer { harness.eval("w.destroy()") }
+            #expect(!harness.hasException)
+            #expect(harness.evalBool("chained === w") == true)
+            let window = try #require(nsWindow(harness) as? HSUIWindowNSWindow)
+            #expect(window.acceptsFirstClick == enable)
+
+            // Changed after show(), on the live window
+            harness.eval("w.acceptFirstClick(\(!enable)); void 0")
+            #expect(!harness.hasException)
+            #expect(window.acceptsFirstClick == !enable)
+        }
+
+        /// Records the mouse events it gets, and like most views, doesn't accept first mouse
+        private final class MouseRecordingView: NSView {
+            var events: [NSEvent.EventType] = []
+            override func mouseDown(with event: NSEvent) { events.append(event.type) }
+            override func mouseUp(with event: NSEvent) { events.append(event.type) }
+        }
+
+        @Test("With acceptFirstClick(), the click that focuses the window reaches its content, once",
+              arguments: [true, false])
+        func testAcceptFirstClickDelivery(enable: Bool) throws {
+            let harness = makeHarness()
+            harness.eval("""
+                var w = hs.ui.window({x: 0, y: 0, w: 100, h: 100})
+                    .acceptFirstClick(\(enable))
+                    .text("Test")
+                    .show()
+                void 0
+            """)
+            defer { harness.eval("w.destroy()") }
+            #expect(!harness.hasException)
+            let window = try nsWindow(harness)
+
+            // Another window takes focus, so the next click on this one is a first click
+            let other = NSWindow(contentRect: NSRect(x: 200, y: 200, width: 100, height: 100),
+                                 styleMask: [.titled], backing: .buffered, defer: false)
+            other.isReleasedWhenClosed = false
+            other.makeKeyAndOrderFront(nil)
+            defer { other.close() }
+            #expect(window.canBecomeKey)
+            #expect(!window.isKeyWindow)
+
+            let view = MouseRecordingView(frame: NSRect(x: 0, y: 0, width: 100, height: 100))
+            let original = window.contentView
+            window.contentView = view
+            defer { window.contentView = original }
+
+            for type in [NSEvent.EventType.leftMouseDown, .leftMouseUp] {
+                let event = try #require(NSEvent.mouseEvent(
+                    with: type, location: NSPoint(x: 50, y: 50), modifierFlags: [],
+                    timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: window.windowNumber,
+                    context: nil, eventNumber: 0, clickCount: 1, pressure: 1
+                ))
+                window.sendEvent(event)
+            }
+            #expect(view.events == (enable ? [.leftMouseDown, .leftMouseUp] : []))
+        }
+
+        @Test("acceptFirstClick() doesn't repeat a click AppKit already passed on")
+        func testAcceptFirstClickNoDuplicates() throws {
+            let harness = makeHarness()
+            // Borderless, so the window can't become key, and AppKit passes every click on
+            harness.eval("""
+                var w = hs.ui.window({x: 0, y: 0, w: 100, h: 100})
+                    .titled(false)
+                    .acceptFirstClick(true)
+                    .text("Test")
+                    .show()
+                void 0
+            """)
+            defer { harness.eval("w.destroy()") }
+            #expect(!harness.hasException)
+            let window = try nsWindow(harness)
+
+            let view = MouseRecordingView(frame: NSRect(x: 0, y: 0, width: 100, height: 100))
+            let original = window.contentView
+            window.contentView = view
+            defer { window.contentView = original }
+
+            for type in [NSEvent.EventType.leftMouseDown, .leftMouseUp] {
+                let event = try #require(NSEvent.mouseEvent(
+                    with: type, location: NSPoint(x: 50, y: 50), modifierFlags: [],
+                    timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: window.windowNumber,
+                    context: nil, eventNumber: 0, clickCount: 1, pressure: 1
+                ))
+                window.sendEvent(event)
+            }
+            #expect(view.events == [.leftMouseDown, .leftMouseUp])
+        }
+
         @Test("behaviorList() set before show() is applied to the window")
         func testBehaviorListBeforeShow() throws {
             let harness = makeHarness()
