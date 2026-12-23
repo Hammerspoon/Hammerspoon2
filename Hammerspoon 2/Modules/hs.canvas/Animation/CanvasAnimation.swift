@@ -155,7 +155,7 @@ indirect enum CanvasAnimatable: Equatable {
         }
         if var dict = raw as? [String: Any] {
             if key == "frame" {
-                // UIFrame accepts width/height as aliases for w/h
+                // A frame accepts width/height as aliases for w/h (see CanvasElementDrawing.resolveFrame)
                 if let width = dict.removeValue(forKey: "width"), dict["w"] == nil { dict["w"] = width }
                 if let height = dict.removeValue(forKey: "height"), dict["h"] == nil { dict["h"] = height }
             }

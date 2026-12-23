@@ -19,8 +19,7 @@ private struct ReactiveButton: View {
     let strokeWidth: CGFloat
     let cornerRadius: CGFloat
     let opacity: Double
-    let width: CGFloat?
-    let height: CGFloat?
+    let frame: UIFrame?
     let action: (() -> Void)?
 
     var body: some View {
@@ -28,6 +27,8 @@ private struct ReactiveButton: View {
             Text(label.value)
                 .font(font)
                 .foregroundStyle(foreground)
+                // The label keeps the size it needs along any axis frame() doesn't size, like text()
+                .fixedSize(horizontal: frame?.width == nil, vertical: frame?.height == nil)
         })
         .buttonStyle(.plain)
         .padding(.horizontal, 12)
@@ -42,7 +43,7 @@ private struct ReactiveButton: View {
             }
         )
         .opacity(opacity)
-        .frame(width: width, height: height)
+        .uiFrame(frame)
     }
 }
 
@@ -63,11 +64,10 @@ class UIButton: ShapeModifiable, FrameModifiable, OpacityModifiable, Interactive
         self.label = label
     }
 
-    func toSwiftUI(containerSize: CGSize) -> AnyView {
+    func toSwiftUI() -> AnyView {
         let fg = foregroundColor?.color ?? Color.primary
         let fill = fillColor?.color ?? Color.clear
         let stroke = strokeColor?.color
-        let resolved = elementFrame?.resolve(containerSize: containerSize)
 
         var view = AnyView(
             ReactiveButton(
@@ -79,8 +79,7 @@ class UIButton: ShapeModifiable, FrameModifiable, OpacityModifiable, Interactive
                 strokeWidth: strokeWidth,
                 cornerRadius: cornerRadius,
                 opacity: elementOpacity,
-                width: resolved?.width,
-                height: resolved?.height,
+                frame: elementFrame,
                 action: clickCallback
             )
         )

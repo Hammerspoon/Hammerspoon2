@@ -6,15 +6,18 @@
 //
 
 import Foundation
-import CoreGraphics
+import SwiftUI
 
-/// Represents a dimension that can be either absolute or percentage-based
-enum UIDimension {
+/// One dimension of an element's frame
+enum UIDimension: Equatable {
+    /// A fixed number of points
     case absolute(CGFloat)
-    case percentage(CGFloat)  // 0.0 to 1.0
-    case fill  // Fill available space
+    /// A share (0.0 to 1.0) of the space the element's container has, following it as it resizes
+    case percentage(CGFloat)
+    /// Whatever space is left over, shared with the container's other filling elements
+    case fill
 
-    /// Parse a value from JavaScript (number or string like "50%")
+    /// Parse a value from JavaScript (number, "fill" or a string like "50%")
     static func parse(_ value: Any) -> UIDimension {
         if let number = value as? NSNumber {
             return .absolute(CGFloat(number.doubleValue))
@@ -32,7 +35,9 @@ enum UIDimension {
         return .absolute(0)
     }
 
-    /// Resolve to an absolute value given a container dimension
+    /// Resolve to an absolute value given a container dimension. Used by hs.canvas, which draws
+    /// at fixed positions in a canvas of known size; hs.ui's layouts work out percentages
+    /// themselves, as the window resizes.
     func resolve(containerSize: CGFloat) -> CGFloat {
         switch self {
         case .absolute(let value):
@@ -43,42 +48,67 @@ enum UIDimension {
             return containerSize
         }
     }
+
+    /// The fixed size, for an absolute dimension
+    var points: CGFloat? {
+        if case .absolute(let value) = self { return value }
+        return nil
+    }
+
+    /// The share of the container, for a percentage
+    var fraction: CGFloat? {
+        if case .percentage(let percent) = self { return percent }
+        return nil
+    }
+
+    /// Whether the element stretches along this axis, rather than keeping a size of its own
+    var isFlexible: Bool { points == nil }
 }
 
-/// Represents a frame that supports both absolute and percentage-based dimensions
+/// An element's frame. A dimension left out keeps the element's own size along that axis.
 struct UIFrame {
-    var width: UIDimension
-    var height: UIDimension
-    var x: UIDimension?
-    var y: UIDimension?
+    var width: UIDimension?
+    var height: UIDimension?
+
+    private static let knownKeys: Set<String> = ["w", "h", "width", "height"]
 
     /// Create a frame from a JavaScript dictionary
     static func from(dict: [String: Any]) -> UIFrame? {
-        var frame = UIFrame(width: .fill, height: .fill)
+        let unknown = dict.keys.filter { !knownKeys.contains($0) }.sorted()
+        if !unknown.isEmpty {
+            AKWarning("hs.ui: frame() only takes w and h, so it ignores \(unknown.joined(separator: ", ")). Elements are placed by their stacks; use hs.canvas to place things at exact positions")
+        }
 
+        var frame = UIFrame()
         if let w = dict["w"] ?? dict["width"] {
             frame.width = UIDimension.parse(w)
         }
         if let h = dict["h"] ?? dict["height"] {
             frame.height = UIDimension.parse(h)
         }
-        if let xVal = dict["x"] {
-            frame.x = UIDimension.parse(xVal)
-        }
-        if let yVal = dict["y"] {
-            frame.y = UIDimension.parse(yVal)
-        }
-
         return frame
     }
 
-    /// Resolve to a CGRect given a container size
-    func resolve(containerSize: CGSize) -> CGRect {
-        let width = self.width.resolve(containerSize: containerSize.width)
-        let height = self.height.resolve(containerSize: containerSize.height)
-        let x = self.x?.resolve(containerSize: containerSize.width) ?? 0
-        let y = self.y?.resolve(containerSize: containerSize.height) ?? 0
+    /// The shares of its container the element asks for, for its container's layout to read
+    var fractions: UIFrameFractions {
+        UIFrameFractions(width: width?.fraction, height: height?.fraction)
+    }
+}
 
-        return CGRect(x: x, y: y, width: width, height: height)
+/// The percentages an element was given, read by the stack layouts in UIStackLayout.swift
+nonisolated struct UIFrameFractions: Equatable {
+    var width: CGFloat?
+    var height: CGFloat?
+}
+
+extension View {
+    /// Sizes the view as `frame` says: a fixed size for points, and stretching for `fill` and
+    /// percentages. The share a percentage gets is decided by the element's container, from
+    /// the element's `UIFrameFractions`.
+    func uiFrame(_ frame: UIFrame?) -> some View {
+        self
+            .frame(width: frame?.width?.points, height: frame?.height?.points)
+            .frame(maxWidth: frame?.width?.isFlexible == true ? .infinity : nil,
+                   maxHeight: frame?.height?.isFlexible == true ? .infinity : nil)
     }
 }

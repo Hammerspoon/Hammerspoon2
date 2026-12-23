@@ -15,15 +15,17 @@ private struct ReactiveText: View {
     let font: Font
     let foreground: Color
     let opacity: Double
-    let width: CGFloat?
-    let height: CGFloat?
+    let frame: UIFrame?
 
     var body: some View {
         Text(content.value)
             .font(font)
             .foregroundStyle(foreground)
+            // Text keeps the size it needs, rather than being truncated or wrapped to fit, along
+            // any axis its frame() doesn't size; along one it does, it wraps to fit
+            .fixedSize(horizontal: frame?.width == nil, vertical: frame?.height == nil)
             .opacity(opacity)
-            .frame(width: width, height: height)
+            .uiFrame(frame)
     }
 }
 
@@ -40,9 +42,8 @@ class UIText: FrameModifiable, OpacityModifiable, InteractiveModifiable, TextMod
         self.content = content
     }
 
-    func toSwiftUI(containerSize: CGSize) -> AnyView {
+    func toSwiftUI() -> AnyView {
         let fg = foregroundColor?.color ?? Color.primary
-        let resolved = elementFrame?.resolve(containerSize: containerSize)
 
         let view = AnyView(
             ReactiveText(
@@ -50,8 +51,7 @@ class UIText: FrameModifiable, OpacityModifiable, InteractiveModifiable, TextMod
                 font: font,
                 foreground: fg,
                 opacity: elementOpacity,
-                width: resolved?.width,
-                height: resolved?.height
+                frame: elementFrame
             )
         )
 

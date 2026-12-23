@@ -15,8 +15,7 @@ private struct ReactiveImageView: View {
     let isResizable: Bool
     let aspectRatio: ContentMode
     let opacity: Double
-    let width: CGFloat?
-    let height: CGFloat?
+    let frame: UIFrame?
 
     var body: some View {
         Group {
@@ -28,7 +27,7 @@ private struct ReactiveImageView: View {
                 Image(nsImage: hsImage.image)
             }
         }
-        .frame(width: width, height: height)
+        .uiFrame(frame)
         .opacity(opacity)
     }
 }
@@ -47,12 +46,10 @@ class UIImage: HSUIElement, FrameModifiable, OpacityModifiable, InteractiveModif
         self.hsImage = hsImage
     }
 
-    func toSwiftUI(containerSize: CGSize) -> AnyView {
+    func toSwiftUI() -> AnyView {
         guard let img = hsImage else {
             return AnyView(Color.clear)
         }
-
-        let resolved = elementFrame?.resolve(containerSize: containerSize)
 
         let view = AnyView(
             ReactiveImageView(
@@ -60,8 +57,7 @@ class UIImage: HSUIElement, FrameModifiable, OpacityModifiable, InteractiveModif
                 isResizable: resizable,
                 aspectRatio: aspectRatio,
                 opacity: elementOpacity,
-                width: resolved?.width,
-                height: resolved?.height
+                frame: elementFrame
             )
         )
 

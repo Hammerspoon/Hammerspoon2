@@ -15,7 +15,7 @@ class UISpacer: HSUIElement {
         self.minLength = minLength
     }
 
-    func toSwiftUI(containerSize: CGSize) -> AnyView {
+    func toSwiftUI() -> AnyView {
         if let minLength = minLength {
             return AnyView(Spacer(minLength: minLength))
         } else {

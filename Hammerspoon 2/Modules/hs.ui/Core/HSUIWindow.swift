@@ -144,8 +144,10 @@ import SwiftUI
     ///
     /// Works on borderless windows too, and needs no Accessibility permission. Can be called
     /// before or after `show()`.
-    /// - Note: A web view, and elements without a `frame()`, fill the new size. Sizes given as
-    ///   percentages, like `frame({w: "50%"})`, keep the size they had when the window was shown.
+    /// - Note: Elements given a percentage or `fill` in `frame()`, and those that fill by default
+    ///   (shapes and web views without a `frame()`), follow the new size. Elements with a fixed
+    ///   size keep it, and the window won't become smaller than its content needs: it stops at that
+    ///   size instead. `getFrame()` gives the frame the window ended up with.
     /// - Parameter rect: {HSRect | {x?: number, y?: number, w?: number, h?: number}} An HSRect or a `{x, y, w, h}` dictionary for the whole window, title bar included, in the same screen coordinates as `hs.ui.window()` and `hs.screen`. Any keys left out of a dictionary keep their current value
     /// - Returns: Self for chaining
     /// - Example:
@@ -155,6 +157,23 @@ import SwiftUI
     /// win.setFrame({x: 20, y: 40})    // move without resizing
     /// ```
     @objc func setFrame(_ rect: JSValue) -> HSUIWindow
+
+    /// Get the window's frame
+    ///
+    /// Once the window is shown, this is where it actually is, which can differ from what was asked
+    /// for: it's never smaller than its content needs, and the user may have moved or resized it.
+    /// Before the first `show()`, it's the frame the window will be shown with, as long as the
+    /// content fits.
+    /// - Returns: An HSRect for the whole window, title bar included, in the same screen coordinates as `hs.ui.window()` and `hs.screen`
+    /// - Example:
+    /// ```js
+    /// const win = hs.ui.window({x: 100, y: 100, w: 300, h: 200})
+    ///     .rectangle().fill("#ff0000").frame({w: 300, h: 200})
+    ///     .show()
+    /// win.setFrame({w: 100, h: 100})
+    /// console.log(win.getFrame().w)   // 300: the rectangle needs it
+    /// ```
+    @objc func getFrame() -> HSRect
 
     // MARK: Window Styling
 
@@ -521,8 +540,27 @@ import SwiftUI
     @objc func cornerRadius(_ radius: Double) -> HSUIWindow
 
     /// Set the frame (size) of an element
-    /// - Parameter dict: {{w?: number | string, h?: number | string}} The width and/or height, each a number of points or a percentage string like "50%"
+    ///
+    /// A number of points is a fixed size, which the element keeps however the window is resized;
+    /// the window can't be made smaller than its fixed-size content. A percentage, like `"50%"`, is
+    /// that share of the element's stack (or of the window, for the window's outermost element),
+    /// and follows it as the window is resized. `"fill"` (or `"100%"`) takes whatever space the
+    /// stack has left over, shared evenly with any other elements that fill.
+    ///
+    /// A dimension left out keeps the element's own size: text and buttons take the size their
+    /// text needs, images their image's size, and shapes fill the space they're offered.
+    /// - Parameter dict: {{w?: number | string, h?: number | string}} The width and/or height, each a number of points, a percentage string like "50%", or "fill"
     /// - Returns: Self for chaining
+    /// - Example:
+    /// ```js
+    /// hs.ui.window({x: 100, y: 100, w: 400, h: 300})
+    ///     .vstack(w => w
+    ///         .text("A header that keeps its size")
+    ///         .rectangle().fill("#336699").frame({w: "50%", h: "fill"})
+    ///         .button("OK").frame({w: 80})
+    ///     )
+    ///     .show()
+    /// ```
     @objc func frame(_ dict: [String: Any]) -> HSUIWindow
 
     /// Set the opacity of an element
@@ -700,6 +738,9 @@ import SwiftUI
         // put the content's views into a second hierarchy while the hidden one still holds them,
         // which a web view's WebPage can't survive (#286).
         let window = nsWindow ?? makeWindow(root: root)
+        // Grow the window to fit its content now, rather than on the next layout pass, so it
+        // doesn't appear at the wrong size first and getFrame() is right straight away
+        window.layoutIfNeeded()
 
         if window.isMiniaturized {
             window.deminiaturize(nil)
@@ -726,11 +767,7 @@ import SwiftUI
             defer: false
         )
 
-        let contentView = UICanvasView(
-            element: root,
-            backgroundColor: windowBackgroundColor,
-            containerSize: contentRect.size
-        )
+        let contentView = UICanvasView(element: root, backgroundColor: windowBackgroundColor)
         window.contentView = NSHostingView(rootView: contentView)
         window.isOpaque = false
         window.backgroundColor = NSColor(windowBackgroundColor)
@@ -810,7 +847,16 @@ import SwiftUI
             height: rect.optionalNumber(forProperty: "h") ?? current.size.height
         )
         nsWindow?.setFrame(windowFrame.flippedScreenCoordinates(), display: true)
+        // AppKit keeps the window at least as big as its content needs, but only on the next
+        // layout pass: do it now, so getFrame() reports where the window actually stopped
+        nsWindow?.layoutIfNeeded()
         return self
+    }
+
+    @objc func getFrame() -> HSRect {
+        // Content that changed size since the last layout pass may yet resize the window
+        nsWindow?.layoutIfNeeded()
+        return (nsWindow?.frame.flippedScreenCoordinates() ?? windowFrame).toBridge()
     }
 
     // MARK: - Lifecycle Callbacks

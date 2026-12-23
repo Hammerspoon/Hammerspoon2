@@ -14,12 +14,11 @@ import AVKit
 private struct ReactiveVideoPlayer: View {
     let hsVideo: HSVideo
     let opacity: Double
-    let width: CGFloat?
-    let height: CGFloat?
+    let frame: UIFrame?
 
     var body: some View {
         VideoPlayer(player: hsVideo.player)
-            .frame(width: width, height: height)
+            .uiFrame(frame)
             .opacity(opacity)
     }
 }
@@ -36,19 +35,16 @@ class UIVideo: HSUIElement, FrameModifiable, OpacityModifiable, InteractiveModif
         self.hsVideo = hsVideo
     }
 
-    func toSwiftUI(containerSize: CGSize) -> AnyView {
+    func toSwiftUI() -> AnyView {
         guard let video = hsVideo else {
             return AnyView(Color.clear)
         }
-
-        let resolved = elementFrame?.resolve(containerSize: containerSize)
 
         let view = AnyView(
             ReactiveVideoPlayer(
                 hsVideo: video,
                 opacity: elementOpacity,
-                width: resolved?.width,
-                height: resolved?.height
+                frame: elementFrame
             )
         )
 

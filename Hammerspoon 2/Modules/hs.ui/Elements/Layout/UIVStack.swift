@@ -17,11 +17,11 @@ class UIVStack: UIContainer, PaddingModifiable, SpacingModifiable {
         children.append(child)
     }
 
-    func toSwiftUI(containerSize: CGSize) -> AnyView {
+    func toSwiftUI() -> AnyView {
         AnyView(
-            VStack(spacing: elementSpacing) {
+            UIVStackLayout(spacing: elementSpacing) {
                 ForEach(0..<children.count, id: \.self) { index in
-                    self.children[index].toSwiftUI(containerSize: containerSize)
+                    self.children[index].stackChild()
                 }
             }
             .padding(elementPadding)

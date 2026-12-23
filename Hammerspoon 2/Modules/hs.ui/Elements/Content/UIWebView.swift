@@ -657,7 +657,7 @@ func releaseOutsideJavaScript(_ object: some Sendable) {
 
     // MARK: HSUIElement
 
-    func toSwiftUI(containerSize: CGSize) -> AnyView {
+    func toSwiftUI() -> AnyView {
         AnyView(UIWebViewElementView(element: self))
     }
 
