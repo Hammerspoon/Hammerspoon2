@@ -444,9 +444,7 @@ import JavaScriptCoreExtras
     }
 
     @objc func closeConsole() {
-        if let url = URL(string: "hammerspoon2://closeConsole") {
-            NSWorkspace.shared.open(url)
-        }
+        AppWindows.shared.closeConsole()
     }
 
     @objc func checkForUpdates() -> Bool {
