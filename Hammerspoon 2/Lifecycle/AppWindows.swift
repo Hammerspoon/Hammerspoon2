@@ -25,13 +25,19 @@ final class AppWindows {
     /// The Console's window while it's open, set by ConsoleView
     @ObservationIgnored weak var consoleWindow: NSWindow? {
         didSet {
-            if consoleRaisePending, consoleWindow != nil {
+            guard let consoleWindow else { return }
+            if consoleClosePending {
+                consoleClosePending = false
+                consoleWindow.close()
+            } else if consoleRaisePending {
                 raiseConsole()
             }
         }
     }
     /// Set when the Console was asked for before its window existed, so it's raised once it does
     @ObservationIgnored private var consoleRaisePending = false
+    /// Set when the Console was asked to close while it was still opening, so it's closed once its window exists
+    @ObservationIgnored private var consoleClosePending = false
 
     /// Called by the App, so `showSettings(_:)` and `showConsole()` can open their windows
     /// - Parameters:
@@ -61,6 +67,8 @@ final class AppWindows {
 
     /// Opens the Console window, or brings it forward if it's already open, in front of other apps' windows
     func showConsole() {
+        // A later request to open the Console overrides an earlier request to close it
+        consoleClosePending = false
         guard let openWindowAction else {
             // e.g. the app was launched by the response to a notification, before the scenes exist
             consoleRaisePending = true
@@ -85,8 +93,15 @@ final class AppWindows {
     /// This closes the window directly rather than through hammerspoon2://closeConsole, because
     /// LaunchServices activates an app when it opens a URL with it.
     func closeConsole() {
+        let openingConsole = consoleRaisePending
         consoleRaisePending = false
-        consoleWindow?.close()
+        if let window = consoleWindow, window.isVisible {
+            window.close()
+        } else if openingConsole {
+            // showConsole() asked for the window but it hasn't attached yet (e.g. hs.openConsole()
+            // then hs.closeConsole() in the same call), so close it when it does
+            consoleClosePending = true
+        }
     }
 
     /// Makes the Console window key and Hammerspoon the frontmost app.
