@@ -11,15 +11,19 @@ import SwiftUI
 /// Reactive values (HSColor, HSString, HSImage) are observed directly by each element's
 /// SwiftUI view, so only the specific element re-renders when a value changes — the rest
 /// of the canvas (including any .onHover modifiers) is left untouched.
+///
+/// The content is laid out in whatever size the window has, so elements given a percentage or
+/// `fill` follow the window as it's resized. The window can't be made smaller than the content
+/// needs: NSHostingView makes the content's minimum size the window's.
 struct UICanvasView: View {
     let element: any HSUIElement
     let backgroundColor: Color
-    let containerSize: CGSize
 
     var body: some View {
-        ZStack {
-            backgroundColor.ignoresSafeArea()
-            element.toSwiftUI(containerSize: containerSize)
+        // A percentage on the outermost element is a share of the whole window
+        UIZStackLayout(fillsProposal: true) {
+            element.stackChild()
         }
+        .background(backgroundColor.ignoresSafeArea())
     }
 }

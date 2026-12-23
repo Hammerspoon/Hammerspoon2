@@ -456,11 +456,20 @@ enum CanvasElementDrawing {
     }
 
     /// Resolves a `frame` dictionary (`{x, y, w, h}`, numbers or percentage strings) against
-    /// a container size. Reuses `UIFrame`/`UIDimension` from hs.ui rather than a new
-    /// abstraction, since they already generically parse numbers and `"50%"` strings.
+    /// a container size. Reuses `UIDimension` from hs.ui, which already parses numbers and
+    /// `"50%"` strings. A position left out is 0, and a size left out fills the container.
     static func resolveFrame(_ raw: Any?, containerSize: CGSize) -> CGRect? {
-        guard let dict = raw as? [String: Any], let uiFrame = UIFrame.from(dict: dict) else { return nil }
-        return uiFrame.resolve(containerSize: containerSize)
+        guard let dict = raw as? [String: Any] else { return nil }
+        func resolve(_ keys: [String], default fallback: UIDimension, in length: CGFloat) -> CGFloat {
+            let value = keys.lazy.compactMap { dict[$0] }.first
+            return (value.map(UIDimension.parse) ?? fallback).resolve(containerSize: length)
+        }
+        return CGRect(
+            x: resolve(["x"], default: .absolute(0), in: containerSize.width),
+            y: resolve(["y"], default: .absolute(0), in: containerSize.height),
+            width: resolve(["w", "width"], default: .fill, in: containerSize.width),
+            height: resolve(["h", "height"], default: .fill, in: containerSize.height)
+        )
     }
 
     /// Resolves a `center`+`radius` pair (used by `circle`/`arc`), each independently

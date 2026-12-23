@@ -14,14 +14,11 @@ private struct ReactiveRectangleFill: View {
     var fillColor: HSColor
     let cornerRadius: CGFloat
     let opacity: Double
-    let width: CGFloat?
-    let height: CGFloat?
 
     var body: some View {
         RoundedRectangle(cornerRadius: cornerRadius)
             .fill(fillColor.color)
             .opacity(opacity)
-            .frame(width: width, height: height)
     }
 }
 
@@ -35,20 +32,14 @@ class UIRectangle: ShapeModifiable, FrameModifiable, OpacityModifiable, Interact
     var clickCallback: (() -> Void)?
     var hoverCallback: ((Bool) -> Void)?
 
-    func toSwiftUI(containerSize: CGSize) -> AnyView {
-        let resolved = elementFrame?.resolve(containerSize: containerSize)
-        let w = resolved?.width
-        let h = resolved?.height
-
+    func toSwiftUI() -> AnyView {
         var view: AnyView
         if let fill = fillColor {
             view = AnyView(
                 ReactiveRectangleFill(
                     fillColor: fill,
                     cornerRadius: cornerRadius,
-                    opacity: elementOpacity,
-                    width: w,
-                    height: h
+                    opacity: elementOpacity
                 )
             )
         } else if let stroke = strokeColor?.color {
@@ -56,16 +47,14 @@ class UIRectangle: ShapeModifiable, FrameModifiable, OpacityModifiable, Interact
                 RoundedRectangle(cornerRadius: cornerRadius)
                     .stroke(stroke, lineWidth: strokeWidth)
                     .opacity(elementOpacity)
-                    .frame(width: w, height: h)
             )
         } else {
             view = AnyView(
                 RoundedRectangle(cornerRadius: cornerRadius)
                     .opacity(elementOpacity)
-                    .frame(width: w, height: h)
             )
         }
 
-        return applyInteractions(view)
+        return applyInteractions(AnyView(view.uiFrame(elementFrame)))
     }
 }

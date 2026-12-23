@@ -13,13 +13,11 @@ import SwiftUI
 private struct ReactiveCircleFill: View {
     var fillColor: HSColor
     let opacity: Double
-    let size: CGFloat?
 
     var body: some View {
         Circle()
             .fill(fillColor.color)
             .opacity(opacity)
-            .frame(width: size, height: size)
     }
 }
 
@@ -33,17 +31,22 @@ class UICircle: ShapeModifiable, FrameModifiable, OpacityModifiable, Interactive
     var clickCallback: (() -> Void)?
     var hoverCallback: ((Bool) -> Void)?
 
-    func toSwiftUI(containerSize: CGSize) -> AnyView {
-        let resolved = elementFrame?.resolve(containerSize: containerSize)
-        let size: CGFloat? = resolved.map { min($0.width, $0.height) }
+    /// The circle's frame: one given a fixed width and height takes up only the smaller of the
+    /// two, as it's drawn that size anyway
+    private var circleFrame: UIFrame? {
+        guard let frame = elementFrame,
+              let width = frame.width?.points, let height = frame.height?.points else { return elementFrame }
+        let diameter = min(width, height)
+        return UIFrame(width: .absolute(diameter), height: .absolute(diameter))
+    }
 
+    func toSwiftUI() -> AnyView {
         var view: AnyView
         if let fill = fillColor {
             view = AnyView(
                 ReactiveCircleFill(
                     fillColor: fill,
-                    opacity: elementOpacity,
-                    size: size
+                    opacity: elementOpacity
                 )
             )
         } else if let stroke = strokeColor?.color {
@@ -51,16 +54,14 @@ class UICircle: ShapeModifiable, FrameModifiable, OpacityModifiable, Interactive
                 Circle()
                     .stroke(stroke, lineWidth: strokeWidth)
                     .opacity(elementOpacity)
-                    .frame(width: size, height: size)
             )
         } else {
             view = AnyView(
                 Circle()
                     .opacity(elementOpacity)
-                    .frame(width: size, height: size)
             )
         }
 
-        return applyInteractions(view)
+        return applyInteractions(AnyView(view.uiFrame(circleFrame)))
     }
 }

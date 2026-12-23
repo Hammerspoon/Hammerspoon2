@@ -11,7 +11,7 @@ import SwiftUI
 /// Protocol that all UI elements must conform to
 protocol HSUIElement {
     /// Convert this element to a SwiftUI view
-    func toSwiftUI(containerSize: CGSize) -> AnyView
+    func toSwiftUI() -> AnyView
 }
 
 /// Protocol for elements that can have their shape properties modified

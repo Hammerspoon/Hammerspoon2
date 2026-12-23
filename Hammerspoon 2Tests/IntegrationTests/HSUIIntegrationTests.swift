@@ -7,6 +7,7 @@ import Testing
 import JavaScriptCore
 import AVFoundation
 import AppKit
+import SwiftUI
 @testable import Hammerspoon_2
 
 @Suite("hs.ui tests", .serialized)
@@ -983,6 +984,266 @@ struct HSUITests {
             #expect(window.title == "Updated")
             #expect(!harness.hasException)
             harness.eval("w.destroy()")
+        }
+    }
+
+    // MARK: - Layout: fixed sizes, percentages and the window's size
+
+    @Suite("hs.ui layout and window sizing")
+    struct HSUILayoutTests {
+        private func makeHarness() -> JSTestHarness {
+            let harness = JSTestHarness()
+            harness.loadModule(HSUIModule.self, as: "ui")
+            return harness
+        }
+
+        /// An element that records the size it's laid out at. With a `fixedSize` it stands in for
+        /// content with a size of its own (text, an image); without one it fills, like a shape.
+        final class SizeProbe: FrameModifiable {
+            var elementFrame: UIFrame?
+            let fixedSize: CGSize?
+            var size: CGSize = .zero
+
+            init(_ frame: UIFrame? = nil, fixedSize: CGSize? = nil) {
+                self.elementFrame = frame
+                self.fixedSize = fixedSize
+            }
+
+            func toSwiftUI() -> AnyView {
+                let content = fixedSize.map { AnyView(Color.red.frame(width: $0.width, height: $0.height)) }
+                    ?? AnyView(Rectangle())
+                return AnyView(
+                    content
+                        .uiFrame(elementFrame)
+                        .onGeometryChange(for: CGSize.self, of: { $0.size }, action: { [weak self] in self?.size = $0 })
+                )
+            }
+        }
+
+        /// A borderless window showing `root` the way HSUIWindow does, with a content area of `size`
+        private func host(_ root: any HSUIElement, size: CGSize) -> NSWindow {
+            let window = NSWindow(contentRect: NSRect(origin: CGPoint(x: 100, y: 100), size: size),
+                                  styleMask: [.borderless], backing: .buffered, defer: false)
+            window.isReleasedWhenClosed = false
+            window.contentView = NSHostingView(rootView: UICanvasView(element: root, backgroundColor: .clear))
+            window.orderFrontRegardless()
+            settle(window)
+            return window
+        }
+
+        private func settle(_ window: NSWindow) {
+            window.contentView?.layoutSubtreeIfNeeded()
+            RunLoop.main.run(until: Date(timeIntervalSinceNow: 0.1))
+        }
+
+        private func resize(_ window: NSWindow, to size: CGSize) {
+            window.setContentSize(size)
+            settle(window)
+        }
+
+        private func stack(_ stack: some UIContainer & SpacingModifiable, _ children: [any HSUIElement]) -> some UIContainer {
+            stack.elementSpacing = 0
+            children.forEach(stack.addChild)
+            return stack
+        }
+
+        @Test("A percentage in a vstack is a share of the stack, and follows the window as it resizes")
+        func testVStackPercentageFollowsWindow() {
+            let half = SizeProbe(UIFrame(height: .percentage(0.5)))
+            let fixed = SizeProbe(fixedSize: CGSize(width: 50, height: 40))
+            let window = host(stack(UIVStack(), [half, fixed]), size: CGSize(width: 200, height: 200))
+            defer { window.close() }
+
+            #expect(half.size == CGSize(width: 200, height: 100))
+            #expect(fixed.size == CGSize(width: 50, height: 40))
+
+            resize(window, to: CGSize(width: 400, height: 300))
+            #expect(half.size == CGSize(width: 400, height: 150))
+            #expect(fixed.size == CGSize(width: 50, height: 40))
+        }
+
+        @Test("A percentage in an hstack is a share of the stack's width")
+        func testHStackPercentage() {
+            let quarter = SizeProbe(UIFrame(width: .percentage(0.25)))
+            let fixed = SizeProbe(fixedSize: CGSize(width: 50, height: 40))
+            let window = host(stack(UIHStack(), [quarter, fixed]), size: CGSize(width: 200, height: 100))
+            defer { window.close() }
+
+            #expect(quarter.size == CGSize(width: 50, height: 100))
+            resize(window, to: CGSize(width: 400, height: 100))
+            #expect(quarter.size == CGSize(width: 100, height: 100))
+        }
+
+        @Test("Elements that fill share what the fixed-size ones leave, as the window resizes")
+        func testFillSharesRemainingSpace() {
+            let fixed = SizeProbe(fixedSize: CGSize(width: 50, height: 40))
+            let first = SizeProbe(UIFrame(height: .fill))
+            let second = SizeProbe()
+            let window = host(stack(UIVStack(), [fixed, first, second]), size: CGSize(width: 200, height: 200))
+            defer { window.close() }
+
+            #expect(first.size.height == 80)
+            #expect(second.size.height == 80)
+            resize(window, to: CGSize(width: 200, height: 400))
+            #expect(first.size.height == 180)
+            #expect(second.size.height == 180)
+            #expect(fixed.size == CGSize(width: 50, height: 40))
+        }
+
+        @Test("An element that fills leaves room for a later one's minimum, rather than pushing it out of the stack")
+        func testFillLeavesRoomForLaterMinimum() {
+            let first = SizeProbe()
+            let fixed = SizeProbe(fixedSize: CGSize(width: 50, height: 160))
+            let filling = SizeProbe()
+            let zstack = UIZStack()
+            zstack.addChild(filling)
+            zstack.addChild(fixed)
+            let window = host(stack(UIVStack(), [first, zstack]), size: CGSize(width: 200, height: 200))
+            defer { window.close() }
+
+            #expect(first.size.height + filling.size.height == 200)
+            #expect(filling.size.height >= 160)
+            #expect(fixed.size == CGSize(width: 50, height: 160))
+        }
+
+        @Test("Percentages along a stack are shares of the space left after its spacing, so 50% + 50% fills it")
+        func testPercentagesAllowForSpacing() {
+            let first = SizeProbe(UIFrame(height: .percentage(0.5)))
+            let second = SizeProbe(UIFrame(height: .percentage(0.5)))
+            let vstack = UIVStack()
+            vstack.elementSpacing = 10
+            vstack.addChild(first)
+            vstack.addChild(second)
+            let window = host(vstack, size: CGSize(width: 200, height: 210))
+            defer { window.close() }
+
+            #expect(first.size.height == 100)
+            #expect(second.size.height == 100)
+        }
+
+        @Test("A percentage on the window's outermost element is a share of the window")
+        func testRootPercentageIsShareOfWindow() {
+            let probe = SizeProbe(UIFrame(width: .percentage(0.5), height: .percentage(0.25)))
+            let window = host(probe, size: CGSize(width: 200, height: 200))
+            defer { window.close() }
+
+            #expect(probe.size == CGSize(width: 100, height: 50))
+            resize(window, to: CGSize(width: 400, height: 400))
+            #expect(probe.size == CGSize(width: 200, height: 100))
+        }
+
+        @Test("A percentage of a zstack is a share of the zstack, which is as big as its largest child")
+        func testZStackPercentage() {
+            let fixed = SizeProbe(fixedSize: CGSize(width: 120, height: 60))
+            let half = SizeProbe(UIFrame(width: .percentage(0.5), height: .percentage(0.5)))
+            let zstack = UIZStack()
+            zstack.addChild(fixed)
+            zstack.addChild(half)
+            // The zstack is the window's outermost element, so it's offered the whole window
+            let window = host(zstack, size: CGSize(width: 200, height: 200))
+            defer { window.close() }
+
+            #expect(half.size == CGSize(width: 100, height: 100))
+            #expect(fixed.size == CGSize(width: 120, height: 60))
+        }
+
+        @Test("The window can't be made smaller than its fixed-size content, and getFrame() says where it stopped",
+              arguments: [true, false])
+        func testFixedContentSetsMinimumSize(titled: Bool) throws {
+            let harness = makeHarness()
+            harness.eval("""
+                var w = hs.ui.window({x: 100, y: 100, w: 300, h: 300})
+                    .titled(\(titled))
+                    .vstack(w => w
+                        .rectangle().fill("#ff0000").frame({w: 200, h: 150})
+                        .rectangle().fill("#00ff00").frame({w: "50%", h: "fill"})
+                    )
+                    .spacing(0)
+                    .show()
+                void 0
+            """)
+            defer { harness.eval("w.destroy()") }
+            #expect(!harness.hasException)
+            let window = try #require(harness.evalValue("w")?.toObjectOf(HSUIWindow.self) as? HSUIWindow)
+            let nsWindow = try #require(NSApp.windows.first { ($0.delegate as AnyObject?) === window })
+            let minimum = NSWindow.frameRect(forContentRect: CGRect(x: 0, y: 0, width: 200, height: 150),
+                                             styleMask: nsWindow.styleMask).size
+
+            harness.eval("w.setFrame({w: 100, h: 100}); void 0")
+            let frame = try #require(harness.evalValue("w.getFrame()")?.toObjectOf(HSRect.self) as? HSRect)
+            #expect(frame.x == 100 && frame.y == 100)
+            // Only the fixed-size rectangle holds the window open; the filling one can shrink to nothing
+            #expect(abs(frame.w - minimum.width) < 0.5)
+            #expect(abs(frame.h - minimum.height) < 0.5)
+        }
+
+        @Test("Content without a fixed size lets the window shrink, and growing and shrinking back restores it")
+        func testRelativeContentLetsWindowShrink() throws {
+            let harness = makeHarness()
+            harness.eval("""
+                var w = hs.ui.window({x: 100, y: 100, w: 300, h: 200})
+                    .titled(false)
+                    .rectangle().fill("#ff0000").frame({w: "50%", h: "100%"})
+                    .show()
+                void 0
+            """)
+            defer { harness.eval("w.destroy()") }
+            #expect(!harness.hasException)
+
+            harness.eval("w.setFrame({w: 100, h: 80}); void 0")
+            #expect(harness.evalDouble("w.getFrame().w") == 100)
+            #expect(harness.evalDouble("w.getFrame().h") == 80)
+
+            harness.eval("w.setFrame({w: 600, h: 400}); w.setFrame({w: 300, h: 200}); void 0")
+            #expect(harness.evalDouble("w.getFrame().w") == 300)
+            #expect(harness.evalDouble("w.getFrame().h") == 200)
+        }
+
+        @Test("Text keeps the size it needs: the window grows to fit it, and won't shrink below it")
+        func testTextKeepsItsSize() throws {
+            let harness = makeHarness()
+            harness.eval("""
+                var w = hs.ui.window({x: 100, y: 100, w: 20, h: 10})
+                    .titled(false)
+                    .text("This line of text is far wider than twenty points")
+                    .show()
+                void 0
+            """)
+            defer { harness.eval("w.destroy()") }
+            #expect(!harness.hasException)
+
+            let shown = try #require(harness.evalDouble("w.getFrame().w"))
+            #expect(shown > 100)
+            harness.eval("w.setFrame({w: 20}); void 0")
+            #expect(harness.evalDouble("w.getFrame().w") == shown)
+        }
+
+        @Test("getFrame() before show() is the frame the window will be shown with")
+        func testGetFrameBeforeShow() {
+            let harness = makeHarness()
+            harness.eval("""
+                var w = hs.ui.window({x: 10, y: 20, w: 300, h: 200}).text("Hi")
+                w.setFrame({h: 250})
+                var f = w.getFrame()
+            """)
+            defer { harness.eval("w.destroy()") }
+            #expect(!harness.hasException)
+            #expect(harness.evalBool("f instanceof HSRect") == true)
+            #expect(harness.evalString("[f.x, f.y, f.w, f.h].join(',')") == "10,20,300,250")
+        }
+
+        @Test("frame() ignores x and y, rather than taking them as a position")
+        func testFrameIgnoresPosition() {
+            let harness = makeHarness()
+            harness.eval("""
+                var w = hs.ui.window({x: 100, y: 100, w: 200, h: 200}).rectangle().frame({x: 10, y: 20, w: 50, h: 60})
+            """)
+            defer { harness.eval("w.destroy()") }
+            #expect(!harness.hasException)
+            let window = harness.evalValue("w")?.toObjectOf(HSUIWindow.self) as? HSUIWindow
+            let frame = (window?.rootElementForTesting as? any FrameModifiable)?.elementFrame
+            #expect(frame?.width == .absolute(50))
+            #expect(frame?.height == .absolute(60))
         }
     }
 
