@@ -544,7 +544,8 @@ import SwiftUI
     /// A number of points is a fixed size, which the element keeps however the window is resized;
     /// the window can't be made smaller than its fixed-size content. A percentage, like `"50%"`, is
     /// that share of the element's stack (or of the window, for the window's outermost element),
-    /// and follows it as the window is resized. `"fill"` (or `"100%"`) takes whatever space the
+    /// and follows it as the window is resized. Along a `vstack` or `hstack`, it's a share of the
+    /// space left after the stack's spacing, so percentages that add up to 100% fill it exactly. `"fill"` (or `"100%"`) takes whatever space the
     /// stack has left over, shared evenly with any other elements that fill.
     ///
     /// A dimension left out keeps the element's own size: text and buttons take the size their

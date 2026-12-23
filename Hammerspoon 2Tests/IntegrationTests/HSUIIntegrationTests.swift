@@ -932,6 +932,37 @@ struct HSUITests {
             #expect(fixed.size == CGSize(width: 50, height: 40))
         }
 
+        @Test("An element that fills leaves room for a later one's minimum, rather than pushing it out of the stack")
+        func testFillLeavesRoomForLaterMinimum() {
+            let first = SizeProbe()
+            let fixed = SizeProbe(fixedSize: CGSize(width: 50, height: 160))
+            let filling = SizeProbe()
+            let zstack = UIZStack()
+            zstack.addChild(filling)
+            zstack.addChild(fixed)
+            let window = host(stack(UIVStack(), [first, zstack]), size: CGSize(width: 200, height: 200))
+            defer { window.close() }
+
+            #expect(first.size.height + filling.size.height == 200)
+            #expect(filling.size.height >= 160)
+            #expect(fixed.size == CGSize(width: 50, height: 160))
+        }
+
+        @Test("Percentages along a stack are shares of the space left after its spacing, so 50% + 50% fills it")
+        func testPercentagesAllowForSpacing() {
+            let first = SizeProbe(UIFrame(height: .percentage(0.5)))
+            let second = SizeProbe(UIFrame(height: .percentage(0.5)))
+            let vstack = UIVStack()
+            vstack.elementSpacing = 10
+            vstack.addChild(first)
+            vstack.addChild(second)
+            let window = host(vstack, size: CGSize(width: 200, height: 210))
+            defer { window.close() }
+
+            #expect(first.size.height == 100)
+            #expect(second.size.height == 100)
+        }
+
         @Test("A percentage on the window's outermost element is a share of the window")
         func testRootPercentageIsShareOfWindow() {
             let probe = SizeProbe(UIFrame(width: .percentage(0.5), height: .percentage(0.25)))

@@ -112,8 +112,9 @@ nonisolated private struct LinearStackPlan {
             var remaining = available
             var others: [Int] = []
 
-            // Percentages first: each takes its share of the whole stack, or what its content
-            // needs if that's more
+            // Percentages first: each takes its share of the stack's length less the gaps
+            // between children (so percentages adding up to 100% fill the stack exactly), or
+            // what its content needs if that's more
             for index in 0..<count {
                 guard let fraction = axis.main(fractions[index]) else {
                     others.append(index)
@@ -124,16 +125,25 @@ nonisolated private struct LinearStackPlan {
                 remaining = available.isInfinite ? .infinity : max(remaining - mains[index], 0)
             }
 
-            // Then the rest, like SwiftUI's stacks: least flexible first, each offered an even
-            // split of what's left, so fixed-size children get their size and filling children
-            // share the remainder
-            let flexibility = others.map { index in
-                axis.main(measure(index, main: .infinity)) - axis.main(measure(index, main: 0))
+            // Then the rest, like SwiftUI's stacks: least flexible first, so fixed-size children
+            // get their size and filling children share the remainder. Each is offered its own
+            // minimum plus an even split of the space left once every unplaced child's minimum is
+            // held back, so a child placed early can't take space a later one needs.
+            var minimums: [Int: CGFloat] = [:]
+            var flexibility: [Int: CGFloat] = [:]
+            for index in others {
+                let minimum = axis.main(measure(index, main: 0))
+                minimums[index] = minimum
+                flexibility[index] = axis.main(measure(index, main: .infinity)) - minimum
             }
-            let order = zip(others, flexibility).sorted { $0.1 < $1.1 }.map(\.0)
+            let order = others.sorted { flexibility[$0, default: 0] < flexibility[$1, default: 0] }
+            var unplacedMinimum = order.reduce(0) { $0 + minimums[$1, default: 0] }
             var left = order.count
             for index in order {
-                mains[index] = axis.main(measure(index, main: remaining / CGFloat(left)))
+                let minimum = minimums[index, default: 0]
+                unplacedMinimum -= minimum
+                let spare = max(remaining - minimum - unplacedMinimum, 0)
+                mains[index] = axis.main(measure(index, main: minimum + spare / CGFloat(left)))
                 remaining = remaining.isInfinite ? .infinity : max(remaining - mains[index], 0)
                 left -= 1
             }
