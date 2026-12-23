@@ -183,6 +183,9 @@ struct Hammerspoon2App: App {
         Window("Console", id: "console") {
             ConsoleView()
         }
+        // SwiftUI presents the first Window scene at launch, and this is it. The Console opens
+        // only when asked for, e.g. by reopenAction or hs.console (#664).
+        .defaultLaunchBehavior(.suppressed)
         .restorationBehavior(.disabled)
         .onChange(of: settingsManager.dockMenuBehaviour, initial: true) {
             // Info.plist declares LSUIElement, so we start as .accessory and promote ourselves here.
