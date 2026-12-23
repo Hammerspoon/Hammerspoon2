@@ -140,6 +140,22 @@ import SwiftUI
     /// ```
     @objc func onDestroy(_ callback: JSFunction) -> HSUIWindow
 
+    /// Move and/or resize the window
+    ///
+    /// Works on borderless windows too, and needs no Accessibility permission. Can be called
+    /// before or after `show()`.
+    /// - Note: A web view, and elements without a `frame()`, fill the new size. Sizes given as
+    ///   percentages, like `frame({w: "50%"})`, keep the size they had when the window was shown.
+    /// - Parameter rect: {HSRect | {x?: number, y?: number, w?: number, h?: number}} An HSRect or a `{x, y, w, h}` dictionary for the whole window, title bar included, in the same screen coordinates as `hs.ui.window()` and `hs.screen`. Any keys left out of a dictionary keep their current value
+    /// - Returns: Self for chaining
+    /// - Example:
+    /// ```js
+    /// const win = hs.ui.window({x: 100, y: 100, w: 300, h: 200}).titled(false).text("Hello").show()
+    /// win.setFrame({h: 400})          // grow downwards
+    /// win.setFrame({x: 20, y: 40})    // move without resizing
+    /// ```
+    @objc func setFrame(_ rect: JSValue) -> HSUIWindow
+
     // MARK: Window Styling
 
     /// Show or hide the window's title bar
@@ -783,6 +799,18 @@ import SwiftUI
         destroyCallback = nil
         for cb in elementCallbacks.values { cb.detach(from: self) }
         elementCallbacks.removeAll()
+    }
+
+    @objc func setFrame(_ rect: JSValue) -> HSUIWindow {
+        let current = nsWindow?.frame.flippedScreenCoordinates() ?? windowFrame
+        windowFrame = CGRect(
+            x: rect.optionalNumber(forProperty: "x") ?? current.origin.x,
+            y: rect.optionalNumber(forProperty: "y") ?? current.origin.y,
+            width: rect.optionalNumber(forProperty: "w") ?? current.size.width,
+            height: rect.optionalNumber(forProperty: "h") ?? current.size.height
+        )
+        nsWindow?.setFrame(windowFrame.flippedScreenCoordinates(), display: true)
+        return self
     }
 
     // MARK: - Lifecycle Callbacks
