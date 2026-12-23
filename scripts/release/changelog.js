@@ -17,7 +17,8 @@
  * Usage:
  *   changelog.js notes --from <ref> [--to <ref>] [--repo owner/name] [--version <tag>]
  *       Print release notes (markdown) for the commits in <from>..<to>.
- *       Without --from, every commit up to <to> is included.
+ *       Without --from, every commit up to <to> is included. With --repo,
+ *       each entry credits the author of its pull request, looked up with gh.
  *   changelog.js check --from <ref> [--to <ref>] [--json]
  *   changelog.js check --commits <file> [--json]
  *       Report the entries and any malformed or misplaced trailers in
@@ -147,6 +148,26 @@ function pullRequestsByCommit(from, to) {
 }
 
 /**
+ * Look up the GitHub login of each pull request's author, so the notes can
+ * credit them. Bots aren't credited. A pull request whose author can't be
+ * looked up is left uncredited, with a warning, rather than failing the
+ * release.
+ */
+function pullRequestAuthors(repo, prNumbers) {
+    const authors = new Map();
+    for (const pr of new Set(prNumbers)) {
+        try {
+            const [login, type] = execFileSync('gh', ['api', `repos/${repo}/pulls/${pr}`, '--jq', '[.user.login, .user.type] | @tsv'], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] })
+                .trim().split('\t');
+            if (login && type !== 'Bot') authors.set(pr, login);
+        } catch (error) {
+            process.stderr.write(`warning: couldn't look up the author of #${pr}: ${(error.stderr || error.message).toString().trim()}\n`);
+        }
+    }
+    return authors;
+}
+
+/**
  * Collect changelog entries from commits, and the problems with any trailers
  * that look like changelog entries but won't be picked up.
  */
@@ -197,13 +218,15 @@ function collectEntries(commits) {
     return { entries, problems };
 }
 
-function formatNotes(entries, { prs = new Map(), repo, from, version } = {}) {
+function formatNotes(entries, { prs = new Map(), authors = new Map(), repo, from, version } = {}) {
     const sections = [];
     for (const { title } of SECTIONS) {
         if (entries[title].length === 0) continue;
         const lines = entries[title].map(({ text, sha }) => {
             const pr = prs.get(sha);
-            return pr ? `- ${text} (#${pr})` : `- ${text}`;
+            if (!pr) return `- ${text}`;
+            const author = authors.get(pr);
+            return author ? `- ${text} (#${pr} by @${author})` : `- ${text} (#${pr})`;
         });
         sections.push(`## ${title}\n\n${lines.join('\n')}`);
     }
@@ -250,7 +273,9 @@ function main(argv) {
     if (options.command === 'notes') {
         for (const problem of problems) process.stderr.write(`warning: ${problem}\n`);
         const prs = pullRequestsByCommit(options.from, options.to);
-        process.stdout.write(formatNotes(entries, { prs, ...options }));
+        const used = Object.values(entries).flat().map(({ sha }) => prs.get(sha)).filter(Boolean);
+        const authors = options.repo ? pullRequestAuthors(options.repo, used) : new Map();
+        process.stdout.write(formatNotes(entries, { prs, authors, ...options }));
         return;
     }
 

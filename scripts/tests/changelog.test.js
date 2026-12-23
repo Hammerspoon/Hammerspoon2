@@ -232,6 +232,15 @@ test('formats sections in order, omitting empty ones', () => {
     ].join('\n'));
 });
 
+test('credits the author of each pull request', () => {
+    const notes = formatNotes({
+        Added: [{ text: 'new thing', sha: 'a' }, { text: 'other thing', sha: 'b' }],
+        Changed: [],
+        Fixed: [],
+    }, { prs: new Map([['a', '12'], ['b', '13']]), authors: new Map([['12', 'someone']]) });
+    assert.equal(notes, '## Added\n\n- new thing (#12 by @someone)\n- other thing (#13)\n');
+});
+
 test('says so when there are no entries', () => {
     assert.equal(formatNotes({ Added: [], Changed: [], Fixed: [] }), 'No user-facing changes.\n');
 });
