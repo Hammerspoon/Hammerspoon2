@@ -1,0 +1,75 @@
+name: "CodeQL Advanced"
+
+# Advanced CodeQL setup. GitHub's default setup can't analyse our Swift: it finds Swift targets by
+# reading the source files listed in each target's Sources build phase, and our targets use Xcode's
+# folder-synchronised groups, which leave those lists empty. So Swift is built here with an
+# explicit xcodebuild command (build-mode: manual) on the same runner as the test suite.
+
+on:
+  pull_request:
+    branches: [ main ]
+  push:
+    branches: [ main ]
+  schedule:
+    - cron: '27 4 * * 1'
+  workflow_dispatch:
+
+jobs:
+  analyze:
+    name: Analyze (${{ matrix.language }})
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 60
+    permissions:
+      security-events: write
+      packages: read
+      actions: read
+      contents: read
+
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - language: swift
+            build-mode: manual
+            runner: xcode-27
+          - language: javascript-typescript
+            build-mode: none
+            runner: ubuntu-latest
+          - language: actions
+            build-mode: none
+            runner: ubuntu-latest
+
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v7
+
+      - name: Select Xcode version
+        if: matrix.language == 'swift'
+        run: sudo xcode-select -s /Applications/Xcode.app/Contents/Developer
+
+      - name: Initialize CodeQL
+        uses: github/codeql-action/init@v4
+        with:
+          languages: ${{ matrix.language }}
+          build-mode: ${{ matrix.build-mode }}
+
+      # A Debug build bundles placeholder docs when they haven't been generated, so this doesn't
+      # need Node. The SwiftLint build tool plugin can't be approved non-interactively, hence
+      # -skipPackagePluginValidation.
+      - name: Build Swift
+        if: matrix.language == 'swift'
+        run: |
+          xcodebuild build \
+            -scheme Development \
+            -configuration Debug \
+            -destination 'platform=macOS' \
+            -skipPackagePluginValidation \
+            CODE_SIGN_IDENTITY="" \
+            CODE_SIGNING_REQUIRED=NO \
+            CODE_SIGNING_ALLOWED=NO \
+            COMPILER_INDEX_STORE_ENABLE=NO
+
+      - name: Perform CodeQL analysis
+        uses: github/codeql-action/analyze@v4
+        with:
+          category: "/language:${{ matrix.language }}"
