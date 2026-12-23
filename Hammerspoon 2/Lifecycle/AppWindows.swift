@@ -95,7 +95,8 @@ final class AppWindows {
     func closeConsole() {
         let openingConsole = consoleRaisePending
         consoleRaisePending = false
-        if let window = consoleWindow, window.isVisible {
+        // A minimized window isn't visible, but it's still open
+        if let window = consoleWindow, window.isVisible || window.isMiniaturized {
             window.close()
         } else if openingConsole {
             // showConsole() asked for the window but it hasn't attached yet (e.g. hs.openConsole()
