@@ -23,6 +23,17 @@ test('exampleCallArgCounts finds module calls by their full name', () => {
     assert.deepEqual(exampleCallArgCounts(code, 'volumes', 'hs.fs'), [0, 1]);
 });
 
+test('exampleCallArgCounts matches punctuation in method and module names literally', () => {
+    // `$` is the one regex metacharacter a JS identifier can contain.
+    assert.deepEqual(exampleCallArgCounts('store.$get(1)', '$get'), [1]);
+    assert.deepEqual(exampleCallArgCounts('hs.fs.$get(1)\nhs.fs.get(2)', '$get', 'hs.fs'), [1]);
+    // The dots in a module name only match dots.
+    assert.deepEqual(exampleCallArgCounts('hsxfs.volumes(1)\nhs.fs.volumes(2, 3)', 'volumes', 'hs.fs'), [2]);
+    // Any other metacharacter is matched as itself, in either name.
+    assert.deepEqual(exampleCallArgCounts('x.aab(1)\nx.a+b(2, 3)', 'a+b'), [2]);
+    assert.deepEqual(exampleCallArgCounts('hs.m.f(1)\nhs.m(x).f(2, 3)', 'f', 'hs.m(x)'), [2]);
+});
+
 test('exampleCallArgCounts does not take a module call for a method of the same name', () => {
     const code = 'const wv = hs.ui.webview()\nhs.ui.window({}).webview(wv).show()';
     assert.deepEqual(exampleCallArgCounts(code, 'webview'), [1]);

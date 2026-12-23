@@ -60,6 +60,11 @@ function countCallArgs(code, open) {
     return null;
 }
 
+/** Escape every character that has a meaning in a regular expression. */
+function escapeRegExp(text) {
+    return text.replace(/[\\^$.*+?()[\]{}|]/g, '\\$&');
+}
+
 /**
  * Find the calls to a method in an example's code. For a module function the call is to its
  * full name (`hs.fs.volumes(`). For a method of a type, the receiver is whatever the example
@@ -68,9 +73,9 @@ function countCallArgs(code, open) {
  * Returns the argument count of each call.
  */
 function exampleCallArgCounts(code, methodName, moduleName = null) {
-    const escaped = methodName.replace(/[$]/g, '\\$');
+    const escaped = escapeRegExp(methodName);
     const pattern = moduleName
-        ? new RegExp(`(?<![\\w$.])${moduleName.replace(/\./g, '\\.')}\\.${escaped}\\s*\\(`, 'g')
+        ? new RegExp(`(?<![\\w$.])${escapeRegExp(moduleName)}\\.${escaped}\\s*\\(`, 'g')
         : new RegExp(`(?<!(?:^|[^\\w$.])hs(?:\\.[\\w$]+)*)\\.${escaped}\\s*\\(`, 'g');
     const counts = [];
     let match;
