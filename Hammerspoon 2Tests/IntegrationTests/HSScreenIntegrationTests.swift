@@ -902,7 +902,7 @@ extension HSScreenIntegrationTests {
         func testSetGammaBeforeReconnectIsNoticed() throws {
             let ids = OnlineDisplays.ids
             defer {
-                HSGamma.shared.isDisplayOnline = { CGDisplayIsOnline($0) != 0 }
+                HSGamma.shared.currentDisplays = { HSGamma.onlineDisplays() }
                 HSGamma.shared.restore(always: true)
             }
             try #require(HSGamma.shared.set(Self.halfGrey, for: ids[0], uuid: "MONITOR"))
@@ -910,7 +910,7 @@ extension HSScreenIntegrationTests {
 
             // The monitor comes back as ids[1], and a `change` watcher sets its gamma before
             // HSGamma hears about it
-            HSGamma.shared.isDisplayOnline = { $0 != ids[0] }
+            HSGamma.shared.currentDisplays = { [HSGamma.OnlineDisplay(displayID: ids[1], uuid: "MONITOR")] }
             try #require(HSGamma.shared.set(Self.quarterGrey, for: ids[1], uuid: "MONITOR"))
 
             // If that saved a second entry, two would be waiting now, and neither could be applied
@@ -918,6 +918,32 @@ extension HSScreenIntegrationTests {
             CGDisplayRestoreColorSyncSettings()
             HSGamma.shared.displaysChanged(online: [HSGamma.OnlineDisplay(displayID: ids[2], uuid: "MONITOR")])
             #expect(try whiteRed(ids[2]) == 0.25)
+        }
+
+        @Test("setGamma() on one of two displays sharing a UUID that appear together keeps the unplugged one's gamma",
+              .disabled(if: OnlineDisplays.count < 3, "Needs three displays"))
+        func testSetGammaWithTwoAppearedKeepsSavedGamma() throws {
+            let ids = OnlineDisplays.ids
+            defer {
+                HSGamma.shared.currentDisplays = { HSGamma.onlineDisplays() }
+                HSGamma.shared.restore(always: true)
+            }
+            try #require(HSGamma.shared.set(Self.halfGrey, for: ids[0], uuid: "MONITOR"))
+            HSGamma.shared.displaysChanged(online: [HSGamma.OnlineDisplay(displayID: ids[0], uuid: "MONITOR")])
+
+            // Two displays with the monitor's UUID appear while it's unplugged, and a `change`
+            // watcher sets one's gamma before HSGamma hears about them. Neither can be told to be
+            // the unplugged monitor, so its setting must be kept
+            HSGamma.shared.currentDisplays = {
+                [HSGamma.OnlineDisplay(displayID: ids[1], uuid: "MONITOR"), HSGamma.OnlineDisplay(displayID: ids[2], uuid: "MONITOR")]
+            }
+            try #require(HSGamma.shared.set(Self.quarterGrey, for: ids[1], uuid: "MONITOR"))
+
+            CGDisplayRestoreColorSyncSettings()
+            HSGamma.shared.displaysChanged(online: [HSGamma.OnlineDisplay(displayID: ids[0], uuid: "MONITOR"),
+                                                    HSGamma.OnlineDisplay(displayID: ids[1], uuid: "MONITOR")])
+            #expect(try whiteRed(ids[0]) == 0.5)
+            #expect(try whiteRed(ids[1]) == 0.25)
         }
 
         @Test("A returning display whose table can't be read at first gets its gamma on the next pass",

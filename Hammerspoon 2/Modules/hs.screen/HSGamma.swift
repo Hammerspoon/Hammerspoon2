@@ -92,8 +92,8 @@ final class HSGamma {
 
     // Tests replace these to stand in for displays coming and going, which real displays can't
     // be made to do on cue
-    /// Whether a display is online right now
-    var isDisplayOnline: (CGDirectDisplayID) -> Bool = { CGDisplayIsOnline($0) != 0 }
+    /// The displays that are online right now
+    var currentDisplays: @MainActor () -> [OnlineDisplay] = { HSGamma.onlineDisplays() }
     /// Whether a returning display's transfer table can be read yet
     var canReadReturningTable: (CGDirectDisplayID) -> Bool = { _ in true }
 
@@ -124,7 +124,7 @@ final class HSGamma {
 
     /// `set(_:for:)` for a display whose UUID is already known
     func set(_ setting: Setting, for displayID: CGDirectDisplayID, uuid: String) -> Bool {
-        if entries.isEmpty { lastOnline = Set(Self.onlineDisplays().map(\.displayID)) }
+        if entries.isEmpty { lastOnline = Set(currentDisplays().map(\.displayID)) }
         let index = entries.firstIndex { $0.uuid == uuid && $0.displayID == displayID }
             ?? returningEntry(uuid: uuid, displayID: displayID)
         // While Hammerspoon's table is applied, the display's own table is the one saved earlier.
@@ -154,11 +154,17 @@ final class HSGamma {
 
     /// The entry for a display that's back with a new ID, before `displaysChanged(online:)` has
     /// noticed (a script's `change` watcher can run first), so it isn't saved twice. As in
-    /// `displaysChanged(online:)`, it must be unambiguous: the display has just appeared, and
-    /// exactly one entry with its UUID has lost its display.
+    /// `displaysChanged(online:)`, it must be unambiguous: this is the only display with its UUID
+    /// that has just appeared, and exactly one entry with that UUID has lost its display.
     private func returningEntry(uuid: String, displayID: CGDirectDisplayID) -> Int? {
-        guard !lastOnline.contains(displayID), !entries.contains(where: { $0.displayID == displayID }) else { return nil }
-        let waiting = entries.indices.filter { entries[$0].uuid == uuid && !isDisplayOnline(entries[$0].displayID) }
+        let current = currentDisplays()
+        let currentIDs = Set(current.map(\.displayID))
+        let appeared = current.filter { display in
+            display.uuid == uuid && !lastOnline.contains(display.displayID)
+                && !entries.contains { $0.displayID == display.displayID }
+        }
+        guard appeared.count == 1, appeared[0].displayID == displayID else { return nil }
+        let waiting = entries.indices.filter { entries[$0].uuid == uuid && !currentIDs.contains(entries[$0].displayID) }
         return waiting.count == 1 ? waiting.first : nil
     }
 
@@ -249,7 +255,7 @@ final class HSGamma {
         return true
     }
 
-    private static func onlineDisplays() -> [OnlineDisplay] {
+    static func onlineDisplays() -> [OnlineDisplay] {
         var online = [CGDirectDisplayID](repeating: 0, count: 32)
         var onlineCount: UInt32 = 0
         guard unsafe CGGetOnlineDisplayList(UInt32(online.count), &online, &onlineCount) == .success else { return [] }
@@ -261,12 +267,13 @@ final class HSGamma {
     /// Applies the settings again now, and once more a moment later, because macOS can reload
     /// ColorSync tables shortly after it posts the notification
     private func displaysDidReset() {
-        displaysChanged(online: Self.onlineDisplays())
+        displaysChanged(online: currentDisplays())
         delayedReapply?.cancel()
         delayedReapply = Task { [weak self] in
             try? await Task.sleep(for: .seconds(1))
             guard !Task.isCancelled else { return }
-            self?.displaysChanged(online: Self.onlineDisplays())
+            guard let self else { return }
+            displaysChanged(online: currentDisplays())
         }
     }
 
