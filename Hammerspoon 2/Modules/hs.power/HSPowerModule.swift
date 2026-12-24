@@ -162,6 +162,21 @@ import IOKit.pwr_mgt
     ///   ```
     var isLowPowerMode: Bool { get }
 
+    /// Whether the screen is currently locked.
+    ///
+    /// This is `true` from the moment the login window takes over the screen (for example after
+    /// `hs.power.lockScreen()`, or once the screensaver's password delay has passed) until the
+    /// user unlocks it, and `false` otherwise. Use the `screensDidLock` and `screensDidUnlock`
+    /// events to be told when this changes.
+    /// - Example:
+    ///   ```js
+    ///   hs.power.lockScreen()
+    ///   hs.timer.doAfter(1, () => {
+    ///       if (!hs.power.isScreenLocked) console.log("The screen didn't lock")
+    ///   })
+    ///   ```
+    var isScreenLocked: Bool { get }
+
     /// The current thermal state of the system.
     ///
     /// Returns one of: `"nominal"`, `"fair"`, `"serious"`, `"critical"`.
@@ -461,6 +476,13 @@ nonisolated enum HSPowerEvent: String, HSEventName {
 
     var isLowPowerMode: Bool {
         return ProcessInfo.processInfo.isLowPowerModeEnabled
+    }
+
+    var isScreenLocked: Bool {
+        // The window server only includes this key in the session dictionary while the screen is
+        // locked; it's the same value v1's hs.caffeinate.sessionProperties() reports.
+        guard let session = CGSessionCopyCurrentDictionary() as? [String: Any] else { return false }
+        return session["CGSSessionScreenIsLocked"] as? Bool ?? false
     }
 
     var thermalState: String {

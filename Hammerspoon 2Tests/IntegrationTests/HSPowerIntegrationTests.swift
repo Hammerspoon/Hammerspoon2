@@ -123,6 +123,11 @@ struct HSPowerTests {
             #expect(makeHarness().evalTypeOf("hs.power.isLowPowerMode") == "boolean")
         }
 
+        @Test("isScreenLocked is false while the tests run in an unlocked session")
+        func testIsScreenLockedIsFalse() {
+            #expect(makeHarness().evalBool("hs.power.isScreenLocked") == false)
+        }
+
         @Test("thermalState is a string property")
         func testThermalStateIsProperty() {
             #expect(makeHarness().evalTypeOf("hs.power.thermalState") == "string")
