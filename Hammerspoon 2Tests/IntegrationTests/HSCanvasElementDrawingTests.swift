@@ -288,10 +288,20 @@ struct HSCanvasElementDrawingTests {
         for raw in valid {
             #expect(CanvasElementDrawing.shadowProblem(raw) == nil, "\(raw) was reported")
         }
-        let invalid: [Any] = [true, ["blur": 10], ["blurRadius": "10"], ["offset": ["x": 0, "y": 5]], ["offset": 5], ["color": "black"]]
+        let invalid: [Any] = [
+            true, ["blur": 10], ["blurRadius": "10"], ["blurRadius": true], ["blurRadius": Double.infinity],
+            ["offset": ["x": 0, "y": 5]], ["offset": ["w": true]], ["offset": ["h": Double.nan]], ["offset": 5], ["color": "black"],
+        ]
         for raw in invalid {
             #expect(CanvasElementDrawing.shadowProblem(raw) != nil, "\(raw) wasn't reported")
         }
+    }
+
+    @Test("Booleans and non-finite numbers in a shadow count as zero", arguments: [true, Double.infinity, Double.nan] as [any Sendable])
+    func shadowInvalidNumbers(value: any Sendable) {
+        let shadow = CanvasElementDrawing.resolveShadow(["blurRadius": value, "offset": ["w": value, "h": value]])
+        #expect(shadow.blurRadius == 0)
+        #expect(shadow.offset == .zero)
     }
 
     // MARK: - Gradients
