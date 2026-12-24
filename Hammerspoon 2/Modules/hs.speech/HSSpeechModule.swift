@@ -107,7 +107,7 @@ import AppKit
     /// ```js
     /// hs.speech.voices("en").forEach(v => console.log(v.name + " (" + v.language + ", " + v.quality + ")"))
     /// ```
-    @objc func voices(_ language: String?) -> [[String: Any]]
+    @objc func voices(_ language: JSOptionalString) -> [[String: Any]]
 
     /// The system's default voice for a language.
     /// - Parameter language?: A BCP-47 language code, e.g. `"de-DE"`. Defaults to the user's current language.
@@ -116,7 +116,7 @@ import AppKit
     /// ```js
     /// console.log(hs.speech.defaultVoice().name)
     /// ```
-    @objc func defaultVoice(_ language: String?) -> [String: Any]?
+    @objc func defaultVoice(_ language: JSOptionalString) -> [String: Any]?
 
     /// Whether VoiceOver is running.
     /// - Example:
@@ -241,8 +241,8 @@ import AppKit
         return speaker
     }
 
-    @objc func voices(_ language: String?) -> [[String: Any]] {
-        let prefix = optionalJSString(language, emptyIsOmitted: true)?.lowercased()
+    @objc func voices(_ language: JSOptionalString) -> [[String: Any]] {
+        let prefix = language.optionalString(emptyIsOmitted: true)?.lowercased()
         return AVSpeechSynthesisVoice.speechVoices()
             .filter { voice in
                 guard let prefix else { return true }
@@ -253,8 +253,8 @@ import AppKit
             .map(Self.describe)
     }
 
-    @objc func defaultVoice(_ language: String?) -> [String: Any]? {
-        AVSpeechSynthesisVoice(language: optionalJSString(language, emptyIsOmitted: true)).map(Self.describe)
+    @objc func defaultVoice(_ language: JSOptionalString) -> [String: Any]? {
+        AVSpeechSynthesisVoice(language: language.optionalString(emptyIsOmitted: true)).map(Self.describe)
     }
 
     @objc var isVoiceOverRunning: Bool { voiceOverStatus() }

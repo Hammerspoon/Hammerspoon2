@@ -65,7 +65,7 @@ import SwiftUI
     /// HSFont.system(14)
     /// HSFont.system(14, "bold")
     /// ```
-    @objc static func system(_ size: Double, _ weight: String?) -> HSFont
+    @objc static func system(_ size: Double, _ weight: JSOptionalString) -> HSFont
 
     /// A font present on the system at a given size
     /// - Parameters:
@@ -144,8 +144,8 @@ import SwiftUI
 
     // MARK: - System Fonts
 
-    @objc static func system(_ size: Double, _ weight: String?) -> HSFont {
-        let weight = optionalJSString(weight) ?? "regular"
+    @objc static func system(_ size: Double, _ weight: JSOptionalString) -> HSFont {
+        let weight = weight.optionalString() ?? "regular"
         let fontWeight: Font.Weight
         switch weight.lowercased() {
         case "ultralight":

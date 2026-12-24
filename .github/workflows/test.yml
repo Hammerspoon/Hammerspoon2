@@ -54,6 +54,7 @@ jobs:
       # xcodebuild can't ask, so these steps pass -skipPackagePluginValidation instead.
 
       - name: Build for testing
+        shell: bash # for pipefail, so tee doesn't hide a failed build
         run: |
           xcodebuild build-for-testing \
             -scheme Development \
@@ -61,7 +62,12 @@ jobs:
             -skipPackagePluginValidation \
             CODE_SIGN_IDENTITY="" \
             CODE_SIGNING_REQUIRED=NO \
-            CODE_SIGNING_ALLOWED=NO
+            CODE_SIGNING_ALLOWED=NO | tee "$RUNNER_TEMP/build.log"
+
+      # The compiler can't forbid this, so the check reads its output. It needs the log of a build
+      # that compiled the app, to run the same compile again.
+      - name: Check no Task captures a JSValue
+        run: npm run check:captures -- "$RUNNER_TEMP/build.log"
 
       # The hs.eventkit reminder tests create and delete real reminders, so they only run on
       # throwaway machines, with Reminders access. GitHub's runner images have SIP disabled, so

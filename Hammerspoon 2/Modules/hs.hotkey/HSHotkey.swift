@@ -132,7 +132,7 @@ import Carbon
     private var _message: String?
     @objc var message: String? {
         get { _message }
-        set { _message = optionalJSString(newValue, allowingNullTextAt: 0) }
+        set { _message = optionalPropertyString(newValue) }
     }
     private var _onPressed: JSCallback?
     private var _onReleased: JSCallback?

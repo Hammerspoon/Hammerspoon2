@@ -145,7 +145,7 @@ import JavaScriptCore
     ///     })
     ///     .catch(err => console.error(err.message))
     /// ```
-    @objc func get(_ service: String, _ account: String, _ reason: String?) -> JSPromise?
+    @objc func get(_ service: String, _ account: String, _ reason: JSOptionalString) -> JSPromise?
 
     /// Remove a secret
     /// - Parameter service: The service the secret was stored with
@@ -178,7 +178,7 @@ import JavaScriptCore
     ///     console.error(err.message)
     /// }
     /// ```
-    @objc func items(_ service: String?) -> [[String: Any]]
+    @objc func items(_ service: JSOptionalString) -> [[String: Any]]
 
     /// Store a certificate and its private key (an identity) from a PKCS#12 (`.p12`) file,
     /// replacing any certificates already stored under the same name. Once stored, the private key
@@ -198,7 +198,7 @@ import JavaScriptCore
     ///     console.error(err.message)
     /// }
     /// ```
-    @objc func importIdentity(_ name: String, _ path: String, _ passphrase: String?)
+    @objc func importIdentity(_ name: String, _ path: String, _ passphrase: JSOptionalString)
 
     /// Store the certificates in a PEM or DER file, such as a private certificate authority's, so
     /// other modules can trust them, replacing any certificates already stored under the same name.
@@ -319,7 +319,7 @@ import JavaScriptCore
         }
     }
 
-    @objc func get(_ service: String, _ account: String, _ reason: String?) -> JSPromise? {
+    @objc func get(_ service: String, _ account: String, _ reason: JSOptionalString) -> JSPromise? {
         guard let context = JSContext.current() else { return nil }
         // Read the arguments now: inside the Promise executor, they'd be the executor's own
         let request = Result { () throws(KeychainError) in
@@ -349,7 +349,7 @@ import JavaScriptCore
         }
     }
 
-    @objc func items(_ service: String?) -> [[String: Any]] {
+    @objc func items(_ service: JSOptionalString) -> [[String: Any]] {
         do throws(KeychainError) {
             let service = try Arguments().optionalString(at: 0, named: "service")
             if service?.isEmpty == true {
@@ -362,7 +362,7 @@ import JavaScriptCore
         }
     }
 
-    @objc func importIdentity(_ name: String, _ path: String, _ passphrase: String?) {
+    @objc func importIdentity(_ name: String, _ path: String, _ passphrase: JSOptionalString) {
         do throws(KeychainError) {
             let arguments = Arguments()
             let name = try arguments.name(at: 0)

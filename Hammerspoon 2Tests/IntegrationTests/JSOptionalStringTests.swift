@@ -2,10 +2,10 @@
 //  JSOptionalStringTests.swift
 //  Hammerspoon 2Tests
 //
-//  Tests of optionalJSString() (Engine/JSOptionalString.swift). JavaScriptCore turns an omitted
-//  String? argument into "undefined" and null into "null", so members that didn't check for those
-//  used them as real values: hs.http.post(url, null) sent the text "null" as its body, and
-//  HSHTTPServer.setPassword(null) set a password of "null" rather than removing it.
+//  Tests of JSOptionalString parameters and optionalPropertyString() (Engine/JSOptionalString.swift).
+//  JavaScriptCore turns an omitted String? argument into "undefined" and null into "null", so members
+//  that didn't check for those used them as real values: hs.http.post(url, null) sent the text "null"
+//  as its body, and HSHTTPServer.setPassword(null) set a password of "null" rather than removing it.
 //
 
 import Testing
@@ -14,27 +14,31 @@ import JavaScriptCore
 @testable import Hammerspoon_2
 
 @objc private protocol OptionalStringProbeAPI: JSExport {
-    func plain(_ value: String?) -> String
-    func emptyIsOmitted(_ value: String?) -> String
-    func text(_ other: String, _ value: String?) -> String
+    func plain(_ value: JSOptionalString) -> String
+    func emptyIsOmitted(_ value: JSOptionalString) -> String
     var property: String? { get set }
+    var emptyProperty: String? { get set }
 }
 
-/// Reports what optionalJSString() makes of what a script passes, with "<nil>" for nil
+/// Reports what a script's optional strings are converted to, with "<nil>" for nil
 @objc private class OptionalStringProbe: NSObject, OptionalStringProbeAPI {
     private var stored: String? = "initial"
 
-    func plain(_ value: String?) -> String { optionalJSString(value) ?? "<nil>" }
-    func emptyIsOmitted(_ value: String?) -> String { optionalJSString(value, emptyIsOmitted: true) ?? "<nil>" }
-    func text(_ other: String, _ value: String?) -> String { optionalJSString(value, allowingNullTextAt: 1) ?? "<nil>" }
+    func plain(_ value: JSOptionalString) -> String { value.optionalString() ?? "<nil>" }
+    func emptyIsOmitted(_ value: JSOptionalString) -> String { value.optionalString(emptyIsOmitted: true) ?? "<nil>" }
 
     var property: String? {
         get { stored ?? "<nil>" }
-        set { stored = optionalJSString(newValue, allowingNullTextAt: 0) }
+        set { stored = optionalPropertyString(newValue) }
+    }
+
+    var emptyProperty: String? {
+        get { stored ?? "<nil>" }
+        set { stored = optionalPropertyString(newValue, emptyIsOmitted: true) }
     }
 }
 
-@Suite("optionalJSString tests")
+@Suite("JSOptionalString tests")
 struct JSOptionalStringTests {
 
     @Suite("Conversion")
@@ -50,35 +54,30 @@ struct JSOptionalStringTests {
             context.evaluateScript(script)?.toString()
         }
 
-        @Test("By default, the text \"undefined\" and \"null\" counts as omitted",
-              arguments: ["", "undefined", "null", "'undefined'", "'null'"])
-        func omittedByDefault(argument: String) {
+        @Test("A missing, undefined or null argument is nil", arguments: ["", "undefined", "null"])
+        func omitted(argument: String) {
             #expect(eval("probe.plain(\(argument))") == "<nil>")
+            #expect(eval("probe.emptyIsOmitted(\(argument))") == "<nil>")
         }
 
-        @Test("Other strings are kept", arguments: ["en0", "", "Null", "undefined "])
-        func otherStringsAreKept(string: String) {
+        @Test("Strings are kept, including \"undefined\" and \"null\"", arguments: ["en0", "undefined", "null"])
+        func strings(string: String) {
             #expect(eval("probe.plain('\(string)')") == string)
-            #expect(eval("probe.text('', '\(string)')") == string)
+            #expect(eval("probe.emptyIsOmitted('\(string)')") == string)
+            #expect(eval("probe.property = '\(string)'; probe.property") == string)
         }
 
-        @Test("An empty string counts as omitted only on request")
+        @Test("An empty string is nil only on request")
         func emptyString() {
             #expect(eval("probe.plain('')")?.isEmpty == true)
             #expect(eval("probe.emptyIsOmitted('')") == "<nil>")
-            #expect(eval("probe.emptyIsOmitted('en0')") == "en0")
+            #expect(eval("probe.property = ''; probe.property")?.isEmpty == true)
+            #expect(eval("probe.emptyProperty = ''; probe.emptyProperty") == "<nil>")
         }
 
-        @Test("Where null text is allowed, only a missing value counts as omitted",
-              arguments: ["''", "'', undefined", "'', null", "'null'", "'null', null", "'undefined', undefined"])
-        func omittedWithNullTextAllowed(arguments: String) {
-            #expect(eval("probe.text(\(arguments))") == "<nil>")
-        }
-
-        @Test("Where null text is allowed, it is kept", arguments: ["undefined", "null"])
-        func nullTextIsKept(string: String) {
-            #expect(eval("probe.text('', '\(string)')") == string)
-            #expect(eval("probe.property = '\(string)'; probe.property") == string)
+        @Test("Numbers are converted to strings, as for a String parameter")
+        func numbers() {
+            #expect(eval("probe.plain(42)") == "42")
         }
 
         @Test("null and undefined clear a property", arguments: ["undefined", "null"])
@@ -87,10 +86,10 @@ struct JSOptionalStringTests {
             #expect(eval("probe.property = \(value); probe.property") == "<nil>")
         }
 
-        @Test("Called from Swift, only nil is nil when null text is allowed")
-        func calledFromSwift() {
-            #expect(optionalJSString("null", allowingNullTextAt: 0) == "null")
-            #expect(optionalJSString(nil, allowingNullTextAt: 0) == nil)
+        @Test("A property set from Swift is nil only for nil")
+        func propertySetFromSwift() {
+            #expect(optionalPropertyString("null") == "null")
+            #expect(optionalPropertyString(nil) == nil)
         }
     }
 

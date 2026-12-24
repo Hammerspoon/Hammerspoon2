@@ -38,7 +38,7 @@ import JavaScriptCore
     /// ```js
     /// hs.distributednotifications.post("com.example.hammerspoon.ping", "hammerspoon", { count: 1 })
     /// ```
-    @objc func post(_ name: String, _ object: String?, _ userInfo: [String: Any]?) -> Bool
+    @objc func post(_ name: String, _ object: JSOptionalString, _ userInfo: [String: Any]?) -> Bool
 
     // NOTE: These are private API for the companion JS file only
     /// SKIP_DOCS
@@ -113,12 +113,12 @@ import JavaScriptCore
 
     // MARK: - Posting
 
-    @objc func post(_ name: String, _ object: String?, _ userInfo: [String: Any]?) -> Bool {
+    @objc func post(_ name: String, _ object: JSOptionalString, _ userInfo: [String: Any]?) -> Bool {
         guard !name.isEmpty, name != "undefined" else {
             AKError("hs.distributednotifications.post(): A notification name is required")
             return false
         }
-        let object = optionalJSString(object, allowingNullTextAt: 1)
+        let object = object.optionalString()
         if let userInfo, !PropertyListSerialization.propertyList(userInfo, isValidFor: .binary) {
             AKError("hs.distributednotifications.post(): userInfo for '\(name)' contains a value that isn't a string, number, boolean, Date, array or object")
             return false

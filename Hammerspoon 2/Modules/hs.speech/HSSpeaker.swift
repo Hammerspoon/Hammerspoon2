@@ -186,7 +186,7 @@ import JavaScriptCore
     @objc var voice: String? {
         get { voiceIdentifier }
         set {
-            guard let name = optionalJSString(newValue, emptyIsOmitted: true) else {
+            guard let name = optionalPropertyString(newValue, emptyIsOmitted: true) else {
                 voiceIdentifier = nil
                 return
             }

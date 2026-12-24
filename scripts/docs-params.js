@@ -455,14 +455,17 @@ function typeWithFieldDocs(tsType, fields, indent, escape = text => text.replace
 }
 
 /**
- * Rewrite the JSArray<Element> and JSDictionary<Value> type aliases in a Swift signature or type
- * as the collections they document: [Element] and [String: Value]. JSExport members take these
+ * Rewrite our aliases of JSValue in a Swift signature or type as the types they document.
+ *
+ * JSArray<Element> and JSDictionary<Value> become [Element] and [String: Value]. JSExport members take these
  * (plain JSValues to JavaScriptCore) instead of typed Swift collections, whose bridging aborts the
  * app when a script passes the wrong thing (see "Hammerspoon 2/Engine/JSCollectionArguments.swift"),
- * but scripts still pass an array or object, so that's what the docs show.
+ * but scripts still pass an array or object, so that's what the docs show. Likewise
+ * JSOptionalString, which is a String? (see "Hammerspoon 2/Engine/JSOptionalString.swift").
  */
-function expandCollectionAliases(text) {
+function expandTypeAliases(text) {
     if (!text) return text;
+    text = text.replace(/\bJSOptionalString\b\??/g, 'String?');
     const alias = /\b(JSArray|JSDictionary)</g;
     let result = '';
     let last = 0;
@@ -476,7 +479,7 @@ function expandCollectionAliases(text) {
             else if (text[i] === '>') depth--;
         }
         if (depth !== 0) break;
-        const inner = expandCollectionAliases(text.slice(alias.lastIndex, i - 1).trim());
+        const inner = expandTypeAliases(text.slice(alias.lastIndex, i - 1).trim());
         result += text.slice(last, match.index) + (match[1] === 'JSArray' ? `[${inner}]` : `[String: ${inner}]`);
         last = i;
         alias.lastIndex = i;
@@ -485,7 +488,7 @@ function expandCollectionAliases(text) {
 }
 
 module.exports = {
-    expandCollectionAliases,
+    expandTypeAliases,
     parseParamDescription,
     extractParamDescriptions,
     extractReturnDetails,

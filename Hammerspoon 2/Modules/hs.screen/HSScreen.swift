@@ -762,7 +762,7 @@ private extension CGDisplayMode {
             NSWorkspace.shared.desktopImageURL(for: screen)?.absoluteString
         }
         set {
-            guard let path = optionalJSString(newValue) else { return }
+            guard let path = optionalPropertyString(newValue) else { return }
 
             let url: URL
             if path.hasPrefix("file://") {
