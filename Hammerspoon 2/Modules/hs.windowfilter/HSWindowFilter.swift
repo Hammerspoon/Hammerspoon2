@@ -471,8 +471,7 @@ final class WindowFilterSettings {
 
     @objc func windows(_ sortOrder: String?) -> [HSWindow] {
         var order = filterRules.sortOrder
-        // An omitted optional String arrives as the literal "undefined"
-        if let sortOrder, sortOrder != "undefined" {
+        if let sortOrder = optionalJSString(sortOrder) {
             guard let requested = WindowSortOrder(rawValue: sortOrder) else {
                 throwError("HSWindowFilter.windows(): sortOrder must be one of " + WindowSortOrder.allCases.map { "'\($0.rawValue)'" }.joined(separator: ", "))
                 return []

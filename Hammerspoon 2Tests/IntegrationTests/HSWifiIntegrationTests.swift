@@ -379,10 +379,9 @@ struct HSWifiTests {
         }
 
         // Regression test for JSExport bridging an omitted argument to the literal string
-        // "undefined" rather than Swift nil (see feedback_jsexport_optional_args memory /
-        // HSModule skill note). Before the fix, omitting the interface argument caused
-        // client.interface(withName: "undefined") to be looked up instead of the default
-        // interface, which could diverge from explicitly passing the real interface name.
+        // "undefined" rather than Swift nil (see optionalJSString()). Before the fix, omitting the
+        // interface argument caused client.interface(withName: "undefined") to be looked up instead of
+        // the default interface, which could diverge from explicitly passing the real interface name.
         @Test("omitting the interface argument resolves the same interface as passing its name explicitly")
         func testOmittedInterfaceMatchesExplicitName() {
             let harness = makeHarness()

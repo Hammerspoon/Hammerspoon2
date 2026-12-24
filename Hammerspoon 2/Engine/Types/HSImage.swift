@@ -308,7 +308,7 @@ import Observation
     }
 
     @objc static func fromAppBundle(_ bundleID: String, _ withFallbackSymbol: String) -> HSImage? {
-        let fallbackSymbol = withFallbackSymbol == "undefined" ? "questionmark.circle" : withFallbackSymbol
+        let fallbackSymbol = optionalJSString(withFallbackSymbol) ?? "questionmark.circle"
 
         if let appURL = NSWorkspace.shared.urlForApplication(withBundleIdentifier: bundleID) {
             return NSWorkspace.shared.icon(forFile: appURL.path).toBridge()
@@ -382,7 +382,7 @@ import Observation
 
     @objc var name: String? {
         get { image.name() }
-        set { _ = image.setName(newValue) }
+        set { _ = image.setName(optionalJSString(newValue)) }
     }
 
     @objc var template: Bool {
@@ -491,9 +491,8 @@ import Observation
     /// The format a JS caller asked for, defaulting to PNG when the argument was omitted.
     /// Logs an error and returns nil for an unknown format.
     private static func requestedEncodingFormat(_ type: String?, _ method: String) -> EncodingFormat? {
-        // An omitted trailing String? argument arrives from JSExport as the literal "undefined"
-        switch type {
-        case nil, "undefined", "null":
+        switch optionalJSString(type) {
+        case nil:
             return defaultEncodingFormat
         case let type?:
             guard let format = encodingFormat(for: type) else {

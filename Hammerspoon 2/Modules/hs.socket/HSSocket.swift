@@ -509,17 +509,13 @@ import Security
 
     @objc @discardableResult func enableTLS(_ peerName: String?, _ allowUntrusted: Bool) -> HSSocket {
         tlsEnabled = true
-        tlsPeerName = normalizedOptionalString(peerName)
+        tlsPeerName = optionalJSString(peerName)
         tlsAllowUntrusted = allowUntrusted
         return self
     }
 
     @objc @discardableResult func enableServerTLS(_ path: String, _ passphrase: String?) -> HSSocket {
-        // Checked against the arguments JS actually passed, since JSExport turns an omitted
-        // passphrase into "undefined", which is also a valid passphrase
-        let arguments = (JSContext.currentArguments() as? [JSValue]) ?? []
-        let passphraseGiven = arguments.count > 1 && arguments[1].isString
-        serverTLS = Self.loadIdentity(pkcs12At: path, passphrase: passphraseGiven ? passphrase ?? "" : "")
+        serverTLS = Self.loadIdentity(pkcs12At: path, passphrase: optionalJSString(passphrase, allowingNullTextAt: 1) ?? "")
         logServerTLSFailure()
         return self
     }
@@ -614,7 +610,7 @@ import Security
             return self
         }
         var localHost: NWEndpoint.Host?
-        if let address = normalizedOptionalString(address) {
+        if let address = optionalJSString(address) {
             if let ipv4 = IPv4Address(address) {
                 localHost = .ipv4(ipv4)
             } else if let ipv6 = IPv6Address(address) {
@@ -1116,10 +1112,4 @@ import Security
 nonisolated private func acceptAnyCertificate(_ metadata: sec_protocol_metadata_t, _ trust: sec_trust_t,
                                               _ complete: @escaping sec_protocol_verify_complete_t) {
     complete(true)
-}
-
-/// JSExport passes an omitted trailing optional string as the literal string "undefined".
-nonisolated func normalizedOptionalString(_ value: String?) -> String? {
-    guard let value, value != "undefined", value != "null" else { return nil }
-    return value
 }

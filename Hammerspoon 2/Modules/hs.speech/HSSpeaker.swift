@@ -186,7 +186,7 @@ import JavaScriptCore
     @objc var voice: String? {
         get { voiceIdentifier }
         set {
-            guard let name = HSSpeechModule.normalized(newValue) else {
+            guard let name = optionalJSString(newValue, emptyIsOmitted: true) else {
                 voiceIdentifier = nil
                 return
             }

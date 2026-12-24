@@ -118,8 +118,7 @@ import JavaScriptCore
             AKError("hs.distributednotifications.post(): A notification name is required")
             return false
         }
-        // An omitted trailing String? argument arrives as the literal string "undefined"
-        let object = (object == "undefined") ? nil : object
+        let object = optionalJSString(object, allowingNullTextAt: 1)
         if let userInfo, !PropertyListSerialization.propertyList(userInfo, isValidFor: .binary) {
             AKError("hs.distributednotifications.post(): userInfo for '\(name)' contains a value that isn't a string, number, boolean, Date, array or object")
             return false

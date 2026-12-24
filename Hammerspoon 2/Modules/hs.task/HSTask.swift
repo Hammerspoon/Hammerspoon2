@@ -274,7 +274,7 @@ import JavaScriptCoreExtras
                 AKWarning("hs.task.workingDirectory: Cannot modify working directory after task has started")
                 return
             }
-            _workingDirectory = newValue
+            _workingDirectory = optionalJSString(newValue)
         }
     }
 

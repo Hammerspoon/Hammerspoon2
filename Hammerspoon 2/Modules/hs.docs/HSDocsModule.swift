@@ -119,7 +119,7 @@ import JavaScriptCore
             AKWarning("hs.docs.show: documentation not bundled")
             return
         }
-        let requestedModule = moduleName.flatMap { ["undefined", "null", ""].contains($0) ? nil : $0 }
+        let requestedModule = optionalJSString(moduleName, emptyIsOmitted: true)
         let htmlFile = requestedModule.map { "\($0).html" } ?? "index.html"
         // Percent-encode the filename to handle any special characters in moduleName,
         // then pass as a function argument to avoid string-literal injection entirely.

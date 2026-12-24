@@ -354,7 +354,7 @@ import Darwin
             return self
         }
         var localAddress: Data?
-        if let address = normalizedOptionalString(address) {
+        if let address = optionalJSString(address) {
             guard let parsed = try? lookupSocketAddresses(host: address, port: port, numericOnly: true).first else {
                 emitError("\(address) is not an IP address")
                 return self
@@ -424,7 +424,7 @@ import Darwin
             emitError("A datagram can't be larger than \(Self.maximumDatagramSize) bytes")
             return self
         }
-        let host = normalizedOptionalString(host)
+        let host = optionalJSString(host)
         if let host, host.isEmpty || !(1...65535).contains(port) {
             emitError("send() needs a host and a port from 1 to 65535")
             return self

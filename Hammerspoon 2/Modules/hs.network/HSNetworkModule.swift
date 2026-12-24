@@ -446,14 +446,7 @@ private func queryPrimaryInterface() -> String? {
 
     @objc func configurationStore(_ pattern: String?) -> [String: Any] {
         guard let store = SCDynamicStoreCreate(nil, "hs.network" as CFString, nil, nil) else { return [:] }
-        let pat: String
-        switch pattern {
-        case nil, "", "undefined":
-            pat = ".*"
-        default:
-            // swiftlint:disable:next force_unwrapping
-            pat = pattern!
-        }
+        let pat = optionalJSString(pattern, emptyIsOmitted: true) ?? ".*"
         guard let result = SCDynamicStoreCopyMultiple(store, nil, [pat] as CFArray) as? [String: Any] else { return [:] }
         return result
     }
@@ -514,8 +507,8 @@ private func queryPrimaryInterface() -> String? {
         guard let context = JSContext.current() else { return nil }
 
         let aiFamily: Int32
-        switch family?.lowercased() {
-        case nil, "both", "", "undefined", "null":
+        switch optionalJSString(family, emptyIsOmitted: true)?.lowercased() {
+        case nil, "both":
             aiFamily = AF_UNSPEC
         case "ipv4":
             aiFamily = AF_INET

@@ -93,15 +93,6 @@ nonisolated private func byteArray(from data: Data?) -> [UInt8] {
     return [UInt8](data)
 }
 
-/// JSExport bridges an omitted/undefined or explicit-null JS argument to the literal strings
-/// "undefined"/"null", not Swift nil (see HSModule skill's JSExport optional-args note). Any
-/// optional String parameter meant to have a "not specified" default must be passed through
-/// this first.
-nonisolated private func sanitizedOptionalString(_ value: String?) -> String? {
-    guard let value, !["undefined", "null", ""].contains(value) else { return nil }
-    return value
-}
-
 /// Sendable snapshot of a CWNetwork's fields, built off-main-thread during a scan and converted
 /// to a `[String: Any]` only after hopping back to the main actor (see HSModule skill's
 /// "JSValue retention" / Sendable-crossing guidance).
@@ -430,7 +421,7 @@ private enum HSWifiError: LocalizedError {
     }
 
     @objc func interfaceDetails(_ interfaceName: String?) -> [String: Any]? {
-        guard let interface = client.interface(withName: sanitizedOptionalString(interfaceName)) else { return nil }
+        guard let interface = client.interface(withName: optionalJSString(interfaceName, emptyIsOmitted: true)) else { return nil }
 
         var details: [String: Any] = [
             "active": interface.serviceActive(),
@@ -456,21 +447,21 @@ private enum HSWifiError: LocalizedError {
     @objc func configuration(_ interfaceName: String?) -> [String: Any]? {
         // CoreWLAN leaks an internal CWConfiguration on every call to -configuration, which is
         // why this isn't part of interfaceDetails()
-        guard let config = client.interface(withName: sanitizedOptionalString(interfaceName))?.configuration() else { return nil }
+        guard let config = client.interface(withName: optionalJSString(interfaceName, emptyIsOmitted: true))?.configuration() else { return nil }
         return wifiConfigurationDictionary(config)
     }
 
     @objc func cachedScanResults(_ interfaceName: String?) -> [[String: Any]]? {
-        guard let interface = client.interface(withName: sanitizedOptionalString(interfaceName)) else { return nil }
+        guard let interface = client.interface(withName: optionalJSString(interfaceName, emptyIsOmitted: true)) else { return nil }
         return (interface.cachedScanResults() ?? []).map { wifiNetworkInfo(from: $0).dictionary }
     }
 
     @objc func currentNetwork(_ interfaceName: String?) -> String? {
-        client.interface(withName: sanitizedOptionalString(interfaceName))?.ssid()
+        client.interface(withName: optionalJSString(interfaceName, emptyIsOmitted: true))?.ssid()
     }
 
     @objc func setPower(_ state: Bool, _ interfaceName: String?) -> Bool {
-        guard let interface = client.interface(withName: sanitizedOptionalString(interfaceName)) else {
+        guard let interface = client.interface(withName: optionalJSString(interfaceName, emptyIsOmitted: true)) else {
             AKWarning("hs.wifi.setPower(): No such Wi-Fi interface")
             return false
         }
@@ -484,13 +475,13 @@ private enum HSWifiError: LocalizedError {
     }
 
     @objc func disassociate(_ interfaceName: String?) {
-        client.interface(withName: sanitizedOptionalString(interfaceName))?.disassociate()
+        client.interface(withName: optionalJSString(interfaceName, emptyIsOmitted: true))?.disassociate()
     }
 
     @objc func associate(_ ssid: String, _ passphrase: String?, _ interfaceName: String?) -> JSPromise? {
         guard let context = JSContext.current() else { return nil }
-        let sanitizedPassphrase = sanitizedOptionalString(passphrase)
-        let sanitizedInterfaceName = sanitizedOptionalString(interfaceName)
+        let sanitizedPassphrase = optionalJSString(passphrase, emptyIsOmitted: true, allowingNullTextAt: 1)
+        let sanitizedInterfaceName = optionalJSString(interfaceName, emptyIsOmitted: true)
         return wrapAsyncInJSPromise(in: context) { holder in
             Task.detached(priority: .userInitiated) {
                 do {
@@ -505,7 +496,7 @@ private enum HSWifiError: LocalizedError {
 
     @objc func scanNetworks(_ interfaceName: String?) -> JSPromise? {
         guard let context = JSContext.current() else { return nil }
-        let sanitizedInterfaceName = sanitizedOptionalString(interfaceName)
+        let sanitizedInterfaceName = optionalJSString(interfaceName, emptyIsOmitted: true)
         return wrapAsyncInJSPromise(in: context) { holder in
             Task.detached(priority: .userInitiated) {
                 do {

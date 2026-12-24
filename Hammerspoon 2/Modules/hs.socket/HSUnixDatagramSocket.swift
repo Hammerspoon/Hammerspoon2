@@ -321,7 +321,7 @@ import Darwin
             return self
         }
         let sent: Int
-        if let path = normalizedOptionalString(path) {
+        if let path = optionalJSString(path) {
             guard let address = validAddress(path) else { return self }
             if let peerAddress, address != peerAddress {
                 emitError("A connected socket can only send to its peer")

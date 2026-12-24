@@ -388,7 +388,7 @@ import JavaScriptCore
     }
 
     @objc func setTooltip(_ tooltipValue: String?) {
-        statusItem?.button?.toolTip = tooltipValue
+        statusItem?.button?.toolTip = optionalJSString(tooltipValue, allowingNullTextAt: 0)
     }
 
     @objc func setClickCallback(_ fnValue: JSFunction) {
@@ -477,11 +477,7 @@ import JavaScriptCore
     @objc var title: String? {
         get { return _title }
         set {
-            if newValue == "" {
-                _title = nil
-            } else {
-                _title = newValue
-            }
+            _title = optionalJSString(newValue, emptyIsOmitted: true, allowingNullTextAt: 0)
             updateButton()
         }
     }

@@ -233,18 +233,21 @@ import JavaScriptCore
     @objc func post(_ url: String, _ body: String?, _ headers: JSDictionary<String>?) -> JSPromise? {
         guard let headers = convertJSArguments("hs.http.post()", { try headers?.toOptionalDictionary(of: String.self, named: "headers") }) else { return nil }
         guard let context = JSContext.current() else { return nil }
+        let body = optionalJSString(body, allowingNullTextAt: 1)
         return performRequest(urlString: url, method: "POST", body: body, headers: headers, context: context)
     }
 
     @objc func put(_ url: String, _ body: String?, _ headers: JSDictionary<String>?) -> JSPromise? {
         guard let headers = convertJSArguments("hs.http.put()", { try headers?.toOptionalDictionary(of: String.self, named: "headers") }) else { return nil }
         guard let context = JSContext.current() else { return nil }
+        let body = optionalJSString(body, allowingNullTextAt: 1)
         return performRequest(urlString: url, method: "PUT", body: body, headers: headers, context: context)
     }
 
     @objc func doRequest(_ url: String, _ method: String, _ body: String?, _ headers: JSDictionary<String>?) -> JSPromise? {
         guard let headers = convertJSArguments("hs.http.doRequest()", { try headers?.toOptionalDictionary(of: String.self, named: "headers") }) else { return nil }
         guard let context = JSContext.current() else { return nil }
+        let body = optionalJSString(body, allowingNullTextAt: 2)
         return performRequest(urlString: url, method: method, body: body, headers: headers, context: context)
     }
 

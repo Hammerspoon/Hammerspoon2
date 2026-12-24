@@ -366,12 +366,12 @@ struct ParsedHTTPRequest {
     }
 
     @objc @discardableResult func setInterface(_ iface: String?) -> HSHTTPServer {
-        _interface = iface
+        _interface = optionalJSString(iface)
         return self
     }
 
     @objc @discardableResult func setPassword(_ password: String?) -> HSHTTPServer {
-        _password = password
+        _password = optionalJSString(password, allowingNullTextAt: 0)
         return self
     }
 
@@ -407,7 +407,7 @@ struct ParsedHTTPRequest {
     }
 
     @objc @discardableResult func setDocumentRoot(_ path: String?) -> HSHTTPServer {
-        _documentRoot = path
+        _documentRoot = optionalJSString(path)
         return self
     }
 

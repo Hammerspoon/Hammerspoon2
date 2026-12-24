@@ -421,6 +421,25 @@ If a parameter needs to accept two different concrete types (e.g. a string OR an
 @objc func findMenuItemByPath(_ path: JSArray<String>) -> [String: Any]?
 ```
 
+### Pass every optional string through optionalJSString()
+
+JavaScriptCore never passes nil for a `String?` parameter or settable property. An omitted argument (or `undefined`) arrives as the string `"undefined"`, and `null` as `"null"`. Used as they are, they become real values: `hs.http.post(url, null)` sent the text `null`, and `setPassword(null)` set a password. Convert each one with `optionalJSString` (`Engine/JSOptionalString.swift`) as the first thing the member does, rather than comparing against `"undefined"` by hand or declaring the parameter as a `JSValue`:
+
+```swift
+// A name, path, format etc. that's never really called "null": the text counts as omitted too
+let interface = optionalJSString(interface)
+
+// The same, where an empty string also means "not given"
+let language = optionalJSString(language, emptyIsOmitted: true)
+
+// Passwords, and text to show or send, could really be "null". Give the argument's position (from 0;
+// a property's new value is at 0), and only a real null, undefined or missing argument gives nil
+@objc func post(_ url: String, _ body: String?) {
+    let body = optionalJSString(body, allowingNullTextAt: 1)
+```
+
+`allowingNullTextAt` reads the arguments of the JS call in progress, so call it before entering a `Task` or a Promise's executor. Test each optional string with the argument omitted and with `null`.
+
 ### Bool parameters default to false when omitted
 
 When a `@objc` method has a `Bool` parameter, JavaScript callers that omit the argument receive `false` at the Swift layer (ObjC bridges `undefined`/missing to `NO`/`false`). This has an important consequence for API design:

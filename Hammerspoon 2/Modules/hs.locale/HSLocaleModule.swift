@@ -299,15 +299,8 @@ nonisolated enum HSLocaleEvent: String, HSEventName {
     }
 
     func details(_ identifier: String?) -> [String: Any] {
-        let locale: Locale
-        switch identifier {
-        case nil, "", "undefined", "null":
-            locale = Locale.current
-        default:
-            // swiftlint:disable:next force_unwrapping
-            locale = Locale(identifier: identifier!)
-        }
-        return localeDetails(locale)
+        let locale = optionalJSString(identifier, emptyIsOmitted: true).map { Locale(identifier: $0) }
+        return localeDetails(locale ?? .current)
     }
 
     func localizedName(_ localeCode: String, _ baseLocaleCode: String?) -> [String: String]? {
@@ -315,14 +308,11 @@ nonisolated enum HSLocaleEvent: String, HSEventName {
         guard available.contains(localeCode) else { return nil }
 
         let baseLocale: Locale
-        switch baseLocaleCode {
-        case nil, "", "undefined", "null":
+        if let baseLocaleCode = optionalJSString(baseLocaleCode, emptyIsOmitted: true) {
+            guard available.contains(baseLocaleCode) else { return nil }
+            baseLocale = Locale(identifier: baseLocaleCode)
+        } else {
             baseLocale = Locale.current
-        default:
-            // swiftlint:disable force_unwrapping
-            guard available.contains(baseLocaleCode!) else { return nil }
-            baseLocale = Locale(identifier: baseLocaleCode!)
-            // swiftlint:enable force_unwrapping
         }
 
         guard let localName = baseLocale.localizedString(forLanguageCode: localeCode),
