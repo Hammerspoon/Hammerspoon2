@@ -45,10 +45,20 @@ import JavaScriptCore
 ///     { title: "Remove from menubar", fn: () => item.hide() }
 /// ])
 /// ```
+///
+/// ## Keeping an item where the user put it
+///
+/// Give an item an autosave name, and macOS remembers where the user ⌘-dragged it to, across reloads and restarts.
+///
+/// ```js
+/// const item = hs.menubar.create(false, "MySpoon")
+/// item.title = "Hello"
+/// ```
 @objc protocol HSMenuBarModuleAPI: JSExport {
     /// Create a new menu bar item
     /// - Note: A visible item stays in the menu bar, with its callbacks, until it's hidden or destroyed, even if you don't keep a reference to it
     /// - Parameter hidden?: Pass true to create the item hidden (not shown in the menu bar). Defaults to false (immediately visible).
+    /// - Parameter autosaveName?: A name that macOS saves the item's position under, so that it's restored after a reload or restart. Use a different name for each item, such as your Spoon's name. Without one, the position may be lost or given to another item, as macOS names items by the order they're created in
     /// - Returns: A new HSMenuBarItem
     /// - Example:
     /// ```js
@@ -56,8 +66,9 @@ import JavaScriptCore
     /// const hidden = hs.menubar.create(true)  // not shown yet
     /// hidden.title = "Ready"
     /// hidden.show()
+    /// const named = hs.menubar.create(false, "MySpoon")  // keeps its position across reloads
     /// ```
-    @objc func create(_ hidden: Bool) -> HSMenuBarItem
+    @objc func create(_ hidden: Bool, _ autosaveName: JSOptionalString) -> HSMenuBarItem
 }
 
 // MARK: - Implementation
@@ -93,8 +104,8 @@ import JavaScriptCore
         MainActor.assumeIsolated { toString() }
     }
 
-    @objc func create(_ hidden: Bool) -> HSMenuBarItem {
-        let item = HSMenuBarItem(inMenuBar: !hidden, tracker: items)
+    @objc func create(_ hidden: Bool, _ autosaveName: JSOptionalString) -> HSMenuBarItem {
+        let item = HSMenuBarItem(inMenuBar: !hidden, autosaveName: autosaveName.optionalString(emptyIsOmitted: true), tracker: items)
         items.add(item)
         return item
     }
