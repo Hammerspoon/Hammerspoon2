@@ -848,5 +848,53 @@ extension HSScreenIntegrationTests {
             HSGamma.shared.displaysChanged(online: [HSGamma.OnlineDisplay(displayID: displayID, uuid: "SOME-OTHER-DISPLAY")])
             #expect(try whiteRed(displayID) == 1)
         }
+
+        // Identical displays without serial numbers can share a UUID. These give real displays a
+        // made-up shared one
+
+        private static let quarterGrey = HSGamma.Setting(whitepoint: HSGamma.Point(red: 0.25, green: 0.25, blue: 0.25),
+                                                         blackpoint: .black)
+
+        @Test("Two displays sharing a UUID each keep their own gamma",
+              .disabled(if: OnlineDisplays.count < 2, "Needs two displays"))
+        func testSharedUUIDDisplaysKeepOwnGamma() throws {
+            defer { HSGamma.shared.restore(always: true) }
+            let ids = OnlineDisplays.ids
+            try #require(HSGamma.shared.set(Self.halfGrey, for: ids[0], uuid: "TWIN"))
+            try #require(HSGamma.shared.set(Self.quarterGrey, for: ids[1], uuid: "TWIN"))
+
+            CGDisplayRestoreColorSyncSettings()  // as after a wake
+            HSGamma.shared.displaysChanged(online: [HSGamma.OnlineDisplay(displayID: ids[0], uuid: "TWIN"),
+                                                    HSGamma.OnlineDisplay(displayID: ids[1], uuid: "TWIN")])
+            #expect(try whiteRed(ids[0]) == 0.5)
+            #expect(try whiteRed(ids[1]) == 0.25)
+        }
+
+        @Test("Unplugging one of two displays sharing a UUID doesn't move its gamma to the other",
+              .disabled(if: OnlineDisplays.count < 2, "Needs two displays"))
+        func testSharedUUIDGammaDoesNotMove() throws {
+            defer { HSGamma.shared.restore(always: true) }
+            let ids = OnlineDisplays.ids
+            try #require(HSGamma.shared.set(Self.halfGrey, for: ids[0], uuid: "TWIN"))
+            HSGamma.shared.displaysChanged(online: [HSGamma.OnlineDisplay(displayID: ids[0], uuid: "TWIN"),
+                                                    HSGamma.OnlineDisplay(displayID: ids[1], uuid: "TWIN")])
+
+            HSGamma.shared.displaysChanged(online: [HSGamma.OnlineDisplay(displayID: ids[1], uuid: "TWIN")])
+            #expect(try whiteRed(ids[1]) == 1)
+        }
+
+        @Test("A new display can't tell which of two unplugged displays sharing its UUID it is, so gets neither's gamma",
+              .disabled(if: OnlineDisplays.count < 3, "Needs three displays"))
+        func testAmbiguousReturnGetsNoGamma() throws {
+            defer { HSGamma.shared.restore(always: true) }
+            let ids = OnlineDisplays.ids
+            try #require(HSGamma.shared.set(Self.halfGrey, for: ids[0], uuid: "TWIN"))
+            try #require(HSGamma.shared.set(Self.quarterGrey, for: ids[1], uuid: "TWIN"))
+
+            HSGamma.shared.displaysChanged(online: [])
+            CGDisplayRestoreColorSyncSettings()
+            HSGamma.shared.displaysChanged(online: [HSGamma.OnlineDisplay(displayID: ids[2], uuid: "TWIN")])
+            #expect(try whiteRed(ids[2]) == 1)
+        }
     }
 }

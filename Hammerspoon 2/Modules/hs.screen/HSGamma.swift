@@ -64,6 +64,9 @@ final class HSGamma {
 
     /// What Hammerspoon has applied to one display
     private struct Entry {
+        /// The display's UUID, which (unlike its ID) stays the same when it's reconnected, or the
+        /// Mac restarts. Identical displays without serial numbers can share one
+        let uuid: String
         var setting: Setting
         /// The display's ID when it was last online. A display can come back with a different ID
         var displayID: CGDirectDisplayID
@@ -79,9 +82,11 @@ final class HSGamma {
         let uuid: String
     }
 
-    /// Settings by display UUID, which (unlike its ID) stays the same when a display is
-    /// reconnected, or the Mac restarts
-    private var entries: [String: Entry] = [:]
+    /// One entry per display Hammerspoon has changed, so displays sharing a UUID each keep theirs
+    private var entries: [Entry] = []
+    /// The displays that were online when they were last checked, to tell a display that has just
+    /// appeared from one that was already there
+    private var lastOnline: Set<CGDirectDisplayID> = []
     private var observers: [(center: NotificationCenter, token: NSObjectProtocol)] = []
     private var delayedReapply: Task<Void, Never>?
 
@@ -107,10 +112,19 @@ final class HSGamma {
             AKError("hs.screen.setGamma: display \(displayID) has no UUID; is it still connected?")
             return false
         }
-        // While Hammerspoon's table is applied, the display's own table is the one saved earlier
+        return set(setting, for: displayID, uuid: uuid)
+    }
+
+    /// `set(_:for:)` for a display whose UUID is already known
+    func set(_ setting: Setting, for displayID: CGDirectDisplayID, uuid: String) -> Bool {
+        if entries.isEmpty { lastOnline = Set(Self.onlineDisplays().map(\.displayID)) }
+        let index = entries.firstIndex { $0.uuid == uuid && $0.displayID == displayID }
+        // While Hammerspoon's table is applied, the display's own table is the one saved earlier.
+        // An entry that's offline is this display back before the change was noticed, so it shows
+        // its own table again
         let original: Table
-        if let entry = entries[uuid], entry.isOnline, entry.displayID == displayID {
-            original = entry.original
+        if let index, entries[index].isOnline {
+            original = entries[index].original
         } else if let table = Self.readTable(displayID), table.count > 0 {
             original = table
         } else {
@@ -120,7 +134,12 @@ final class HSGamma {
         // Only a successful write counts, so that restore(always: false) leaves alone displays
         // Hammerspoon hasn't changed
         guard Self.apply(setting, scaling: original, to: displayID) else { return false }
-        entries[uuid] = Entry(setting: setting, displayID: displayID, original: original)
+        let entry = Entry(uuid: uuid, setting: setting, displayID: displayID, original: original)
+        if let index {
+            entries[index] = entry
+        } else {
+            entries.append(entry)
+        }
         startObserving()
         return true
     }
@@ -131,7 +150,8 @@ final class HSGamma {
     func restore(always: Bool) {
         stopObserving()
         let hadChanges = !entries.isEmpty
-        entries = [:]
+        entries = []
+        lastOnline = []
         guard always || hadChanges else { return }
         CGDisplayRestoreColorSyncSettings()
         AKDebug("hs.screen: restored ColorSync gamma")
@@ -139,30 +159,50 @@ final class HSGamma {
 
     /// Applies each setting again to its display, if the display is among `online`.
     ///
-    /// A display that's back after being offline shows its own (ColorSync) table again, so that's
-    /// read afresh as its original; one that stayed online keeps the original saved earlier, since
-    /// its current table may be Hammerspoon's. A display that's offline keeps its setting, for when
-    /// it returns.
+    /// Each entry goes to the online display with its UUID and ID. Failing that, it goes to one
+    /// that has just appeared with its UUID (the same display back with a new ID), but only when
+    /// that can't be confused with another display: exactly one such display, and exactly one
+    /// entry with that UUID looking for one. Otherwise the entry waits, rather than guessing and
+    /// perhaps blacking out the wrong screen.
+    ///
+    /// A display that's back after being offline, or that has a new ID, shows its own (ColorSync)
+    /// table again, so that's read afresh as its original. One that stayed online keeps the
+    /// original saved earlier, since its current table is Hammerspoon's. An entry whose display is
+    /// offline keeps its setting, for when it returns.
     func displaysChanged(online: [OnlineDisplay]) {
-        for (uuid, entry) in entries {
-            var entry = entry
-            let matches = online.filter { $0.uuid == uuid }
-            // Displays without a serial number can share a UUID, so prefer the one with the same ID
-            guard let display = matches.first(where: { $0.displayID == entry.displayID }) ?? matches.first else {
-                if entry.isOnline { AKDebug("hs.screen: display \(uuid) went away; keeping its gamma for its return") }
-                entry.isOnline = false
-                entries[uuid] = entry
+        let onlineIDs = Set(online.map(\.displayID))
+        var matched: [Int: CGDirectDisplayID] = [:]
+        for (index, entry) in entries.enumerated()
+        where online.contains(OnlineDisplay(displayID: entry.displayID, uuid: entry.uuid)) {
+            matched[index] = entry.displayID
+        }
+        for uuid in Set(entries.map(\.uuid)) {
+            let waiting = entries.indices.filter { entries[$0].uuid == uuid && matched[$0] == nil }
+            let appeared = online.filter { display in
+                display.uuid == uuid && !lastOnline.contains(display.displayID) && !matched.values.contains(display.displayID)
+            }
+            if waiting.count == 1, appeared.count == 1, let index = waiting.first {
+                matched[index] = appeared[0].displayID
+            }
+        }
+        lastOnline = onlineIDs
+
+        for index in entries.indices {
+            guard let displayID = matched[index] else {
+                if entries[index].isOnline {
+                    AKDebug("hs.screen: display \(entries[index].uuid) went away; keeping its gamma for its return")
+                }
+                entries[index].isOnline = false
                 continue
             }
-            if !entry.isOnline {
-                guard let table = Self.readTable(display.displayID), table.count > 0 else { continue }
-                entry.original = table
-                entry.isOnline = true
-                AKDebug("hs.screen: display \(uuid) is back as display \(display.displayID); applying its gamma")
+            if !entries[index].isOnline || entries[index].displayID != displayID {
+                guard let table = Self.readTable(displayID), table.count > 0 else { continue }
+                entries[index].original = table
+                entries[index].isOnline = true
+                entries[index].displayID = displayID
+                AKDebug("hs.screen: display \(entries[index].uuid) is back as display \(displayID); applying its gamma")
             }
-            entry.displayID = display.displayID
-            entries[uuid] = entry
-            _ = Self.apply(entry.setting, scaling: entry.original, to: display.displayID)
+            _ = Self.apply(entries[index].setting, scaling: entries[index].original, to: displayID)
         }
     }
 
