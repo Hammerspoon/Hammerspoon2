@@ -221,7 +221,7 @@ import Security
     /// // Only reachable from this Mac
     /// hs.socket.create().setCallback(handler).listen(9001, "127.0.0.1")
     /// ```
-    @objc @discardableResult func listen(_ port: Int, _ address: String?) -> HSSocket
+    @objc @discardableResult func listen(_ port: Int, _ address: JSOptionalString) -> HSSocket
 
     /// Listens for incoming connections on a Unix domain socket. A stale socket file left at
     /// `path` is replaced, and the file is removed when the socket stops listening.
@@ -245,7 +245,7 @@ import Security
     /// ```js
     /// hs.socket.create().enableTLS().setCallback(handler).connect("example.com", 443)
     /// ```
-    @objc @discardableResult func enableTLS(_ peerName: String?, _ allowUntrusted: Bool) -> HSSocket
+    @objc @discardableResult func enableTLS(_ peerName: JSOptionalString, _ allowUntrusted: Bool) -> HSSocket
 
     /// Makes the next `listen()` use TLS, presenting the certificate and private key stored in a
     /// PKCS#12 (`.p12`) file. If the file can't be loaded, `listen()` reports an error instead of
@@ -262,7 +262,7 @@ import Security
     /// ```js
     /// hs.socket.create().setCallback(handler).enableServerTLS("~/.config/server.p12", "secret").listen(8443)
     /// ```
-    @objc @discardableResult func enableServerTLS(_ path: String, _ passphrase: String?) -> HSSocket
+    @objc @discardableResult func enableServerTLS(_ path: String, _ passphrase: JSOptionalString) -> HSSocket
 
     /// Makes the next `listen()` use TLS, presenting a certificate and private key (an identity)
     /// from the keychain: one stored with `hs.keychain.importIdentity()` under `name`, or else one
@@ -507,19 +507,15 @@ import Security
         return self
     }
 
-    @objc @discardableResult func enableTLS(_ peerName: String?, _ allowUntrusted: Bool) -> HSSocket {
+    @objc @discardableResult func enableTLS(_ peerName: JSOptionalString, _ allowUntrusted: Bool) -> HSSocket {
         tlsEnabled = true
-        tlsPeerName = normalizedOptionalString(peerName)
+        tlsPeerName = peerName.optionalString()
         tlsAllowUntrusted = allowUntrusted
         return self
     }
 
-    @objc @discardableResult func enableServerTLS(_ path: String, _ passphrase: String?) -> HSSocket {
-        // Checked against the arguments JS actually passed, since JSExport turns an omitted
-        // passphrase into "undefined", which is also a valid passphrase
-        let arguments = (JSContext.currentArguments() as? [JSValue]) ?? []
-        let passphraseGiven = arguments.count > 1 && arguments[1].isString
-        serverTLS = Self.loadIdentity(pkcs12At: path, passphrase: passphraseGiven ? passphrase ?? "" : "")
+    @objc @discardableResult func enableServerTLS(_ path: String, _ passphrase: JSOptionalString) -> HSSocket {
+        serverTLS = Self.loadIdentity(pkcs12At: path, passphrase: passphrase.optionalString() ?? "")
         logServerTLSFailure()
         return self
     }
@@ -607,14 +603,14 @@ import Security
 
     // MARK: - Listening
 
-    @objc @discardableResult func listen(_ port: Int, _ address: String?) -> HSSocket {
+    @objc @discardableResult func listen(_ port: Int, _ address: JSOptionalString) -> HSSocket {
         guard requireIdle("listen") else { return self }
         guard (0...65535).contains(port), let nwPort = NWEndpoint.Port(rawValue: UInt16(port)) else {
             emitError("Invalid port \(port)")
             return self
         }
         var localHost: NWEndpoint.Host?
-        if let address = normalizedOptionalString(address) {
+        if let address = address.optionalString() {
             if let ipv4 = IPv4Address(address) {
                 localHost = .ipv4(ipv4)
             } else if let ipv6 = IPv6Address(address) {
@@ -1116,10 +1112,4 @@ import Security
 nonisolated private func acceptAnyCertificate(_ metadata: sec_protocol_metadata_t, _ trust: sec_trust_t,
                                               _ complete: @escaping sec_protocol_verify_complete_t) {
     complete(true)
-}
-
-/// JSExport passes an omitted trailing optional string as the literal string "undefined".
-nonisolated func normalizedOptionalString(_ value: String?) -> String? {
-    guard let value, value != "undefined", value != "null" else { return nil }
-    return value
 }

@@ -32,7 +32,7 @@ import JavaScriptCore
     /// hs.docs.show("hs.application")
     /// hs.docs.show("hs.application", true)
     /// ```
-    @objc func show(_ moduleName: String?, _ showTS: Bool)
+    @objc func show(_ moduleName: JSOptionalString, _ showTS: Bool)
 
     /// Return documentation for a module, method, or property
     /// - Parameter identifier: Dot-separated path such as `"hs.camera"` or `"hs.camera.all"`
@@ -112,14 +112,14 @@ import JavaScriptCore
 
     // MARK: - Public API
 
-    @objc func show(_ moduleName: String?, _ showTS: Bool) {
+    @objc func show(_ moduleName: JSOptionalString, _ showTS: Bool) {
         guard let context = JSContext.current() else { return }
         let basePath = showTS ? tsDocsPath() : jsDocsPath()
         guard let basePath = basePath else {
             AKWarning("hs.docs.show: documentation not bundled")
             return
         }
-        let requestedModule = moduleName.flatMap { ["undefined", "null", ""].contains($0) ? nil : $0 }
+        let requestedModule = moduleName.optionalString(emptyIsOmitted: true)
         let htmlFile = requestedModule.map { "\($0).html" } ?? "index.html"
         // Percent-encode the filename to handle any special characters in moduleName,
         // then pass as a function argument to avoid string-literal injection entirely.

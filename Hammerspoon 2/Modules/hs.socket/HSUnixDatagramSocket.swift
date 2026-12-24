@@ -123,7 +123,7 @@ import Darwin
     /// ```js
     /// sock.send("hello", "/tmp/other.sock")
     /// ```
-    @objc @discardableResult func send(_ text: String, _ path: String?) -> HSUnixDatagramSocket
+    @objc @discardableResult func send(_ text: String, _ path: JSOptionalString) -> HSUnixDatagramSocket
 
     /// Sends raw bytes as one datagram.
     ///
@@ -134,7 +134,7 @@ import Darwin
     /// ```js
     /// sock.sendBytes(new Uint8Array([0xFF, 0x00]), "/tmp/other.sock")
     /// ```
-    @objc @discardableResult func sendBytes(_ bytes: JSValue, _ path: String?) -> HSUnixDatagramSocket
+    @objc @discardableResult func sendBytes(_ bytes: JSValue, _ path: JSOptionalString) -> HSUnixDatagramSocket
 
     /// Starts delivering every datagram that arrives to the callback, until `pause()` or
     /// `close()`. The socket must be bound first (see `bind()`).
@@ -303,16 +303,16 @@ import Darwin
         return self
     }
 
-    @objc @discardableResult func send(_ text: String, _ path: String?) -> HSUnixDatagramSocket {
-        performSend(Data(text.utf8), to: path)
+    @objc @discardableResult func send(_ text: String, _ path: JSOptionalString) -> HSUnixDatagramSocket {
+        performSend(Data(text.utf8), to: path.optionalString())
     }
 
-    @objc @discardableResult func sendBytes(_ bytes: JSValue, _ path: String?) -> HSUnixDatagramSocket {
+    @objc @discardableResult func sendBytes(_ bytes: JSValue, _ path: JSOptionalString) -> HSUnixDatagramSocket {
         guard let data = bytes.typedArrayBytes else {
             emitError("sendBytes() needs a typed array or ArrayBuffer")
             return self
         }
-        return performSend(Data(data), to: path)
+        return performSend(Data(data), to: path.optionalString())
     }
 
     private func performSend(_ data: Data, to path: String?) -> HSUnixDatagramSocket {
@@ -321,7 +321,7 @@ import Darwin
             return self
         }
         let sent: Int
-        if let path = normalizedOptionalString(path) {
+        if let path {
             guard let address = validAddress(path) else { return self }
             if let peerAddress, address != peerAddress {
                 emitError("A connected socket can only send to its peer")

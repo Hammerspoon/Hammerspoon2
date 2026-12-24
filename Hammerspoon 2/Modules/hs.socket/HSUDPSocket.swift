@@ -133,7 +133,7 @@ import Darwin
     /// const wifi = hs.network.addresses().find(a => a.interface === "en0" && a.family === "ipv4")
     /// hs.socket.createUDP().setCallback(handler).bind(9999, wifi.address).receive()
     /// ```
-    @objc @discardableResult func bind(_ port: Int, _ address: String?) -> HSUDPSocket
+    @objc @discardableResult func bind(_ port: Int, _ address: JSOptionalString) -> HSUDPSocket
 
     /// Connects the socket to a single peer. Afterwards, `send()` needs no host and port, and only
     /// datagrams from that peer are received. The callback receives `"connected"` once the host
@@ -158,7 +158,7 @@ import Darwin
     /// ```js
     /// udp.send("hello", "127.0.0.1", 9999)
     /// ```
-    @objc @discardableResult func send(_ text: String, _ host: String?, _ port: Int) -> HSUDPSocket
+    @objc @discardableResult func send(_ text: String, _ host: JSOptionalString, _ port: Int) -> HSUDPSocket
 
     /// Sends raw bytes as one datagram.
     ///
@@ -170,7 +170,7 @@ import Darwin
     /// ```js
     /// udp.sendBytes(new Uint8Array([0xFF, 0x00]), "127.0.0.1", 9999)
     /// ```
-    @objc @discardableResult func sendBytes(_ bytes: JSValue, _ host: String?, _ port: Int) -> HSUDPSocket
+    @objc @discardableResult func sendBytes(_ bytes: JSValue, _ host: JSOptionalString, _ port: Int) -> HSUDPSocket
 
     /// Starts delivering every datagram that arrives to the callback, until `pause()` or
     /// `close()`. The socket must have a local port first (see `bind()`).
@@ -344,7 +344,7 @@ import Darwin
 
     // MARK: - Binding
 
-    @objc @discardableResult func bind(_ port: Int, _ address: String?) -> HSUDPSocket {
+    @objc @discardableResult func bind(_ port: Int, _ address: JSOptionalString) -> HSUDPSocket {
         guard endpoints.isEmpty else {
             emitError("bind() must be called before the socket connects or sends")
             return self
@@ -354,7 +354,7 @@ import Darwin
             return self
         }
         var localAddress: Data?
-        if let address = normalizedOptionalString(address) {
+        if let address = address.optionalString() {
             guard let parsed = try? lookupSocketAddresses(host: address, port: port, numericOnly: true).first else {
                 emitError("\(address) is not an IP address")
                 return self
@@ -407,16 +407,16 @@ import Darwin
         return self
     }
 
-    @objc @discardableResult func send(_ text: String, _ host: String?, _ port: Int) -> HSUDPSocket {
-        enqueueSend(Data(text.utf8), host: host, port: port)
+    @objc @discardableResult func send(_ text: String, _ host: JSOptionalString, _ port: Int) -> HSUDPSocket {
+        enqueueSend(Data(text.utf8), host: host.optionalString(), port: port)
     }
 
-    @objc @discardableResult func sendBytes(_ bytes: JSValue, _ host: String?, _ port: Int) -> HSUDPSocket {
+    @objc @discardableResult func sendBytes(_ bytes: JSValue, _ host: JSOptionalString, _ port: Int) -> HSUDPSocket {
         guard let data = bytes.typedArrayBytes else {
             emitError("sendBytes() needs a typed array or ArrayBuffer")
             return self
         }
-        return enqueueSend(Data(data), host: host, port: port)
+        return enqueueSend(Data(data), host: host.optionalString(), port: port)
     }
 
     private func enqueueSend(_ data: Data, host: String?, port: Int) -> HSUDPSocket {
@@ -424,7 +424,6 @@ import Darwin
             emitError("A datagram can't be larger than \(Self.maximumDatagramSize) bytes")
             return self
         }
-        let host = normalizedOptionalString(host)
         if let host, host.isEmpty || !(1...65535).contains(port) {
             emitError("send() needs a host and a port from 1 to 65535")
             return self

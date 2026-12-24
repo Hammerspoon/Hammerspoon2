@@ -166,7 +166,7 @@ private func queryPrimaryInterface() -> String? {
     /// })
     /// hs.network.resolve("example.com", "ipv4").then(addrs => console.log("IPv4: " + addrs[0]))
     /// ```
-    @objc func resolve(_ hostname: String, _ family: String?) -> JSPromise?
+    @objc func resolve(_ hostname: String, _ family: JSOptionalString) -> JSPromise?
 
     /// A dictionary of named flag constants for use with `HSNetworkReachability.status()`.
     ///
@@ -276,7 +276,7 @@ private func queryPrimaryInterface() -> String? {
     /// const state = hs.network.configurationStore("State:/Network/.*")
     /// console.log(state["State:/Network/Global/IPv4"])
     /// ```
-    @objc func configurationStore(_ pattern: String?) -> [String: Any]
+    @objc func configurationStore(_ pattern: JSOptionalString) -> [String: Any]
 
     /// Returns a mapping of all configured network location UUIDs to their display names.
     ///
@@ -444,16 +444,9 @@ private func queryPrimaryInterface() -> String? {
 
     // MARK: - Configuration store
 
-    @objc func configurationStore(_ pattern: String?) -> [String: Any] {
+    @objc func configurationStore(_ pattern: JSOptionalString) -> [String: Any] {
         guard let store = SCDynamicStoreCreate(nil, "hs.network" as CFString, nil, nil) else { return [:] }
-        let pat: String
-        switch pattern {
-        case nil, "", "undefined":
-            pat = ".*"
-        default:
-            // swiftlint:disable:next force_unwrapping
-            pat = pattern!
-        }
+        let pat = pattern.optionalString(emptyIsOmitted: true) ?? ".*"
         guard let result = SCDynamicStoreCopyMultiple(store, nil, [pat] as CFArray) as? [String: Any] else { return [:] }
         return result
     }
@@ -510,19 +503,20 @@ private func queryPrimaryInterface() -> String? {
         Host.current().names
     }
 
-    @objc func resolve(_ hostname: String, _ family: String?) -> JSPromise? {
+    @objc func resolve(_ hostname: String, _ family: JSOptionalString) -> JSPromise? {
         guard let context = JSContext.current() else { return nil }
 
         let aiFamily: Int32
-        switch family?.lowercased() {
-        case nil, "both", "", "undefined", "null":
+        let family = family.optionalString(emptyIsOmitted: true) ?? "both"
+        switch family.lowercased() {
+        case "both":
             aiFamily = AF_UNSPEC
         case "ipv4":
             aiFamily = AF_INET
         case "ipv6":
             aiFamily = AF_INET6
         default:
-            return context.createRejectedPromise(with: "hs.network.resolve(): unknown family '\(family ?? "unknown")'. Use \"ipv4\", \"ipv6\", or \"both\".")
+            return context.createRejectedPromise(with: "hs.network.resolve(): unknown family '\(family)'. Use \"ipv4\", \"ipv6\", or \"both\".")
         }
 
         return wrapAsyncInJSPromise(in: context) { holder in

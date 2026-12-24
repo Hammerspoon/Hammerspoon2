@@ -133,4 +133,4 @@ if (require.main === module) {
     main();
 }
 
-module.exports = { findBridgedCollections, isUnsafeCollection };
+module.exports = { findBridgedCollections, isUnsafeCollection, parenthesised, splitParams, swiftFiles };

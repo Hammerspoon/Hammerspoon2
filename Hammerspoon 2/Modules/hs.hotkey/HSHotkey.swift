@@ -129,7 +129,11 @@ import Carbon
     let keyArgument: KeyArgument
     @objc var key: Any { keyArgument.jsValue }
     @objc var keyCode: Int { Int(carbonKeyCode) }
-    @objc var message: String?
+    private var _message: String?
+    @objc var message: String? {
+        get { _message }
+        set { _message = optionalPropertyString(newValue) }
+    }
     private var _onPressed: JSCallback?
     private var _onReleased: JSCallback?
     private var _onRepeat: JSCallback?

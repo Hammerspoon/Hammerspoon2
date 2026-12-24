@@ -61,7 +61,7 @@ final class WindowFilterSettings {
     /// const wf = hs.windowfilter.create({ default: { visible: true, currentSpace: true } })
     /// for (const win of wf.windows()) console.log(win.title)
     /// ```
-    @objc func windows(_ sortOrder: String?) -> [HSWindow]
+    @objc func windows(_ sortOrder: JSOptionalString) -> [HSWindow]
 
     /// Whether this filter allows a window
     /// - Parameter window: The window
@@ -469,16 +469,20 @@ final class WindowFilterSettings {
         return filterRules.allows(state, allowedRoles: settings.allowedRoles)
     }
 
-    @objc func windows(_ sortOrder: String?) -> [HSWindow] {
+    @objc func windows(_ sortOrder: JSOptionalString) -> [HSWindow] {
         var order = filterRules.sortOrder
-        // An omitted optional String arrives as the literal "undefined"
-        if let sortOrder, sortOrder != "undefined" {
+        if let sortOrder = sortOrder.optionalString() {
             guard let requested = WindowSortOrder(rawValue: sortOrder) else {
                 throwError("HSWindowFilter.windows(): sortOrder must be one of " + WindowSortOrder.allCases.map { "'\($0.rawValue)'" }.joined(separator: ", "))
                 return []
             }
             order = requested
         }
+        return windows(sortedBy: order)
+    }
+
+    /// The windows this filter allows, in `order`
+    private func windows(sortedBy order: WindowSortOrder) -> [HSWindow] {
         guard AXIsProcessTrusted() else {
             AKError("HSWindowFilter.windows(): Accessibility permission not granted")
             return []
@@ -750,6 +754,6 @@ final class WindowFilterSettings {
         guard let origin = (options?["window"] as? HSWindow) ?? WindowStore.focusedWindow() else { return [] }
         let frontmost = options?["frontmost"] as? Bool ?? false
         let strict = options?["strict"] as? Bool ?? false
-        return WindowNeighbours.windows(from: origin, in: direction, candidates: windows(nil), frontmost: frontmost, strict: strict)
+        return WindowNeighbours.windows(from: origin, in: direction, candidates: windows(sortedBy: filterRules.sortOrder), frontmost: frontmost, strict: strict)
     }
 }
