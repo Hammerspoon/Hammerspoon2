@@ -635,22 +635,36 @@ enum CanvasElementDrawing {
 
     private static let shadowKeys: Set<String> = ["blurRadius", "color", "offset"]
 
-    /// Returns `nil` unless the element's `withShadow` is `true`. As in v1, the default blur and
-    /// offset apply only to an element with no `shadow` at all: a `shadow` that leaves one out gets
-    /// `NSShadow`'s default for it, which is zero. A missing color is always `NSShadow`'s default,
-    /// black at one third opacity.
+    /// `blurRadius` and `offset` are in the units of v1's `NSShadow`, not SwiftUI's
+    struct Shadow {
+        let blurRadius: Double
+        let color: Color
+        let offset: CGSize
+    }
+
+    /// As in v1, the default blur and offset apply only to an element with no `shadow` at all: a
+    /// `shadow` that leaves one out gets `NSShadow`'s default for it, which is zero. A missing
+    /// color is always `NSShadow`'s default, black at one third opacity.
+    static func resolveShadow(_ raw: Any?) -> Shadow {
+        let shadow = raw as? [String: Any] ?? ["blurRadius": 5, "offset": ["w": 5, "h": -5]]
+        let offset = shadow["offset"] as? [String: Any]
+        return Shadow(blurRadius: max(0, (shadow["blurRadius"] as? NSNumber)?.doubleValue ?? 0),
+                      color: parseColor(shadow["color"]) ?? Color(.sRGB, white: 0, opacity: 1.0 / 3.0),
+                      offset: CGSize(width: (offset?["w"] as? NSNumber)?.doubleValue ?? 0,
+                                     height: (offset?["h"] as? NSNumber)?.doubleValue ?? 0))
+    }
+
+    /// Returns `nil` unless the element's `withShadow` is `true`
     static func shadowFilter(_ element: [String: Any]) -> GraphicsContext.Filter? {
         guard (element["withShadow"] as? Bool) == true else { return nil }
-        let shadow = element["shadow"] as? [String: Any] ?? ["blurRadius": 5, "offset": ["w": 5, "h": -5]]
-        let offset = shadow["offset"] as? [String: Any]
-        let blurRadius = max(0, (shadow["blurRadius"] as? NSNumber)?.doubleValue ?? 0)
-        return .shadow(color: parseColor(shadow["color"]) ?? Color(.sRGB, white: 0, opacity: 1.0 / 3.0),
+        let shadow = resolveShadow(element["shadow"])
+        return .shadow(color: shadow.color,
                        // v1 draws with NSShadow, whose blur has a standard deviation of half its radius.
                        // SwiftUI uses the whole radius as the standard deviation.
-                       radius: blurRadius / 2,
-                       x: (offset?["w"] as? NSNumber)?.doubleValue ?? 0,
+                       radius: shadow.blurRadius / 2,
+                       x: shadow.offset.width,
                        // In v1 a negative height is down the screen, but in SwiftUI a positive y is
-                       y: -((offset?["h"] as? NSNumber)?.doubleValue ?? 0))
+                       y: -shadow.offset.height)
     }
 
     static func shadowProblem(_ raw: Any) -> String? {

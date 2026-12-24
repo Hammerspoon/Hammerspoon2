@@ -95,7 +95,7 @@ import AppKit
     ///   number of points), `rotation`, `rotationPoint`, `transformation`, `strokeWidth`,
     ///   `startAngle`, `endAngle`, `roundedRectRadii`, `textSize`, `imageAlpha`, `canvasAlpha`,
     ///   `fillColor`, `strokeColor`, `textColor`, `fillGradientColors` (with the same number of
-    ///   colors), `fillGradientAngle` and `fillGradientCenter`
+    ///   colors), `fillGradientAngle`, `fillGradientCenter` and `shadow`
     /// - `setTransformation()` and `clearTransformation()`
     /// - the window, with `setFrame()`, `setTopLeft()`, `setSize()` and `setAlpha()`, while the
     ///   canvas is showing
