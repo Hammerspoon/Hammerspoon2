@@ -896,5 +896,50 @@ extension HSScreenIntegrationTests {
             HSGamma.shared.displaysChanged(online: [HSGamma.OnlineDisplay(displayID: ids[2], uuid: "TWIN")])
             #expect(try whiteRed(ids[2]) == 1)
         }
+
+        @Test("setGamma() on a display that's back with a new ID, before the change is noticed, doesn't save it twice",
+              .disabled(if: OnlineDisplays.count < 3, "Needs three displays"))
+        func testSetGammaBeforeReconnectIsNoticed() throws {
+            let ids = OnlineDisplays.ids
+            defer {
+                HSGamma.shared.isDisplayOnline = { CGDisplayIsOnline($0) != 0 }
+                HSGamma.shared.restore(always: true)
+            }
+            try #require(HSGamma.shared.set(Self.halfGrey, for: ids[0], uuid: "MONITOR"))
+            HSGamma.shared.displaysChanged(online: [HSGamma.OnlineDisplay(displayID: ids[0], uuid: "MONITOR")])
+
+            // The monitor comes back as ids[1], and a `change` watcher sets its gamma before
+            // HSGamma hears about it
+            HSGamma.shared.isDisplayOnline = { $0 != ids[0] }
+            try #require(HSGamma.shared.set(Self.quarterGrey, for: ids[1], uuid: "MONITOR"))
+
+            // If that saved a second entry, two would be waiting now, and neither could be applied
+            HSGamma.shared.displaysChanged(online: [])
+            CGDisplayRestoreColorSyncSettings()
+            HSGamma.shared.displaysChanged(online: [HSGamma.OnlineDisplay(displayID: ids[2], uuid: "MONITOR")])
+            #expect(try whiteRed(ids[2]) == 0.25)
+        }
+
+        @Test("A returning display whose table can't be read at first gets its gamma on the next pass",
+              .disabled(if: OnlineDisplays.count < 2, "Needs a second display to stand in for the new ID"))
+        func testReturningDisplayRetriesUnreadableTable() throws {
+            let ids = OnlineDisplays.ids
+            defer {
+                HSGamma.shared.canReadReturningTable = { _ in true }
+                HSGamma.shared.restore(always: true)
+            }
+            try #require(HSGamma.shared.set(Self.halfGrey, for: ids[0], uuid: "MONITOR"))
+            HSGamma.shared.displaysChanged(online: [])
+            CGDisplayRestoreColorSyncSettings()
+
+            let returned = [HSGamma.OnlineDisplay(displayID: ids[1], uuid: "MONITOR")]
+            HSGamma.shared.canReadReturningTable = { _ in false }
+            HSGamma.shared.displaysChanged(online: returned)
+            #expect(try whiteRed(ids[1]) == 1)
+
+            HSGamma.shared.canReadReturningTable = { _ in true }
+            HSGamma.shared.displaysChanged(online: returned)  // the delayed pass
+            #expect(try whiteRed(ids[1]) == 0.5)
+        }
     }
 }

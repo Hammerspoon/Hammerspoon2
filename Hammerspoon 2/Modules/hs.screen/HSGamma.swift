@@ -90,6 +90,13 @@ final class HSGamma {
     private var observers: [(center: NotificationCenter, token: NSObjectProtocol)] = []
     private var delayedReapply: Task<Void, Never>?
 
+    // Tests replace these to stand in for displays coming and going, which real displays can't
+    // be made to do on cue
+    /// Whether a display is online right now
+    var isDisplayOnline: (CGDirectDisplayID) -> Bool = { CGDisplayIsOnline($0) != 0 }
+    /// Whether a returning display's transfer table can be read yet
+    var canReadReturningTable: (CGDirectDisplayID) -> Bool = { _ in true }
+
     private init() {}
 
     /// The colours a display's white and black currently map to, read from its transfer table, or
@@ -119,11 +126,12 @@ final class HSGamma {
     func set(_ setting: Setting, for displayID: CGDirectDisplayID, uuid: String) -> Bool {
         if entries.isEmpty { lastOnline = Set(Self.onlineDisplays().map(\.displayID)) }
         let index = entries.firstIndex { $0.uuid == uuid && $0.displayID == displayID }
+            ?? returningEntry(uuid: uuid, displayID: displayID)
         // While Hammerspoon's table is applied, the display's own table is the one saved earlier.
-        // An entry that's offline is this display back before the change was noticed, so it shows
-        // its own table again
+        // An entry that's offline, or that's this display back with a new ID, shows the display's
+        // own table again
         let original: Table
-        if let index, entries[index].isOnline {
+        if let index, entries[index].isOnline, entries[index].displayID == displayID {
             original = entries[index].original
         } else if let table = Self.readTable(displayID), table.count > 0 {
             original = table
@@ -142,6 +150,16 @@ final class HSGamma {
         }
         startObserving()
         return true
+    }
+
+    /// The entry for a display that's back with a new ID, before `displaysChanged(online:)` has
+    /// noticed (a script's `change` watcher can run first), so it isn't saved twice. As in
+    /// `displaysChanged(online:)`, it must be unambiguous: the display has just appeared, and
+    /// exactly one entry with its UUID has lost its display.
+    private func returningEntry(uuid: String, displayID: CGDirectDisplayID) -> Int? {
+        guard !lastOnline.contains(displayID), !entries.contains(where: { $0.displayID == displayID }) else { return nil }
+        let waiting = entries.indices.filter { entries[$0].uuid == uuid && !isDisplayOnline(entries[$0].displayID) }
+        return waiting.count == 1 ? waiting.first : nil
     }
 
     /// Puts every display back to its ColorSync table and forgets all settings.
@@ -185,7 +203,10 @@ final class HSGamma {
                 matched[index] = appeared[0].displayID
             }
         }
-        lastOnline = onlineIDs
+        // A display whose table can't be read yet stays "just appeared", so the delayed pass can
+        // match it again
+        var unread: Set<CGDirectDisplayID> = []
+        defer { lastOnline = onlineIDs.subtracting(unread) }
 
         for index in entries.indices {
             guard let displayID = matched[index] else {
@@ -196,7 +217,10 @@ final class HSGamma {
                 continue
             }
             if !entries[index].isOnline || entries[index].displayID != displayID {
-                guard let table = Self.readTable(displayID), table.count > 0 else { continue }
+                guard canReadReturningTable(displayID), let table = Self.readTable(displayID), table.count > 0 else {
+                    unread.insert(displayID)
+                    continue
+                }
                 entries[index].original = table
                 entries[index].isOnline = true
                 entries[index].displayID = displayID
