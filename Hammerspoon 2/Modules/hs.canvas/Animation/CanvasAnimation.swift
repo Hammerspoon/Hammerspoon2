@@ -101,7 +101,7 @@ indirect enum CanvasAnimatable: Equatable {
         "frame", "center", "radius", "rotation", "rotationPoint", "transformation", "strokeWidth",
         "startAngle", "endAngle", "imageAlpha", "canvasAlpha", "textSize", "fillGradientAngle",
         "fillGradientCenter", "fillGradientColors", "roundedRectRadii", "coordinates",
-        "fillColor", "strokeColor", "textColor",
+        "fillColor", "strokeColor", "textColor", "shadow",
     ]
 
     private static let colorKeys: Set<String> = ["fillColor", "strokeColor", "textColor"]
@@ -140,7 +140,9 @@ indirect enum CanvasAnimatable: Equatable {
     /// Parses an attribute's value, or its default if `raw` is `nil`. Returns `nil` if the
     /// attribute doesn't animate or the value can't be interpolated.
     static func make(_ raw: Any?, key: String) -> CanvasAnimatable? {
-        guard animatableKeys.contains(key), var raw = raw ?? defaults[key], !(raw is NSNull) else { return nil }
+        guard animatableKeys.contains(key) else { return nil }
+        if key == "shadow" { return shadow(raw) }
+        guard var raw = raw ?? defaults[key], !(raw is NSNull) else { return nil }
         if key == "roundedRectRadii", let radius = plainNumber(raw) {
             // A number means circular corners, so it can animate to or from {xRadius, yRadius}
             raw = ["xRadius": radius, "yRadius": radius]
@@ -201,8 +203,19 @@ indirect enum CanvasAnimatable: Equatable {
     }
 
     private static func color(_ raw: Any) -> CanvasAnimatable? {
-        guard let parsed = CanvasElementDrawing.parseColor(raw),
-              let srgb = NSColor(parsed).usingColorSpace(.sRGB) else { return nil }
+        CanvasElementDrawing.parseColor(raw).flatMap(components)
+    }
+
+    private static func shadow(_ raw: Any?) -> CanvasAnimatable? {
+        let shadow = CanvasElementDrawing.resolveShadow(raw)
+        return components(of: shadow.color).map { color in
+            .dict(["blurRadius": .number(shadow.blurRadius), "color": color,
+                   "offset": .dict(["w": .number(shadow.offset.width), "h": .number(shadow.offset.height)])])
+        }
+    }
+
+    private static func components(of color: Color) -> CanvasAnimatable? {
+        guard let srgb = NSColor(color).usingColorSpace(.sRGB) else { return nil }
         return .color(red: srgb.redComponent, green: srgb.greenComponent,
                       blue: srgb.blueComponent, alpha: srgb.alphaComponent)
     }

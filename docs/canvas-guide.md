@@ -183,6 +183,21 @@ A negative `h` is *down* the screen, as in v1. Without a `shadow`, you get
   to the current clip. With `strokeAndFill`, the stroke erases the element's own fill as well. v1
   didn't do this.
 
+`hs.canvas.animate()` animates `shadow`, but `withShadow` changes immediately. To fade a shadow in,
+turn it on with a transparent color before animating:
+
+```js
+const shadow = { blurRadius: 10, offset: { w: 0, h: -5 } }
+c.setElementAttribute(0, "shadow", { ...shadow, color: { alpha: 0 } })
+c.setElementAttribute(0, "withShadow", true)
+hs.canvas.animate({ duration: 0.3 }, () => {
+    c.setElementAttribute(0, "shadow", { ...shadow, color: { alpha: 0.5 } })
+})
+```
+
+To fade it out, animate back to the transparent color. Setting `shadow` replaces all of it, so
+repeat the `blurRadius` and `offset` each time, or they animate to `0`.
+
 ### Gradients
 
 Any element that takes `fillColor` can use a gradient instead:
