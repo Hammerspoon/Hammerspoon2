@@ -14,6 +14,22 @@ private nonisolated func hasScreens() -> Bool {
     return count > 0
 }
 
+private enum OnlineDisplays {
+    nonisolated static var ids: [CGDirectDisplayID] {
+        var ids = [CGDirectDisplayID](repeating: 0, count: 32)
+        var count: UInt32 = 0
+        guard CGGetOnlineDisplayList(UInt32(ids.count), &ids, &count) == .success else { return [] }
+        return Array(ids.prefix(Int(count)))
+    }
+
+    nonisolated static var count: Int { ids.count }
+}
+
+/// Changing gamma tints the whole screen, so only do it where nobody's looking at it
+private nonisolated func canChangeGamma() -> Bool {
+    hasScreens() && ProcessInfo.processInfo.environment["HS2_VM"] != nil
+}
+
 /// Integration tests for hs.screen module.
 ///
 /// These tests verify screen inspection and navigation on whatever displays
@@ -659,5 +675,297 @@ extension HSScreenIntegrationTests {
         harness.expectTrue("parsed.length === hs.screen.all().length")
         harness.expectTrue("parsed.every(function(s) { return typeof s.name === 'string' && typeof s.frame.w === 'number' })")
         #expect(!harness.hasException)
+    }
+
+    // MARK: - Gamma
+
+    @Test("getGamma() returns a whitepoint and blackpoint, or null", .disabled(if: !hasScreens(), "No screens available"))
+    func testGetGammaShape() {
+        let harness = JSTestHarness()
+        harness.loadModule(HSScreenModule.self, as: "screen")
+
+        harness.eval("var g = hs.screen.primary().getGamma();")
+        harness.expectTrue("""
+            g === null || ['whitepoint', 'blackpoint'].every(function(k) {
+                return ['red', 'green', 'blue'].every(function(c) {
+                    return typeof g[k][c] === 'number' && g[k][c] >= 0 && g[k][c] <= 1
+                })
+            })
+            """)
+        #expect(!harness.hasException)
+    }
+
+    @Test("setGamma() throws for a whitepoint that isn't an object", .disabled(if: !hasScreens(), "No screens available"))
+    func testSetGammaRejectsBadWhitepoint() {
+        let harness = JSTestHarness()
+        harness.loadModule(HSScreenModule.self, as: "screen")
+
+        harness.eval("hs.screen.primary().setGamma('white')")
+        harness.expectException()
+    }
+
+    @Test("setGamma() throws for a blackpoint with a non-number channel", .disabled(if: !hasScreens(), "No screens available"))
+    func testSetGammaRejectsBadBlackpoint() {
+        let harness = JSTestHarness()
+        harness.loadModule(HSScreenModule.self, as: "screen")
+
+        harness.eval("hs.screen.primary().setGamma({red: 1}, {red: 'dark'})")
+        harness.expectException()
+    }
+
+    /// These change the display's colours, so they only run in a VM (see `canChangeGamma()`)
+    @Suite("hs.screen gamma changes", .serialized, .disabled(if: !canChangeGamma(), "Only changes gamma in a VM"))
+    struct HSScreenGammaChangeTests {
+        private func makeHarness() -> JSTestHarness {
+            let harness = JSTestHarness()
+            harness.loadModule(HSScreenModule.self, as: "screen")
+            return harness
+        }
+
+        @Test("getGamma() reads back what setGamma() applied")
+        func testSetGammaRoundTrip() throws {
+            let harness = makeHarness()
+            defer { harness.eval("hs.screen.restoreGamma()") }
+
+            try #require(harness.evalBool("hs.screen.primary().setGamma({red: 1, green: 0.5, blue: 0.25}, {red: 0.1, green: 0, blue: 0.2})") == true,
+                         "The display must accept the transfer table")
+            harness.eval("var g = hs.screen.primary().getGamma()")
+            #expect(harness.evalDouble("g.whitepoint.green") == 0.5)
+            #expect(harness.evalDouble("g.whitepoint.blue") == 0.25)
+            #expect(abs((harness.evalDouble("g.blackpoint.red") ?? -1) - 0.1) < 0.001)
+            #expect(abs((harness.evalDouble("g.blackpoint.blue") ?? -1) - 0.2) < 0.001)
+            #expect(!harness.hasException)
+        }
+
+        @Test("setGamma() defaults missing channels and clamps out-of-range ones")
+        func testSetGammaDefaultsAndClamps() throws {
+            let harness = makeHarness()
+            defer { harness.eval("hs.screen.restoreGamma()") }
+
+            try #require(harness.evalBool("hs.screen.primary().setGamma({green: 2, blue: -1})") == true,
+                         "The display must accept the transfer table")
+            harness.eval("var g = hs.screen.primary().getGamma()")
+            #expect(harness.evalDouble("g.whitepoint.red") == 1)
+            #expect(harness.evalDouble("g.whitepoint.green") == 1)
+            #expect(harness.evalDouble("g.whitepoint.blue") == 0)
+            #expect(harness.evalDouble("g.blackpoint.red") == 0)
+            #expect(!harness.hasException)
+        }
+
+        @Test("restoreGamma() puts back the original colours")
+        func testRestoreGamma() throws {
+            let harness = makeHarness()
+            harness.eval("var before = hs.screen.primary().getGamma()")
+            try #require(harness.evalBool("hs.screen.primary().setGamma({red: 0, green: 0, blue: 0}, {red: 0, green: 0, blue: 0})") == true,
+                         "The display must accept the transfer table")
+            #expect(harness.evalDouble("hs.screen.primary().getGamma().whitepoint.red") == 0)
+
+            harness.eval("hs.screen.restoreGamma()")
+            harness.expectTrue("""
+                (function() {
+                    var after = hs.screen.primary().getGamma();
+                    return ['whitepoint', 'blackpoint'].every(function(k) {
+                        return ['red', 'green', 'blue'].every(function(c) { return after[k][c] === before[k][c] })
+                    })
+                })()
+                """)
+            #expect(!harness.hasException)
+        }
+
+        @Test("Shutting the module down (a reload) restores the colours")
+        func testShutdownRestoresGamma() throws {
+            let displayID = CGMainDisplayID()
+            autoreleasepool {
+                let harness = makeHarness()
+                #expect(harness.evalBool("hs.screen.primary().setGamma({red: 0.3, green: 0.3, blue: 0.3})") == true)
+                harness.shutdownForLeakTest()
+            }
+            let whitepoint = try #require(HSGamma.shared.gamma(for: displayID)?.whitepoint)
+            #expect(whitepoint == HSGamma.Point.white)
+        }
+
+        // MARK: Displays coming and going
+
+        // These pass made-up lists of online displays to displaysChanged(online:), which is what
+        // HSGamma does with the real list after a display configuration change
+
+        private static let halfGrey = HSGamma.Setting(whitepoint: HSGamma.Point(red: 0.5, green: 0.5, blue: 0.5),
+                                                      blackpoint: .black)
+
+        private func whiteRed(_ displayID: CGDirectDisplayID) throws -> CGGammaValue {
+            try #require(HSGamma.shared.gamma(for: displayID)).whitepoint.red
+        }
+
+        @Test("A display that stays connected keeps its gamma, without it compounding")
+        func testStayingDisplayKeepsGamma() throws {
+            defer { HSGamma.shared.restore(always: true) }
+            let displayID = CGMainDisplayID()
+            let uuid = try #require(HSGamma.uuid(of: displayID))
+            try #require(HSGamma.shared.set(Self.halfGrey, for: displayID))
+
+            let online = [HSGamma.OnlineDisplay(displayID: displayID, uuid: uuid)]
+            HSGamma.shared.displaysChanged(online: online)
+            HSGamma.shared.displaysChanged(online: online)
+            #expect(try whiteRed(displayID) == 0.5)
+        }
+
+        @Test("A display that's reconnected gets its gamma again, scaled from its own table")
+        func testReconnectedDisplayGetsGammaAgain() throws {
+            defer { HSGamma.shared.restore(always: true) }
+            let displayID = CGMainDisplayID()
+            let uuid = try #require(HSGamma.uuid(of: displayID))
+            try #require(HSGamma.shared.set(Self.halfGrey, for: displayID))
+
+            HSGamma.shared.displaysChanged(online: [])  // unplugged
+            CGDisplayRestoreColorSyncSettings()          // a reconnected display shows its own table
+            HSGamma.shared.displaysChanged(online: [HSGamma.OnlineDisplay(displayID: displayID, uuid: uuid)])
+            #expect(try whiteRed(displayID) == 0.5)
+        }
+
+        @Test("A display that's reconnected with a different ID gets its gamma again",
+              .disabled(if: OnlineDisplays.count < 2, "Needs a second display to stand in for the new ID"))
+        func testDisplayWithNewIDGetsGamma() throws {
+            defer { HSGamma.shared.restore(always: true) }
+            let oldID = CGMainDisplayID()
+            let newID = try #require(OnlineDisplays.ids.first { $0 != oldID })
+            let uuid = try #require(HSGamma.uuid(of: oldID))
+            try #require(HSGamma.shared.set(Self.halfGrey, for: oldID))
+
+            HSGamma.shared.displaysChanged(online: [])
+            CGDisplayRestoreColorSyncSettings()
+            HSGamma.shared.displaysChanged(online: [HSGamma.OnlineDisplay(displayID: newID, uuid: uuid)])
+            #expect(try whiteRed(newID) == 0.5)
+        }
+
+        @Test("A different display that reuses a disconnected display's ID doesn't get its gamma")
+        func testReusedIDDoesNotGetGamma() throws {
+            defer { HSGamma.shared.restore(always: true) }
+            let displayID = CGMainDisplayID()
+            try #require(HSGamma.shared.set(Self.halfGrey, for: displayID))
+
+            HSGamma.shared.displaysChanged(online: [])
+            CGDisplayRestoreColorSyncSettings()
+            HSGamma.shared.displaysChanged(online: [HSGamma.OnlineDisplay(displayID: displayID, uuid: "SOME-OTHER-DISPLAY")])
+            #expect(try whiteRed(displayID) == 1)
+        }
+
+        // Identical displays without serial numbers can share a UUID. These give real displays a
+        // made-up shared one
+
+        private static let quarterGrey = HSGamma.Setting(whitepoint: HSGamma.Point(red: 0.25, green: 0.25, blue: 0.25),
+                                                         blackpoint: .black)
+
+        @Test("Two displays sharing a UUID each keep their own gamma",
+              .disabled(if: OnlineDisplays.count < 2, "Needs two displays"))
+        func testSharedUUIDDisplaysKeepOwnGamma() throws {
+            defer { HSGamma.shared.restore(always: true) }
+            let ids = OnlineDisplays.ids
+            try #require(HSGamma.shared.set(Self.halfGrey, for: ids[0], uuid: "TWIN"))
+            try #require(HSGamma.shared.set(Self.quarterGrey, for: ids[1], uuid: "TWIN"))
+
+            CGDisplayRestoreColorSyncSettings()  // as after a wake
+            HSGamma.shared.displaysChanged(online: [HSGamma.OnlineDisplay(displayID: ids[0], uuid: "TWIN"),
+                                                    HSGamma.OnlineDisplay(displayID: ids[1], uuid: "TWIN")])
+            #expect(try whiteRed(ids[0]) == 0.5)
+            #expect(try whiteRed(ids[1]) == 0.25)
+        }
+
+        @Test("Unplugging one of two displays sharing a UUID doesn't move its gamma to the other",
+              .disabled(if: OnlineDisplays.count < 2, "Needs two displays"))
+        func testSharedUUIDGammaDoesNotMove() throws {
+            defer { HSGamma.shared.restore(always: true) }
+            let ids = OnlineDisplays.ids
+            try #require(HSGamma.shared.set(Self.halfGrey, for: ids[0], uuid: "TWIN"))
+            HSGamma.shared.displaysChanged(online: [HSGamma.OnlineDisplay(displayID: ids[0], uuid: "TWIN"),
+                                                    HSGamma.OnlineDisplay(displayID: ids[1], uuid: "TWIN")])
+
+            HSGamma.shared.displaysChanged(online: [HSGamma.OnlineDisplay(displayID: ids[1], uuid: "TWIN")])
+            #expect(try whiteRed(ids[1]) == 1)
+        }
+
+        @Test("A new display can't tell which of two unplugged displays sharing its UUID it is, so gets neither's gamma",
+              .disabled(if: OnlineDisplays.count < 3, "Needs three displays"))
+        func testAmbiguousReturnGetsNoGamma() throws {
+            defer { HSGamma.shared.restore(always: true) }
+            let ids = OnlineDisplays.ids
+            try #require(HSGamma.shared.set(Self.halfGrey, for: ids[0], uuid: "TWIN"))
+            try #require(HSGamma.shared.set(Self.quarterGrey, for: ids[1], uuid: "TWIN"))
+
+            HSGamma.shared.displaysChanged(online: [])
+            CGDisplayRestoreColorSyncSettings()
+            HSGamma.shared.displaysChanged(online: [HSGamma.OnlineDisplay(displayID: ids[2], uuid: "TWIN")])
+            #expect(try whiteRed(ids[2]) == 1)
+        }
+
+        @Test("setGamma() on a display that's back with a new ID, before the change is noticed, doesn't save it twice",
+              .disabled(if: OnlineDisplays.count < 3, "Needs three displays"))
+        func testSetGammaBeforeReconnectIsNoticed() throws {
+            let ids = OnlineDisplays.ids
+            defer {
+                HSGamma.shared.currentDisplays = { HSGamma.onlineDisplays() }
+                HSGamma.shared.restore(always: true)
+            }
+            try #require(HSGamma.shared.set(Self.halfGrey, for: ids[0], uuid: "MONITOR"))
+            HSGamma.shared.displaysChanged(online: [HSGamma.OnlineDisplay(displayID: ids[0], uuid: "MONITOR")])
+
+            // The monitor comes back as ids[1], and a `change` watcher sets its gamma before
+            // HSGamma hears about it
+            HSGamma.shared.currentDisplays = { [HSGamma.OnlineDisplay(displayID: ids[1], uuid: "MONITOR")] }
+            try #require(HSGamma.shared.set(Self.quarterGrey, for: ids[1], uuid: "MONITOR"))
+
+            // If that saved a second entry, two would be waiting now, and neither could be applied
+            HSGamma.shared.displaysChanged(online: [])
+            CGDisplayRestoreColorSyncSettings()
+            HSGamma.shared.displaysChanged(online: [HSGamma.OnlineDisplay(displayID: ids[2], uuid: "MONITOR")])
+            #expect(try whiteRed(ids[2]) == 0.25)
+        }
+
+        @Test("setGamma() on one of two displays sharing a UUID that appear together keeps the unplugged one's gamma",
+              .disabled(if: OnlineDisplays.count < 3, "Needs three displays"))
+        func testSetGammaWithTwoAppearedKeepsSavedGamma() throws {
+            let ids = OnlineDisplays.ids
+            defer {
+                HSGamma.shared.currentDisplays = { HSGamma.onlineDisplays() }
+                HSGamma.shared.restore(always: true)
+            }
+            try #require(HSGamma.shared.set(Self.halfGrey, for: ids[0], uuid: "MONITOR"))
+            HSGamma.shared.displaysChanged(online: [HSGamma.OnlineDisplay(displayID: ids[0], uuid: "MONITOR")])
+
+            // Two displays with the monitor's UUID appear while it's unplugged, and a `change`
+            // watcher sets one's gamma before HSGamma hears about them. Neither can be told to be
+            // the unplugged monitor, so its setting must be kept
+            HSGamma.shared.currentDisplays = {
+                [HSGamma.OnlineDisplay(displayID: ids[1], uuid: "MONITOR"), HSGamma.OnlineDisplay(displayID: ids[2], uuid: "MONITOR")]
+            }
+            try #require(HSGamma.shared.set(Self.quarterGrey, for: ids[1], uuid: "MONITOR"))
+
+            CGDisplayRestoreColorSyncSettings()
+            HSGamma.shared.displaysChanged(online: [HSGamma.OnlineDisplay(displayID: ids[0], uuid: "MONITOR"),
+                                                    HSGamma.OnlineDisplay(displayID: ids[1], uuid: "MONITOR")])
+            #expect(try whiteRed(ids[0]) == 0.5)
+            #expect(try whiteRed(ids[1]) == 0.25)
+        }
+
+        @Test("A returning display whose table can't be read at first gets its gamma on the next pass",
+              .disabled(if: OnlineDisplays.count < 2, "Needs a second display to stand in for the new ID"))
+        func testReturningDisplayRetriesUnreadableTable() throws {
+            let ids = OnlineDisplays.ids
+            defer {
+                HSGamma.shared.canReadReturningTable = { _ in true }
+                HSGamma.shared.restore(always: true)
+            }
+            try #require(HSGamma.shared.set(Self.halfGrey, for: ids[0], uuid: "MONITOR"))
+            HSGamma.shared.displaysChanged(online: [])
+            CGDisplayRestoreColorSyncSettings()
+
+            let returned = [HSGamma.OnlineDisplay(displayID: ids[1], uuid: "MONITOR")]
+            HSGamma.shared.canReadReturningTable = { _ in false }
+            HSGamma.shared.displaysChanged(online: returned)
+            #expect(try whiteRed(ids[1]) == 1)
+
+            HSGamma.shared.canReadReturningTable = { _ in true }
+            HSGamma.shared.displaysChanged(online: returned)  // the delayed pass
+            #expect(try whiteRed(ids[1]) == 0.5)
+        }
     }
 }
