@@ -246,13 +246,16 @@ import JavaScriptCore
     /// The button number of an other-button press that began on this item, until it is released.
     private var otherButtonPressed: Int?
 
-    init(inMenuBar: Bool, tracker: HSObjectTracker<HSMenuBarItem>) {
+    init(inMenuBar: Bool, autosaveName: String?, tracker: HSObjectTracker<HSMenuBarItem>) {
         self.tracker = tracker
         super.init()
         let item = NSStatusBar.system.statusItem(withLength: NSStatusItem.variableLength)
         item.button?.target = self
         item.button?.action = #selector(statusButtonClicked)
         item.button?.sendAction(on: [.leftMouseUp, .rightMouseUp])
+        if let autosaveName {
+            item.autosaveName = autosaveName
+        }
         statusItem = item
         // Through a method: property observers don't fire for assignments in init itself
         setShown(inMenuBar)
@@ -265,6 +268,9 @@ import JavaScriptCore
 
     /// The internal object the status item's button sends its action to. Exposed for tests.
     var button: NSStatusBarButton? { statusItem?.button }
+
+    /// The name AppKit saves the item's position under. Exposed for tests.
+    var autosaveName: String? { statusItem?.autosaveName }
 
     isolated deinit {
         destroy()

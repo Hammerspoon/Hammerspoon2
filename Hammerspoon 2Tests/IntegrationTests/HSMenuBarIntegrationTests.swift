@@ -632,3 +632,39 @@ extension HSMenuBarTests {
         #expect(item == nil, "A hidden item nobody references must not be kept alive")
     }
 }
+
+// MARK: - Autosave names
+
+extension HSMenuBarTests {
+    @Suite("hs.menubar autosave name tests")
+    @MainActor
+    struct HSMenuBarAutosaveNameTests {
+        private func autosaveName(ofItemCreatedWith createArguments: String) throws -> String? {
+            let harness = JSTestHarness()
+            harness.loadModule(HSMenuBarModule.self, as: "menubar")
+            harness.eval("var item = hs.menubar.create(\(createArguments))")
+            defer { harness.eval("item.destroy()") }
+            #expect(!harness.hasException)
+            let item = try #require(harness.evalValue("item")?.toObjectOf(HSMenuBarItem.self) as? HSMenuBarItem)
+            return item.autosaveName
+        }
+
+        @Test("create() gives the item its autosave name")
+        func testAutosaveName() throws {
+            let name = "HS2Test-\(UUID().uuidString)"
+            defer { UserDefaults.standard.removeObject(forKey: "NSStatusItem VisibleCC \(name)") }
+            #expect(try autosaveName(ofItemCreatedWith: "true, '\(name)'") == name)
+        }
+
+        @Test("An invalid autosave name is ignored", arguments: ["''", "42", "{}"])
+        func testInvalidNameIsIgnored(invalidName: String) throws {
+            #expect(try autosaveName(ofItemCreatedWith: "true, \(invalidName)")?.hasPrefix("Item-") == true)
+        }
+
+        @Test("Without an autosave name, the item keeps AppKit's own name",
+              arguments: ["true", "true, undefined", "true, null"])
+        func testNoAutosaveName(createArguments: String) throws {
+            #expect(try autosaveName(ofItemCreatedWith: createArguments)?.hasPrefix("Item-") == true)
+        }
+    }
+}
