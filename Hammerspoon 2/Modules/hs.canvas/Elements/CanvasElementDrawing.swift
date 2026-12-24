@@ -648,10 +648,14 @@ enum CanvasElementDrawing {
     static func resolveShadow(_ raw: Any?) -> Shadow {
         let shadow = raw as? [String: Any] ?? ["blurRadius": 5, "offset": ["w": 5, "h": -5]]
         let offset = shadow["offset"] as? [String: Any]
-        return Shadow(blurRadius: max(0, (shadow["blurRadius"] as? NSNumber)?.doubleValue ?? 0),
+        return Shadow(blurRadius: max(0, finiteNumber(shadow["blurRadius"]) ?? 0),
                       color: parseColor(shadow["color"]) ?? Color(.sRGB, white: 0, opacity: 1.0 / 3.0),
-                      offset: CGSize(width: (offset?["w"] as? NSNumber)?.doubleValue ?? 0,
-                                     height: (offset?["h"] as? NSNumber)?.doubleValue ?? 0))
+                      offset: CGSize(width: finiteNumber(offset?["w"]) ?? 0, height: finiteNumber(offset?["h"]) ?? 0))
+    }
+
+    private static func finiteNumber(_ raw: Any?) -> Double? {
+        guard let number = raw.flatMap(CanvasAnimatable.plainNumber), number.isFinite else { return nil }
+        return number
     }
 
     /// Returns `nil` unless the element's `withShadow` is `true`
@@ -676,13 +680,13 @@ enum CanvasElementDrawing {
         if !unknown.isEmpty {
             return "unrecognised keys \(unknown.joined(separator: ", ")) (supported: \(shadowKeys.sorted().joined(separator: ", ")))"
         }
-        if let blurRadius = dict["blurRadius"], !(blurRadius is NSNumber) {
-            return "blurRadius must be a number, not \(blurRadius)"
+        if let blurRadius = dict["blurRadius"], finiteNumber(blurRadius) == nil {
+            return "blurRadius must be a finite number, not \(blurRadius)"
         }
         if let offset = dict["offset"] {
             guard let offset = offset as? [String: Any],
-                  offset.allSatisfy({ ["w", "h"].contains($0.key) && $0.value is NSNumber }) else {
-                return "offset must be {w, h} with number values, not \(offset)"
+                  offset.allSatisfy({ ["w", "h"].contains($0.key) && finiteNumber($0.value) != nil }) else {
+                return "offset must be {w, h} with finite number values, not \(offset)"
             }
         }
         return dict["color"].flatMap(colorProblem).map { "color: \($0)" }
