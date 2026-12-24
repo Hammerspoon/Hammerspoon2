@@ -357,7 +357,8 @@ import ScreenCaptureKit
     /// blackpoint), and values outside `0`–`1` are clamped.
     ///
     /// macOS resets displays' colours when the display configuration changes or the displays wake,
-    /// so Hammerspoon applies the setting again after those. It lasts until
+    /// so Hammerspoon applies the setting again after those. It also comes back when this display is
+    /// disconnected and connected again (it's remembered by the display's `uuid`). It lasts until
     /// `hs.screen.restoreGamma()` is called, the configuration is reloaded, or Hammerspoon quits,
     /// which all put back macOS's own colours.
     ///

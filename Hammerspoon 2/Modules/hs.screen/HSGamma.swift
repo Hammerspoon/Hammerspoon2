@@ -9,9 +9,9 @@ import CoreGraphics
 /// Applies display gamma (colour transfer tables) for `HSScreen.setGamma()`, and keeps them applied.
 ///
 /// macOS replaces a display's transfer table with its ColorSync one whenever the display
-/// configuration changes or the displays wake, so the settings are remembered per display and
-/// applied again after those events. The window server restores every display's ColorSync table
-/// itself when Hammerspoon quits.
+/// configuration changes or the displays wake, so the settings are remembered per display (by its
+/// UUID, which survives the display being reconnected) and applied again after those events. The
+/// window server restores every display's ColorSync table itself when Hammerspoon quits.
 @MainActor
 final class HSGamma {
     static let shared = HSGamma()
@@ -62,9 +62,26 @@ final class HSGamma {
         var count: Int { red.count }
     }
 
-    /// The table each display had before Hammerspoon first changed it, which settings scale
-    private var originalTables: [CGDirectDisplayID: Table] = [:]
-    private var settings: [CGDirectDisplayID: Setting] = [:]
+    /// What Hammerspoon has applied to one display
+    private struct Entry {
+        var setting: Setting
+        /// The display's ID when it was last online. A display can come back with a different ID
+        var displayID: CGDirectDisplayID
+        /// The table the display had before Hammerspoon changed it, which the setting scales
+        var original: Table
+        /// Whether the display was online when the displays were last checked
+        var isOnline = true
+    }
+
+    /// A display that's online, and its persistent identity
+    struct OnlineDisplay: Equatable {
+        let displayID: CGDirectDisplayID
+        let uuid: String
+    }
+
+    /// Settings by display UUID, which (unlike its ID) stays the same when a display is
+    /// reconnected, or the Mac restarts
+    private var entries: [String: Entry] = [:]
     private var observers: [(center: NotificationCenter, token: NSObjectProtocol)] = []
     private var delayedReapply: Task<Void, Never>?
 
@@ -82,22 +99,28 @@ final class HSGamma {
     }
 
     /// Scales the display's original transfer table so that white maps to `setting.whitepoint`
-    /// and black to `setting.blackpoint`, and keeps it that way until `restore(always:)`
+    /// and black to `setting.blackpoint`, and keeps it that way until `restore(always:)`, including
+    /// when the display is disconnected and connected again
     /// - Returns: Whether the display accepted the table
     func set(_ setting: Setting, for displayID: CGDirectDisplayID) -> Bool {
-        if originalTables[displayID] == nil {
-            guard let table = Self.readTable(displayID), table.count > 0 else {
-                AKError("hs.screen.setGamma: couldn't read the transfer table of display \(displayID)")
-                return false
-            }
-            originalTables[displayID] = table
-        }
-        guard apply(setting, to: displayID) else {
-            // Nothing was changed, so don't keep a table that would make restore() think it was
-            if settings[displayID] == nil { originalTables[displayID] = nil }
+        guard let uuid = Self.uuid(of: displayID) else {
+            AKError("hs.screen.setGamma: display \(displayID) has no UUID; is it still connected?")
             return false
         }
-        settings[displayID] = setting
+        // While Hammerspoon's table is applied, the display's own table is the one saved earlier
+        let original: Table
+        if let entry = entries[uuid], entry.isOnline, entry.displayID == displayID {
+            original = entry.original
+        } else if let table = Self.readTable(displayID), table.count > 0 {
+            original = table
+        } else {
+            AKError("hs.screen.setGamma: couldn't read the transfer table of display \(displayID)")
+            return false
+        }
+        // Only a successful write counts, so that restore(always: false) leaves alone displays
+        // Hammerspoon hasn't changed
+        guard Self.apply(setting, scaling: original, to: displayID) else { return false }
+        entries[uuid] = Entry(setting: setting, displayID: displayID, original: original)
         startObserving()
         return true
     }
@@ -107,18 +130,45 @@ final class HSGamma {
     ///   changed any, which also undoes changes other apps have made
     func restore(always: Bool) {
         stopObserving()
-        let hadChanges = !settings.isEmpty
-        settings = [:]
-        originalTables = [:]
+        let hadChanges = !entries.isEmpty
+        entries = [:]
         guard always || hadChanges else { return }
         CGDisplayRestoreColorSyncSettings()
         AKDebug("hs.screen: restored ColorSync gamma")
     }
 
+    /// Applies each setting again to its display, if the display is among `online`.
+    ///
+    /// A display that's back after being offline shows its own (ColorSync) table again, so that's
+    /// read afresh as its original; one that stayed online keeps the original saved earlier, since
+    /// its current table may be Hammerspoon's. A display that's offline keeps its setting, for when
+    /// it returns.
+    func displaysChanged(online: [OnlineDisplay]) {
+        for (uuid, entry) in entries {
+            var entry = entry
+            let matches = online.filter { $0.uuid == uuid }
+            // Displays without a serial number can share a UUID, so prefer the one with the same ID
+            guard let display = matches.first(where: { $0.displayID == entry.displayID }) ?? matches.first else {
+                if entry.isOnline { AKDebug("hs.screen: display \(uuid) went away; keeping its gamma for its return") }
+                entry.isOnline = false
+                entries[uuid] = entry
+                continue
+            }
+            if !entry.isOnline {
+                guard let table = Self.readTable(display.displayID), table.count > 0 else { continue }
+                entry.original = table
+                entry.isOnline = true
+                AKDebug("hs.screen: display \(uuid) is back as display \(display.displayID); applying its gamma")
+            }
+            entry.displayID = display.displayID
+            entries[uuid] = entry
+            _ = Self.apply(entry.setting, scaling: entry.original, to: display.displayID)
+        }
+    }
+
     // MARK: - Private
 
-    private func apply(_ setting: Setting, to displayID: CGDirectDisplayID) -> Bool {
-        guard let original = originalTables[displayID] else { return false }
+    private static func apply(_ setting: Setting, scaling original: Table, to displayID: CGDirectDisplayID) -> Bool {
         func scale(_ values: [CGGammaValue], _ black: CGGammaValue, _ white: CGGammaValue) -> [CGGammaValue] {
             values.map { black + (white - black) * $0 }
         }
@@ -135,25 +185,24 @@ final class HSGamma {
         return true
     }
 
-    private func reapplyAll() {
+    private static func onlineDisplays() -> [OnlineDisplay] {
         var online = [CGDirectDisplayID](repeating: 0, count: 32)
         var onlineCount: UInt32 = 0
-        guard unsafe CGGetOnlineDisplayList(UInt32(online.count), &online, &onlineCount) == .success else { return }
-        let onlineIDs = Set(online.prefix(Int(onlineCount)))
-        for (displayID, setting) in settings where onlineIDs.contains(displayID) {
-            _ = apply(setting, to: displayID)
+        guard unsafe CGGetOnlineDisplayList(UInt32(online.count), &online, &onlineCount) == .success else { return [] }
+        return online.prefix(Int(onlineCount)).compactMap { displayID in
+            uuid(of: displayID).map { OnlineDisplay(displayID: displayID, uuid: $0) }
         }
     }
 
     /// Applies the settings again now, and once more a moment later, because macOS can reload
     /// ColorSync tables shortly after it posts the notification
     private func displaysDidReset() {
-        reapplyAll()
+        displaysChanged(online: Self.onlineDisplays())
         delayedReapply?.cancel()
         delayedReapply = Task { [weak self] in
             try? await Task.sleep(for: .seconds(1))
             guard !Task.isCancelled else { return }
-            self?.reapplyAll()
+            self?.displaysChanged(online: Self.onlineDisplays())
         }
     }
 
@@ -180,6 +229,11 @@ final class HSGamma {
             center.removeObserver(token)
         }
         observers = []
+    }
+
+    static func uuid(of displayID: CGDirectDisplayID) -> String? {
+        guard let cfUUID = unsafe CGDisplayCreateUUIDFromDisplayID(displayID)?.takeRetainedValue() else { return nil }
+        return CFUUIDCreateString(nil, cfUUID) as String?
     }
 
     private static func readTable(_ displayID: CGDirectDisplayID) -> Table? {
