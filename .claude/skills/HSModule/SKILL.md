@@ -366,7 +366,7 @@ The HSFooModuleAPI protocol should observe the following rules:
 
 | Instead of          | Use                     |
 |---------------------|-------------------------|
-| `JSValue` (string)  | `String` or `String?`   |
+| `JSValue` (string)  | `String`, or `JSOptionalString` if it's optional |
 | `JSValue` (number)  | `Int`, `Double`, etc.   |
 | `JSValue` (boolean) | `Bool`                  |
 | `JSValue` (array)   | `JSArray<String>`, `JSArray<Int>`, `[Any]`, etc. |
@@ -420,6 +420,48 @@ If a parameter needs to accept two different concrete types (e.g. a string OR an
 @objc func findMenuItemByName(_ name: String) -> [String: Any]?
 @objc func findMenuItemByPath(_ path: JSArray<String>) -> [String: Any]?
 ```
+
+### Never use `String?` for parameters
+
+JavaScriptCore never passes nil for a `String?` parameter. An omitted argument (or `undefined`) arrives as the string `"undefined"`, and `null` as `"null"`, and they get used as real values: `hs.http.post(url, null)` sent the text `null`. Declare the parameter with the `JSOptionalString` alias from `Engine/JSOptionalString.swift` instead. It's a plain `JSValue` to JavaScriptCore, and the docs pipeline documents it as `String?`. Convert it as the first thing the method does, shadowing the parameter's name:
+
+```swift
+@objc func post(_ url: String, _ body: JSOptionalString) -> JSPromise? {
+    let body = body.optionalString()   // String?
+    // ...
+}
+
+// Where an empty string also means "not given"
+let language = language.optionalString(emptyIsOmitted: true)
+```
+
+Don't make the parameter itself optional (`JSOptionalString?`): an omitted argument is an `undefined` value, not nil. Never use a bare `JSValue` with a `{string}` hint, and never compare against `"undefined"` by hand. Swift code that needs the same behaviour should call a separate method that takes a Swift type.
+
+Settable properties are the exception. They stay `String?`, so that the getter can return one, and the setter must convert `newValue`:
+
+```swift
+@objc var message: String? {
+    get { _message }
+    set { _message = optionalPropertyString(newValue) }   // null clears it
+}
+```
+
+`npm run docs:test` (`scripts/check-optional-strings.js`) fails on a `String?` parameter in a JSExport protocol, and on a settable `String?` property whose setter doesn't do this. Test each optional string with the argument omitted and with `null`.
+
+### Never capture a JSValue in a closure that runs later
+
+This covers everything that's a `JSValue`: `JSOptionalString`, `JSArray`, `JSDictionary`, `JSFunction` and `JSPromise` too. One captured by a `Task`, an `async` closure or a `DispatchQueue.async` block keeps the old `JSContext` alive until the closure is done, even after a reload. Convert arguments to Swift types first, and hold callbacks in a `JSCallback`. The `JSPromiseHolder` that `wrapAsyncInJSPromise` provides is fine to capture.
+
+```swift
+// WRONG: body is still a JSValue inside the Task
+Task { send(body.optionalString()) }
+
+// RIGHT
+let body = body.optionalString()
+Task { send(body) }
+```
+
+The compiler allows this, because everything is on the main actor. CI checks for it by reading what each closure captures from the compiler's output (`scripts/check-task-captures.js`). To run it locally, give it the log of an `xcodebuild` that compiled the app: `npm run check:captures -- build.log`. It can't see a `JSValue` held indirectly, by a captured object or another closure, so look out for those.
 
 ### Bool parameters default to false when omitted
 
@@ -820,7 +862,7 @@ If the natural default behaviour maps to `true`, invert the parameter name so `f
   - Every docstring should have a - Example: section with a fenced ```js block
   - Private/internal protocol members (the _addWatcher, _watcherEmitter underbelly) use /// SKIP_DOCS to be omitted from generated HTML
   - Async methods annotate their return: /// - Returns: {Promise<boolean>} A Promise resolving to...
-  - Optional parameters (Swift type `Foo?`) must have `?` appended to the parameter name in the docstring to signal optionality to the docs pipeline: `/// - Parameter headers?: Optional dictionary of request headers.`
+  - Optional parameters (Swift type `Foo?`, or `JSOptionalString`) must have `?` appended to the parameter name in the docstring to signal optionality to the docs pipeline: `/// - Parameter headers?: Optional dictionary of request headers.`
   - Never leave a dictionary (`[String: Any]`, or a `JSValue` holding an object) as `Record<string, any>` in the TypeScript definitions: document its fields, so TypeScript users get them. `npm run docs:test` fails on any undocumented one, except the few in `scripts/check-untyped-objects.js` that really can hold anything. Either:
     - nest a bullet per field under the `- Parameter`/`- Returns` line, each with a `{type}` hint (`?` after the name marks it optional, `[key]` stands for any other fields, and bullets nest further for nested objects):
       ```swift

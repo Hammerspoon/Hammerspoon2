@@ -42,7 +42,7 @@ import JavaScriptCore
     /// const item = hs.menubar.create()
     /// item.setTooltip("My menu bar item")
     /// ```
-    @objc func setTooltip(_ tooltip: String?)
+    @objc func setTooltip(_ tooltip: JSOptionalString)
 
     /// Set a callback invoked when the item is clicked with any mouse button (only fires when no menu is set).
     ///
@@ -387,8 +387,8 @@ import JavaScriptCore
         updateButton()
     }
 
-    @objc func setTooltip(_ tooltipValue: String?) {
-        statusItem?.button?.toolTip = tooltipValue
+    @objc func setTooltip(_ tooltipValue: JSOptionalString) {
+        statusItem?.button?.toolTip = tooltipValue.optionalString()
     }
 
     @objc func setClickCallback(_ fnValue: JSFunction) {
@@ -477,11 +477,7 @@ import JavaScriptCore
     @objc var title: String? {
         get { return _title }
         set {
-            if newValue == "" {
-                _title = nil
-            } else {
-                _title = newValue
-            }
+            _title = optionalPropertyString(newValue, emptyIsOmitted: true)
             updateButton()
         }
     }

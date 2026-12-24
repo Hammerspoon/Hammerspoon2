@@ -64,6 +64,11 @@ echo
 echo "Checking bridged collections..."
 node scripts/check-bridged-collections.js
 
+# Check no JS-visible method takes a String?, which arrives as "undefined" or "null" instead of nil
+echo
+echo "Checking optional strings..."
+node scripts/check-optional-strings.js
+
 # Run HTML generation
 echo
 echo "Running HTML documentation generation..."

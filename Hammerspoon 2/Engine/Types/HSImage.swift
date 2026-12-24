@@ -98,7 +98,7 @@ import Observation
     /// ```js
     /// const appIcon = HSImage.fromAppBundle("com.apple.Safari")
     /// ```
-    @objc static func fromAppBundle(_ bundleID: String, _ withFallbackSymbol: String) -> HSImage?
+    @objc static func fromAppBundle(_ bundleID: String, _ withFallbackSymbol: JSOptionalString) -> HSImage?
 
     /// Get the icon for a file
     /// - Parameter path: Path to the file
@@ -213,7 +213,7 @@ import Observation
     /// console.log(url.slice(0, 22))  // "data:image/png;base64,"
     /// const jpeg = img.toDataURL("jpeg")
     /// ```
-    @objc func toDataURL(_ type: String?) -> String?
+    @objc func toDataURL(_ type: JSOptionalString) -> String?
 
     /// Encode the image and return its bytes as a `Uint8Array`, without writing anything to disk.
     ///
@@ -226,7 +226,7 @@ import Observation
     /// const bytes = HSImage.fromSymbol("star.fill").toUint8Array("png")
     /// console.log(bytes.length)
     /// ```
-    @objc func toUint8Array(_ type: String?) -> JSValue?
+    @objc func toUint8Array(_ type: JSOptionalString) -> JSValue?
 
     /// Replace this image's content.
     ///
@@ -307,8 +307,8 @@ import Observation
         return image.toBridge()
     }
 
-    @objc static func fromAppBundle(_ bundleID: String, _ withFallbackSymbol: String) -> HSImage? {
-        let fallbackSymbol = withFallbackSymbol == "undefined" ? "questionmark.circle" : withFallbackSymbol
+    @objc static func fromAppBundle(_ bundleID: String, _ withFallbackSymbol: JSOptionalString) -> HSImage? {
+        let fallbackSymbol = withFallbackSymbol.optionalString() ?? "questionmark.circle"
 
         if let appURL = NSWorkspace.shared.urlForApplication(withBundleIdentifier: bundleID) {
             return NSWorkspace.shared.icon(forFile: appURL.path).toBridge()
@@ -382,7 +382,7 @@ import Observation
 
     @objc var name: String? {
         get { image.name() }
-        set { _ = image.setName(newValue) }
+        set { _ = image.setName(optionalPropertyString(newValue)) }
     }
 
     @objc var template: Bool {
@@ -423,7 +423,7 @@ import Observation
         }
     }
 
-    @objc func toDataURL(_ type: String?) -> String? {
+    @objc func toDataURL(_ type: JSOptionalString) -> String? {
         guard let format = Self.requestedEncodingFormat(type, "toDataURL") else { return nil }
         guard let data = encodedData(format.fileType) else {
             AKError("HSImage: toDataURL() failed to encode image as \(format.mimeType)")
@@ -432,7 +432,7 @@ import Observation
         return "data:\(format.mimeType);base64,\(data.base64EncodedString())"
     }
 
-    @objc func toUint8Array(_ type: String?) -> JSValue? {
+    @objc func toUint8Array(_ type: JSOptionalString) -> JSValue? {
         guard let context = JSContext.current() else { return nil }
         guard let format = Self.requestedEncodingFormat(type, "toUint8Array") else { return nil }
         guard let data = encodedData(format.fileType) else {
@@ -490,10 +490,9 @@ import Observation
 
     /// The format a JS caller asked for, defaulting to PNG when the argument was omitted.
     /// Logs an error and returns nil for an unknown format.
-    private static func requestedEncodingFormat(_ type: String?, _ method: String) -> EncodingFormat? {
-        // An omitted trailing String? argument arrives from JSExport as the literal "undefined"
-        switch type {
-        case nil, "undefined", "null":
+    private static func requestedEncodingFormat(_ type: JSOptionalString, _ method: String) -> EncodingFormat? {
+        switch type.optionalString() {
+        case nil:
             return defaultEncodingFormat
         case let type?:
             guard let format = encodingFormat(for: type) else {

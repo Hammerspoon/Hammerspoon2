@@ -46,7 +46,7 @@ import UniformTypeIdentifiers
     /// server.setInterface("localhost")  // loopback only
     /// server.setInterface(null)         // all interfaces
     /// ```
-    @objc @discardableResult func setInterface(_ iface: String?) -> HSHTTPServer
+    @objc @discardableResult func setInterface(_ iface: JSOptionalString) -> HSHTTPServer
 
     /// Set a password required for Basic authentication.
     ///
@@ -59,7 +59,7 @@ import UniformTypeIdentifiers
     /// ```js
     /// server.setPassword("s3cr3t")
     /// ```
-    @objc @discardableResult func setPassword(_ password: String?) -> HSHTTPServer
+    @objc @discardableResult func setPassword(_ password: JSOptionalString) -> HSHTTPServer
 
     /// Set the maximum allowed incoming request body size in bytes.
     ///
@@ -131,7 +131,7 @@ import UniformTypeIdentifiers
     /// ```js
     /// server.setDocumentRoot("/Users/me/Sites")
     /// ```
-    @objc @discardableResult func setDocumentRoot(_ path: String?) -> HSHTTPServer
+    @objc @discardableResult func setDocumentRoot(_ path: JSOptionalString) -> HSHTTPServer
 
     /// Set the list of index filenames checked when a directory is requested.
     ///
@@ -365,13 +365,13 @@ struct ParsedHTTPRequest {
         return self
     }
 
-    @objc @discardableResult func setInterface(_ iface: String?) -> HSHTTPServer {
-        _interface = iface
+    @objc @discardableResult func setInterface(_ iface: JSOptionalString) -> HSHTTPServer {
+        _interface = iface.optionalString()
         return self
     }
 
-    @objc @discardableResult func setPassword(_ password: String?) -> HSHTTPServer {
-        _password = password
+    @objc @discardableResult func setPassword(_ password: JSOptionalString) -> HSHTTPServer {
+        _password = password.optionalString()
         return self
     }
 
@@ -406,8 +406,8 @@ struct ParsedHTTPRequest {
         return self
     }
 
-    @objc @discardableResult func setDocumentRoot(_ path: String?) -> HSHTTPServer {
-        _documentRoot = path
+    @objc @discardableResult func setDocumentRoot(_ path: JSOptionalString) -> HSHTTPServer {
+        _documentRoot = path.optionalString()
         return self
     }
 

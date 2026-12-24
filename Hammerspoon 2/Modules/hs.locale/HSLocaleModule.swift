@@ -189,7 +189,7 @@ private func localeDetails(_ locale: Locale) -> [String: Any] {
     /// console.log(info.currencySymbol + " " + info.decimalSeparator)
     /// console.log(info.calendar.monthSymbols.join(", "))
     /// ```
-    func details(_ identifier: String?) -> [String: Any]
+    func details(_ identifier: JSOptionalString) -> [String: Any]
 
     /// Returns the localized display name for a locale identifier.
     ///
@@ -205,7 +205,7 @@ private func localeDetails(_ locale: Locale) -> [String: Any] {
     /// const name = hs.locale.localizedName("de_CH")
     /// console.log(name.name + " / " + name.nameWithDialect)
     /// ```
-    func localizedName(_ localeCode: String, _ baseLocaleCode: String?) -> [String: String]?
+    func localizedName(_ localeCode: String, _ baseLocaleCode: JSOptionalString) -> [String: String]?
 
     // MARK: Watcher
 
@@ -298,31 +298,21 @@ nonisolated enum HSLocaleEvent: String, HSEventName {
         Locale.preferredLanguages
     }
 
-    func details(_ identifier: String?) -> [String: Any] {
-        let locale: Locale
-        switch identifier {
-        case nil, "", "undefined", "null":
-            locale = Locale.current
-        default:
-            // swiftlint:disable:next force_unwrapping
-            locale = Locale(identifier: identifier!)
-        }
-        return localeDetails(locale)
+    func details(_ identifier: JSOptionalString) -> [String: Any] {
+        let locale = identifier.optionalString(emptyIsOmitted: true).map { Locale(identifier: $0) }
+        return localeDetails(locale ?? .current)
     }
 
-    func localizedName(_ localeCode: String, _ baseLocaleCode: String?) -> [String: String]? {
+    func localizedName(_ localeCode: String, _ baseLocaleCode: JSOptionalString) -> [String: String]? {
         let available = Locale.availableIdentifiers
         guard available.contains(localeCode) else { return nil }
 
         let baseLocale: Locale
-        switch baseLocaleCode {
-        case nil, "", "undefined", "null":
+        if let baseLocaleCode = baseLocaleCode.optionalString(emptyIsOmitted: true) {
+            guard available.contains(baseLocaleCode) else { return nil }
+            baseLocale = Locale(identifier: baseLocaleCode)
+        } else {
             baseLocale = Locale.current
-        default:
-            // swiftlint:disable force_unwrapping
-            guard available.contains(baseLocaleCode!) else { return nil }
-            baseLocale = Locale(identifier: baseLocaleCode!)
-            // swiftlint:enable force_unwrapping
         }
 
         guard let localName = baseLocale.localizedString(forLanguageCode: localeCode),

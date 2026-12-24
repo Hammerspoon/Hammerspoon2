@@ -8,7 +8,7 @@ const test = require('node:test');
 const assert = require('node:assert/strict');
 
 const {
-    expandCollectionAliases,
+    expandTypeAliases,
     extractParamDescriptions,
     extractReturnDetails,
     separateTypedefs,
@@ -221,13 +221,21 @@ test('a field named [key] documents an index signature', () => {
     ].join('\n'));
 });
 
-test('expandCollectionAliases documents JSArray and JSDictionary as the collections they hold', () => {
+test('expandTypeAliases documents JSOptionalString as the String? it holds', () => {
     assert.equal(
-        expandCollectionAliases('func create(_ path: String, _ arguments: JSArray<String>, _ environment: JSDictionary<String>?) -> HSTask?'),
+        expandTypeAliases('func post(_ url: String, _ body: JSOptionalString, _ headers: JSDictionary<String>?) -> JSPromise?'),
+        'func post(_ url: String, _ body: String?, _ headers: [String: String]?) -> JSPromise?'
+    );
+    assert.equal(expandTypeAliases('func f(_ a: MyJSOptionalString)'), 'func f(_ a: MyJSOptionalString)');
+});
+
+test('expandTypeAliases documents JSArray and JSDictionary as the collections they hold', () => {
+    assert.equal(
+        expandTypeAliases('func create(_ path: String, _ arguments: JSArray<String>, _ environment: JSDictionary<String>?) -> HSTask?'),
         'func create(_ path: String, _ arguments: [String], _ environment: [String: String]?) -> HSTask?'
     );
-    assert.equal(expandCollectionAliases('var elements: JSArray<[String: Any]> { get set }'), 'var elements: [[String: Any]] { get set }');
-    assert.equal(expandCollectionAliases('JSArray<JSDictionary<Double>>'), '[[String: Double]]');
-    assert.equal(expandCollectionAliases('func f(_ a: JSFunction?, _ b: MyJSArray) -> JSValue'), 'func f(_ a: JSFunction?, _ b: MyJSArray) -> JSValue');
-    assert.equal(expandCollectionAliases(undefined), undefined);
+    assert.equal(expandTypeAliases('var elements: JSArray<[String: Any]> { get set }'), 'var elements: [[String: Any]] { get set }');
+    assert.equal(expandTypeAliases('JSArray<JSDictionary<Double>>'), '[[String: Double]]');
+    assert.equal(expandTypeAliases('func f(_ a: JSFunction?, _ b: MyJSArray) -> JSValue'), 'func f(_ a: JSFunction?, _ b: MyJSArray) -> JSValue');
+    assert.equal(expandTypeAliases(undefined), undefined);
 });
