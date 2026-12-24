@@ -25,11 +25,16 @@ import JavaScriptCore
 ///
 /// ## Choosing who can connect
 ///
-/// A server accepts connections from other computers on your network, unless you restrict it:
+/// A server accepts connections from other computers on your network, unless you restrict it
+/// before you start it:
 ///
 /// ```js
 /// // Only this Mac can connect
-/// server.setInterface("localhost")
+/// const server = hs.httpserver.create()
+///     .setPort(8080)
+///     .setInterface("localhost")
+///     .setCallback(handler)
+///     .start()
 /// ```
 ///
 /// ## Async callback
