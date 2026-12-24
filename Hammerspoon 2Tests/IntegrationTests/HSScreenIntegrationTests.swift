@@ -14,6 +14,11 @@ private nonisolated func hasScreens() -> Bool {
     return count > 0
 }
 
+/// Changing gamma tints the whole screen, so only do it where nobody's looking at it
+private nonisolated func canChangeGamma() -> Bool {
+    hasScreens() && ProcessInfo.processInfo.environment["HS2_VM"] != nil
+}
+
 /// Integration tests for hs.screen module.
 ///
 /// These tests verify screen inspection and navigation on whatever displays
@@ -659,5 +664,103 @@ extension HSScreenIntegrationTests {
         harness.expectTrue("parsed.length === hs.screen.all().length")
         harness.expectTrue("parsed.every(function(s) { return typeof s.name === 'string' && typeof s.frame.w === 'number' })")
         #expect(!harness.hasException)
+    }
+
+    // MARK: - Gamma
+
+    @Test("getGamma() returns a whitepoint and blackpoint, or null", .disabled(if: !hasScreens(), "No screens available"))
+    func testGetGammaShape() {
+        let harness = JSTestHarness()
+        harness.loadModule(HSScreenModule.self, as: "screen")
+
+        harness.eval("var g = hs.screen.primary().getGamma();")
+        harness.expectTrue("""
+            g === null || ['whitepoint', 'blackpoint'].every(function(k) {
+                return ['red', 'green', 'blue'].every(function(c) {
+                    return typeof g[k][c] === 'number' && g[k][c] >= 0 && g[k][c] <= 1
+                })
+            })
+            """)
+        #expect(!harness.hasException)
+    }
+
+    @Test("setGamma() throws for a whitepoint that isn't an object", .disabled(if: !hasScreens(), "No screens available"))
+    func testSetGammaRejectsBadWhitepoint() {
+        let harness = JSTestHarness()
+        harness.loadModule(HSScreenModule.self, as: "screen")
+
+        harness.eval("hs.screen.primary().setGamma('white')")
+        harness.expectException()
+    }
+
+    @Test("setGamma() throws for a blackpoint with a non-number channel", .disabled(if: !hasScreens(), "No screens available"))
+    func testSetGammaRejectsBadBlackpoint() {
+        let harness = JSTestHarness()
+        harness.loadModule(HSScreenModule.self, as: "screen")
+
+        harness.eval("hs.screen.primary().setGamma({red: 1}, {red: 'dark'})")
+        harness.expectException()
+    }
+
+    /// These change the display's colours, so they only run in a VM (see `canChangeGamma()`)
+    @Suite("hs.screen gamma changes", .serialized, .disabled(if: !canChangeGamma(), "Only changes gamma in a VM"))
+    struct HSScreenGammaChangeTests {
+        private func makeHarness() -> JSTestHarness {
+            let harness = JSTestHarness()
+            harness.loadModule(HSScreenModule.self, as: "screen")
+            return harness
+        }
+
+        @Test("getGamma() reads back what setGamma() applied")
+        func testSetGammaRoundTrip() {
+            let harness = makeHarness()
+            defer { harness.eval("hs.screen.restoreGamma()") }
+
+            #expect(harness.evalBool("hs.screen.primary().setGamma({red: 1, green: 0.5, blue: 0.25}, {red: 0.1, green: 0, blue: 0.2})") == true)
+            harness.eval("var g = hs.screen.primary().getGamma()")
+            #expect(harness.evalDouble("g.whitepoint.green") == 0.5)
+            #expect(harness.evalDouble("g.whitepoint.blue") == 0.25)
+            #expect(abs((harness.evalDouble("g.blackpoint.red") ?? -1) - 0.1) < 0.001)
+            #expect(abs((harness.evalDouble("g.blackpoint.blue") ?? -1) - 0.2) < 0.001)
+            #expect(!harness.hasException)
+        }
+
+        @Test("setGamma() defaults missing channels and clamps out-of-range ones")
+        func testSetGammaDefaultsAndClamps() {
+            let harness = makeHarness()
+            defer { harness.eval("hs.screen.restoreGamma()") }
+
+            #expect(harness.evalBool("hs.screen.primary().setGamma({green: 2, blue: -1})") == true)
+            harness.eval("var g = hs.screen.primary().getGamma()")
+            #expect(harness.evalDouble("g.whitepoint.red") == 1)
+            #expect(harness.evalDouble("g.whitepoint.green") == 1)
+            #expect(harness.evalDouble("g.whitepoint.blue") == 0)
+            #expect(harness.evalDouble("g.blackpoint.red") == 0)
+            #expect(!harness.hasException)
+        }
+
+        @Test("restoreGamma() puts back the original colours")
+        func testRestoreGamma() {
+            let harness = makeHarness()
+            harness.eval("var before = JSON.stringify(hs.screen.primary().getGamma())")
+            harness.eval("hs.screen.primary().setGamma({red: 0, green: 0, blue: 0}, {red: 0, green: 0, blue: 0})")
+            #expect(harness.evalDouble("hs.screen.primary().getGamma().whitepoint.red") == 0)
+
+            harness.eval("hs.screen.restoreGamma()")
+            harness.expectTrue("JSON.stringify(hs.screen.primary().getGamma()) === before")
+            #expect(!harness.hasException)
+        }
+
+        @Test("Shutting the module down (a reload) restores the colours")
+        func testShutdownRestoresGamma() throws {
+            let displayID = CGMainDisplayID()
+            autoreleasepool {
+                let harness = makeHarness()
+                harness.eval("hs.screen.primary().setGamma({red: 0.3, green: 0.3, blue: 0.3})")
+                harness.shutdownForLeakTest()
+            }
+            let whitepoint = try #require(HSGamma.shared.gamma(for: displayID)?.whitepoint)
+            #expect(whitepoint == HSGamma.Point.white)
+        }
     }
 }

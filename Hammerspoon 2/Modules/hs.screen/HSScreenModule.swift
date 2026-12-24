@@ -230,6 +230,17 @@ import JavaScriptCore
     /// ```
     @objc func closeMissionControl() -> JSPromise?
 
+    /// Put every screen's colours back to macOS's own (its ColorSync settings), undoing all
+    /// `setGamma()` changes.
+    ///
+    /// This also happens when the configuration is reloaded and when Hammerspoon quits.
+    /// - Example:
+    /// ```js
+    /// hs.screen.main().setGamma({red: 1, green: 0.7, blue: 0.4})
+    /// hs.timer.doAfter(5, () => hs.screen.restoreGamma())
+    /// ```
+    @objc func restoreGamma()
+
     /// Toggles Mission Control, like pressing its key. This returns straight away; use
     /// `openMissionControl()` or `closeMissionControl()` to know when it has finished.
     /// - Example:
@@ -320,6 +331,7 @@ nonisolated enum HSScreenEvent: String, HSEventName {
 
     func shutdown() {
         _removeWatcher()
+        HSGamma.shared.restore(always: false)
         _watcherEmitter = nil
         on = nil
         off = nil
@@ -395,6 +407,10 @@ nonisolated enum HSScreenEvent: String, HSEventName {
 
     @objc func closeMissionControl() -> JSPromise? {
         HSSpaces.shared.closeMissionControl()
+    }
+
+    @objc func restoreGamma() {
+        HSGamma.shared.restore(always: true)
     }
 
     @objc func toggleMissionControl() {

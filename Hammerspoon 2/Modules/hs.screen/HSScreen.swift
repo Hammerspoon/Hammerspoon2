@@ -36,6 +36,15 @@ import ScreenCaptureKit
 ///   - height: {number} The height in points
 ///   - scale: {number} Pixels per point, e.g. `2` for a Retina mode
 ///   - frequency: {number} The refresh rate in Hz, or `0` if the display doesn't report one
+///
+/// - Typedef HSScreenGammaPoint: A colour, as the intensity of each channel from `0` to `1`
+///   - red: {number} The red channel
+///   - green: {number} The green channel
+///   - blue: {number} The blue channel
+///
+/// - Typedef HSScreenGamma: The colours a screen's white and black are shown as
+///   - whitepoint: {HSScreenGammaPoint} The colour full-intensity input is shown as
+///   - blackpoint: {HSScreenGammaPoint} The colour zero-intensity input is shown as
 @objc protocol HSScreenAPI: HSTypeAPI, JSExport {
 
     // MARK: - Identity
@@ -321,6 +330,48 @@ import ScreenCaptureKit
     /// hs.screen.main().setBrightness(0.5)
     /// ```
     @objc func setBrightness(_ brightness: Double) -> Bool
+
+    // MARK: - Gamma
+
+    /// The colours this screen currently shows white and black as, read from its colour transfer
+    /// table.
+    ///
+    /// Without a `setGamma()` in effect this is normally white `{red: 1, green: 1, blue: 1}` and
+    /// black `{red: 0, green: 0, blue: 0}`, though a display's ColorSync profile can make it differ.
+    /// Returns `null` if the display has no transfer table that can be read.
+    ///
+    /// - Returns: {HSScreenGamma | null} The current whitepoint and blackpoint, or `null`.
+    /// - Example:
+    /// ```js
+    /// const gamma = hs.screen.main().getGamma()
+    /// if (gamma) console.log("White is shown as red " + gamma.whitepoint.red)
+    /// ```
+    @objc func getGamma() -> [String: Any]?
+
+    /// Change the colours this screen shows white and black as, by scaling its colour transfer table.
+    ///
+    /// Every colour on the screen is scaled between the two: setting `whitepoint` to
+    /// `{red: 1, green: 0.8, blue: 0.6}` gives the whole picture a warm tint, and setting both to
+    /// `{red: 0, green: 0, blue: 0}` turns the picture fully black while the display, and the Mac,
+    /// stay awake. A channel that's left out keeps its default (1 for the whitepoint, 0 for the
+    /// blackpoint), and values outside `0`–`1` are clamped.
+    ///
+    /// macOS resets displays' colours when the display configuration changes or the displays wake,
+    /// so Hammerspoon applies the setting again after those. It lasts until
+    /// `hs.screen.restoreGamma()` is called, the configuration is reloaded, or Hammerspoon quits,
+    /// which all put back macOS's own colours.
+    ///
+    /// - Parameter whitepoint: {HSScreenGammaPoint} The colour to show white as
+    /// - Parameter blackpoint?: {HSScreenGammaPoint | null} The colour to show black as; black if omitted
+    /// - Returns: `true` if the display accepted the change, otherwise `false`.
+    /// - Example:
+    /// ```js
+    /// // Black out the main screen for ten seconds
+    /// const screen = hs.screen.main()
+    /// screen.setGamma({red: 0, green: 0, blue: 0}, {red: 0, green: 0, blue: 0})
+    /// hs.timer.doAfter(10, () => hs.screen.restoreGamma())
+    /// ```
+    @objc func setGamma(_ whitepoint: JSDictionary<Double>, _ blackpoint: JSDictionary<Double>?) -> Bool
 
     // MARK: - Spaces
 
@@ -670,6 +721,23 @@ private extension CGDisplayMode {
 
     @objc func setBrightness(_ brightness: Double) -> Bool {
         HSScreenSetBrightness(displayID, brightness)
+    }
+
+    // MARK: - Gamma
+
+    @objc func getGamma() -> [String: Any]? {
+        guard let gamma = HSGamma.shared.gamma(for: displayID) else { return nil }
+        return ["whitepoint": gamma.whitepoint.dictionary, "blackpoint": gamma.blackpoint.dictionary]
+    }
+
+    @objc func setGamma(_ whitepoint: JSDictionary<Double>, _ blackpoint: JSDictionary<Double>?) -> Bool {
+        guard let (white, black) = convertJSArguments("hs.screen.setGamma()", {
+            (try whitepoint.toDictionary(of: Double.self, named: "whitepoint"),
+             try blackpoint?.toOptionalDictionary(of: Double.self, named: "blackpoint"))
+        }) else { return false }
+        let setting = HSGamma.Setting(whitepoint: HSGamma.Point(white, defaults: .white),
+                                      blackpoint: HSGamma.Point(black ?? [:], defaults: .black))
+        return HSGamma.shared.set(setting, for: displayID)
     }
 
     // MARK: - Spaces
