@@ -123,6 +123,18 @@ struct HSPowerTests {
             #expect(makeHarness().evalTypeOf("hs.power.isLowPowerMode") == "boolean")
         }
 
+        @Test("isScreenLocked is a boolean property")
+        func testIsScreenLockedIsProperty() {
+            #expect(makeHarness().evalTypeOf("hs.power.isScreenLocked") == "boolean")
+        }
+
+        // On a developer's Mac the screen could be locked mid-run, but a VM's session never is
+        @Test("isScreenLocked is false in an unlocked session",
+              .enabled(if: ProcessInfo.processInfo.environment["HS2_VM"] != nil, "Only a VM's session is known to be unlocked"))
+        func testIsScreenLockedIsFalse() {
+            #expect(makeHarness().evalBool("hs.power.isScreenLocked") == false)
+        }
+
         @Test("thermalState is a string property")
         func testThermalStateIsProperty() {
             #expect(makeHarness().evalTypeOf("hs.power.thermalState") == "string")
