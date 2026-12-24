@@ -23,6 +23,20 @@ import JavaScriptCore
 /// console.log("Listening on port " + server.getPort())
 /// ```
 ///
+/// ## Choosing who can connect
+///
+/// A server accepts connections from other computers on your network, unless you restrict it
+/// before you start it:
+///
+/// ```js
+/// // Only this Mac can connect
+/// const server = hs.httpserver.create()
+///     .setPort(8080)
+///     .setInterface("localhost")
+///     .setCallback(handler)
+///     .start()
+/// ```
+///
 /// ## Async callback
 ///
 /// ```js

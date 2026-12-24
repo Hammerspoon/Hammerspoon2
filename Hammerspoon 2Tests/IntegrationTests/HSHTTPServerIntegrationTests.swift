@@ -201,6 +201,136 @@ struct HSHTTPTests {
         }
     }
 
+    // MARK: - Restricting where the server listens
+
+    @Suite("hs.httpserver setInterface tests", .serialized)
+    struct HSHTTPServerInterfaceTests {
+
+        init() async {
+            await JSTestHarness.drainMainActorQueue()
+        }
+
+        private func makeHarness() -> JSTestHarness {
+            let h = JSTestHarness()
+            h.loadModule(HSHTTPServerModule.self, as: "httpserver")
+            return h
+        }
+
+        /// This Mac's address on a real network interface, and that interface's name. Connections to it
+        /// from this Mac are treated like ones from the network: a server on loopback refuses them.
+        private static func networkAddress() -> (interface: String, address: String)? {
+            for entry in HSNetworkModule(engineID: UUID()).addresses() {
+                guard entry["family"] as? String == "ipv4",
+                      let interface = entry["interface"] as? String, interface.hasPrefix("en"),
+                      let address = entry["address"] as? String, address.hasPrefix("169.254.") == false else { continue }
+                return (interface, address)
+            }
+            return nil
+        }
+
+        /// Starts a server on `interface` (a JS expression) and returns its port, or nil if it doesn't listen
+        private func start(_ h: JSTestHarness, interface: String, port: Int = 0, timeout: TimeInterval = 5) async -> Int? {
+            h.eval("var s = hs.httpserver.create().setPort(\(port)).setInterface(\(interface)).start()")
+            var listening = 0
+            _ = await h.waitForAsync(timeout: timeout) {
+                listening = h.eval("s.getPort()") as? Int ?? 0
+                return listening > 0
+            }
+            return listening > 0 ? listening : nil
+        }
+
+        /// Whether a TCP connection to `host` is accepted
+        private func canConnect(to host: String, port: Int) async throws -> Bool {
+            let nwPort = try #require(NWEndpoint.Port(rawValue: UInt16(port)))
+            let connection = NWConnection(host: NWEndpoint.Host(host), port: nwPort, using: .tcp)
+            defer { connection.cancel() }
+            connection.start(queue: .main)
+            for _ in 0..<100 {
+                switch connection.state {
+                case .ready:
+                    return true
+                case .waiting, .failed, .cancelled:
+                    return false
+                default:
+                    try await Task.sleep(for: .milliseconds(50))
+                }
+            }
+            return false
+        }
+
+        @Test("a server on loopback accepts local connections", arguments: ["localhost", "loopback", "LocalHost", "lo0"])
+        func testLoopbackAcceptsLocal(interface: String) async throws {
+            let h = makeHarness()
+            let port = try #require(await start(h, interface: "'\(interface)'"))
+            defer { h.eval("s.stop()") }
+
+            #expect(try await canConnect(to: "127.0.0.1", port: port))
+            #expect(try await canConnect(to: "::1", port: port))
+            #expect(try await canConnect(to: "localhost", port: port))
+        }
+
+        @Test("a server on loopback refuses connections to this Mac's network address",
+              .enabled("needs a network address") { await networkAddress() != nil },
+              arguments: ["localhost", "loopback", "lo0", "127.0.0.1", "::1"])
+        func testLoopbackRefusesNetwork(interface: String) async throws {
+            let network = try #require(Self.networkAddress())
+            let h = makeHarness()
+            let port = try #require(await start(h, interface: "'\(interface)'"))
+            defer { h.eval("s.stop()") }
+
+            #expect(try await canConnect(to: network.address, port: port) == false)
+        }
+
+        @Test("a server with no interface accepts connections on all of them",
+              .enabled("needs a network address") { await networkAddress() != nil })
+        func testNullListensEverywhere() async throws {
+            let network = try #require(Self.networkAddress())
+            let h = makeHarness()
+            let port = try #require(await start(h, interface: "null"))
+            defer { h.eval("s.stop()") }
+
+            #expect(try await canConnect(to: "127.0.0.1", port: port))
+            #expect(try await canConnect(to: network.address, port: port))
+        }
+
+        @Test("a server on a network interface or its address only accepts connections there",
+              .enabled("needs a network address") { await networkAddress() != nil }, arguments: [true, false])
+        func testNetworkInterface(byName: Bool) async throws {
+            let network = try #require(Self.networkAddress())
+            let h = makeHarness()
+            let port = try #require(await start(h, interface: "'\(byName ? network.interface : network.address)'"))
+            defer { h.eval("s.stop()") }
+
+            #expect(try await canConnect(to: network.address, port: port))
+            #expect(try await canConnect(to: "127.0.0.1", port: port) == false)
+        }
+
+        @Test("a server on an IP address can be restarted on the same port")
+        func testAddressRestart() async throws {
+            let h = makeHarness()
+            let port = try #require(await start(h, interface: "'127.0.0.1'"))
+            #expect(try await canConnect(to: "127.0.0.1", port: port))
+            h.eval("s.stop()")
+            try await Task.sleep(for: .milliseconds(100))
+
+            #expect(await start(h, interface: "'127.0.0.1'", port: port) == port)
+            defer { h.eval("s.stop()") }
+            #expect(try await canConnect(to: "127.0.0.1", port: port))
+        }
+
+        @Test("a server doesn't start on an interface that doesn't exist", arguments: ["nope9", "example.com", ""])
+        func testUnknownInterface(interface: String) async {
+            let h = makeHarness()
+            #expect(await start(h, interface: "'\(interface)'", timeout: 1) == nil)
+            #expect(h.hasException == false)
+
+            // It can still be started once it has a usable one
+            h.eval("s.setInterface('localhost').start()")
+            defer { h.eval("s.stop()") }
+            #expect(await h.waitForAsync(timeout: 5) { h.eval("s.getPort()") as? Int ?? 0 > 0 })
+        }
+    }
+
     // MARK: - WebSocket frame parsing (pure Swift)
 
     @Suite("WebSocket frame parsing tests")
