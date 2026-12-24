@@ -142,6 +142,22 @@ import Carbon
     /// ```
     @objc var systemKey: [String: Any]? { get }
 
+    /// The Unix process ID of the process that generated this event.
+    ///
+    /// Input from real hardware (keyboards, mice, trackpads) reports 0, while events posted by an
+    /// application (including events made with `hs.eventtap`) report that application's PID. This
+    /// lets a watcher tell physical input apart from synthetic input.
+    /// - Example:
+    /// ```js
+    /// const tap = hs.eventtap.addWatcher([hs.eventtap.eventTypes.keyDown], (event) => {
+    ///     if (event.sourcePID === 0) console.log("Real key press")
+    ///     else console.log("Synthetic key press from PID " + event.sourcePID)
+    ///     return hs.eventtap.emit
+    /// })
+    /// tap.start()
+    /// ```
+    @objc var sourcePID: Int { get }
+
     /// Create an independent copy of this event
     /// - Returns: A new HSEventTapEvent with the same properties, or null if the copy failed
     /// - Example:
@@ -261,6 +277,10 @@ import Carbon
 
     @objc var systemKey: [String: Any]? {
         return SystemKey.decode(cgEvent)
+    }
+
+    @objc var sourcePID: Int {
+        return Int(cgEvent.getIntegerValueField(.eventSourceUnixProcessID))
     }
 
     @objc func duplicate() -> HSEventTapEvent? {
