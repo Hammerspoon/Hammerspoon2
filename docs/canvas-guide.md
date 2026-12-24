@@ -77,6 +77,8 @@ shares a few properties regardless of its `type`:
 | `type` | string | every element | required — see the [type reference](#element-type-reference) below |
 | `action` | string | every element except `resetClip` | `"fill"`, `"stroke"`, `"strokeAndFill"` (default), `"build"`, `"clip"`, or `"skip"` — see [below](#the-action-pipeline-fill-stroke-build-clip-skip-resetclip) |
 | `compositeRule` | string | every element except `resetClip` | a blend mode name for this element only — see [Blend modes](#blend-modes-compositerule) |
+| `withShadow` | boolean | every element except `resetClip` | `true` makes the element cast a shadow. Defaults to `false` |
+| `shadow` | `{blurRadius, color, offset: {w, h}}` | every element except `resetClip` | the shadow `withShadow` casts — see [Shadows](#shadows-withshadow-and-shadow) |
 | `id` | any | every element | not read by rendering at all — your own bookkeeping value, delivered back by mouse-tracking callbacks and readable via `canvasElements()` |
 | `trackMouseDown`, `trackMouseUp`, `trackRightMouseDown`, `trackRightMouseUp`, `trackMouseEnterExit`, `trackMouseMove` | boolean | every element | opts this element into mouse tracking (`trackMouseDown`/`trackMouseUp` are the left button only; Ctrl-click counts as a right click) — see [`HSCanvas.mouseCallback()`](HSCanvas.html) |
 | `rotation` + `rotationPoint` | number (degrees) + `{x, y}` | every element | rotate about `rotationPoint`, or the element's own bounding-box center if omitted |
@@ -110,9 +112,9 @@ inner circle's *fill* is where you set `windingRule`, not the outer one's `build
 
 ### Colors
 
-Every color-valued property (`fillColor`, `strokeColor`, `textColor`, and each entry of
-`fillGradientColors` below) takes any of v1's `hs.drawing.color` forms, plus the hex strings
-and `HSColor` objects `hs.ui` takes:
+Every color-valued property (`fillColor`, `strokeColor`, `textColor`, `shadow.color`, and each
+entry of `fillGradientColors` below) takes any of v1's `hs.drawing.color` forms, plus the hex
+strings and `HSColor` objects `hs.ui` takes:
 
 | Form | Example |
 |---|---|
@@ -132,9 +134,9 @@ development), so it's worth committing to memory.
 A color object is read by the first of `list`/`name`, `hex`, `white` and
 `hue`/`saturation`/`brightness` it contains, in that order, and otherwise as red/green/blue.
 Invalid colors log a warning when they're set. An invalid hex string or unknown color
-list skips a shape's fill or stroke, but `textColor` falls back to black. A misspelt key
-or v1's unsupported `{image}` pattern form still draws from the recognised keys, which
-default to opaque black.
+list skips a shape's fill or stroke, but `textColor` falls back to black, and `shadow.color`
+to its default. A misspelt key or v1's unsupported `{image}` pattern form still draws from the
+recognised keys, which default to opaque black.
 
 An `HSColor` is read when the canvas draws, but changing it with `set()` doesn't redraw the
 canvas: set the attribute again to show the new color.
@@ -154,6 +156,32 @@ canvas: set the attribute again to show the new color.
 
 It applies to the one element that sets it — it doesn't leak onto the elements drawn after
 it, even though earlier versions of this module had a bug where it briefly did.
+
+### Shadows (`withShadow` and `shadow`)
+
+```js
+{ type: "rectangle", action: "fill", fillColor: { white: 1 }, frame: { x: 20, y: 20, w: 160, h: 80 },
+  withShadow: true, shadow: { blurRadius: 10, color: { alpha: 0.5 }, offset: { w: 0, h: -5 } } }
+```
+
+A negative `h` is *down* the screen, as in v1. Without a `shadow`, you get
+`{ blurRadius: 5, offset: { w: 5, h: -5 } }`. If you do set `shadow`, a missing `blurRadius`,
+`w` or `h` is `0`. Either way, a missing `color` is black at one third opacity.
+
+- Shadows are cut off at the canvas's edges, so leave room for them. A nested canvas's `frame`
+  doesn't cut them off.
+- `build` and `clip` elements don't cast a shadow, because they don't draw anything.
+- Rotating or scaling the whole canvas with `setTransformation()` rotates or scales its shadows
+  too, unlike in v1. Rotating a single element doesn't rotate its shadow, but rotating a nested
+  canvas rotates the shadows of the elements inside it.
+- A shadow on a nested canvas is cast by the canvas as a whole. Its `canvasAlpha` and
+  `compositeRule` then apply to it as a whole too, and a `compositeRule` inside it only blends
+  with the nested canvas's own elements.
+- Gradient fills cast a shadow, which they didn't in v1.
+- With a `compositeRule` of `clear`, `copy`, `sourceIn`, `sourceOut`, `destinationIn` or
+  `destinationAtop`, a shadow makes the element erase everything outside itself and its shadow, up
+  to the current clip. With `strokeAndFill`, the stroke erases the element's own fill as well. v1
+  didn't do this.
 
 ### Gradients
 

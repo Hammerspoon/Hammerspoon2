@@ -677,6 +677,27 @@ struct HSCanvasTests {
             #expect(stroke.blueComponent == 1 && stroke.redComponent == 0)
         }
 
+        @Test("A shadow set from JS is drawn with its offset and an HSColor")
+        @MainActor
+        func shadowFromJS() throws {
+            let harness = makeHarness()
+            harness.eval("""
+                var c = hs.canvas.create({x: 0, y: 0, w: 100, h: 100})
+                c.appendElements([{
+                    type: "rectangle", action: "fill", fillColor: { alpha: 1 }, frame: {x: 30, y: 30, w: 40, h: 40},
+                    withShadow: true, shadow: { color: HSColor.hex("#00FF00"), offset: { w: 0, h: -10 } }
+                }])
+                """)
+            #expect(!harness.hasException)
+            let canvas = try #require(harness.evalValue("c")?.toObject() as? HSCanvas)
+            let data = try #require(canvas.imageFromCanvas()?.image.tiffRepresentation)
+            let bitmap = try #require(NSBitmapImageRep(data: data))
+            let scale = bitmap.pixelsWide / 100
+            let below = try #require(bitmap.colorAt(x: 50 * scale, y: 75 * scale)?.usingColorSpace(.sRGB))
+            #expect(below.greenComponent > 0.95 && below.redComponent < 0.05 && below.alphaComponent > 0.95)
+            #expect(bitmap.colorAt(x: 50 * scale, y: 25 * scale)?.alphaComponent == 0)
+        }
+
         @Test("minimumTextSize() returns a numeric size for a text element's font attributes")
         func minimumTextSize() {
             let harness = makeHarness()

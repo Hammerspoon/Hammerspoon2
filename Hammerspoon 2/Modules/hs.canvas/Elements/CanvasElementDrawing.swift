@@ -63,20 +63,27 @@ enum CanvasElementDrawing {
             }
             working.blendMode = blendMode(for: element["compositeRule"] as? String)
 
+            // Filters can't be removed from a context, so a shadow added to `working` itself would
+            // also apply to later elements, up to the next `resetClip`
+            var drawing = working
+            if let shadow = shadowFilter(element) {
+                drawing.addFilter(shadow)
+            }
+
             if typeString == CanvasElementType.text.rawValue {
-                drawText(element, into: working, containerSize: size)
+                drawText(element, into: drawing, containerSize: size)
                 pendingPath = nil
                 continue
             }
 
             if typeString == CanvasElementType.image.rawValue {
-                drawImage(element, into: working, containerSize: size)
+                drawImage(element, into: drawing, containerSize: size)
                 pendingPath = nil
                 continue
             }
 
             if typeString == CanvasElementType.canvas.rawValue {
-                drawNestedCanvas(element, into: working, containerSize: size, depth: depth)
+                drawNestedCanvas(element, into: drawing, containerSize: size, depth: depth)
                 pendingPath = nil
                 continue
             }
@@ -99,15 +106,15 @@ enum CanvasElementDrawing {
             default:
                 if actionString == "fill" || actionString == "strokeAndFill" {
                     if let shading = gradientShading(element, path: combinedPath, containerSize: size) {
-                        working.fill(combinedPath, with: shading, style: FillStyle(eoFill: eoFill))
+                        drawing.fill(combinedPath, with: shading, style: FillStyle(eoFill: eoFill))
                     } else if let fillColor = parseColor(element["fillColor"]) {
-                        working.fill(combinedPath, with: .color(fillColor), style: FillStyle(eoFill: eoFill))
+                        drawing.fill(combinedPath, with: .color(fillColor), style: FillStyle(eoFill: eoFill))
                     }
                 }
                 if actionString == "stroke" || actionString == "strokeAndFill",
                    let strokeColor = parseColor(element["strokeColor"]) {
                     let width = (element["strokeWidth"] as? NSNumber)?.doubleValue ?? 1.0
-                    working.stroke(combinedPath, with: .color(strokeColor), lineWidth: CGFloat(width))
+                    drawing.stroke(combinedPath, with: .color(strokeColor), lineWidth: CGFloat(width))
                 }
                 pendingPath = nil
             }
@@ -452,7 +459,14 @@ enum CanvasElementDrawing {
         if !transform.isIdentity {
             nestedContext.concatenate(transform)
         }
-        render(elements: nested.elementsForNestedRendering, into: nestedContext, size: rect.size, depth: depth + 1)
+        if (element["withShadow"] as? Bool) == true {
+            // Without a layer, each of the nested canvas's elements would cast its own shadow
+            nestedContext.drawLayer { layer in
+                render(elements: nested.elementsForNestedRendering, into: layer, size: rect.size, depth: depth + 1)
+            }
+        } else {
+            render(elements: nested.elementsForNestedRendering, into: nestedContext, size: rect.size, depth: depth + 1)
+        }
     }
 
     /// Resolves a `frame` dictionary (`{x, y, w, h}`, numbers or percentage strings) against
@@ -617,6 +631,49 @@ enum CanvasElementDrawing {
         return nil
     }
 
+    // MARK: - Shadows
+
+    private static let shadowKeys: Set<String> = ["blurRadius", "color", "offset"]
+
+    /// Returns `nil` unless the element's `withShadow` is `true`. As in v1, the default blur and
+    /// offset apply only to an element with no `shadow` at all: a `shadow` that leaves one out gets
+    /// `NSShadow`'s default for it, which is zero. A missing color is always `NSShadow`'s default,
+    /// black at one third opacity.
+    static func shadowFilter(_ element: [String: Any]) -> GraphicsContext.Filter? {
+        guard (element["withShadow"] as? Bool) == true else { return nil }
+        let shadow = element["shadow"] as? [String: Any] ?? ["blurRadius": 5, "offset": ["w": 5, "h": -5]]
+        let offset = shadow["offset"] as? [String: Any]
+        let blurRadius = max(0, (shadow["blurRadius"] as? NSNumber)?.doubleValue ?? 0)
+        return .shadow(color: parseColor(shadow["color"]) ?? Color(.sRGB, white: 0, opacity: 1.0 / 3.0),
+                       // v1 draws with NSShadow, whose blur has a standard deviation of half its radius.
+                       // SwiftUI uses the whole radius as the standard deviation.
+                       radius: blurRadius / 2,
+                       x: (offset?["w"] as? NSNumber)?.doubleValue ?? 0,
+                       // In v1 a negative height is down the screen, but in SwiftUI a positive y is
+                       y: -((offset?["h"] as? NSNumber)?.doubleValue ?? 0))
+    }
+
+    static func shadowProblem(_ raw: Any) -> String? {
+        if raw is NSNull { return nil }
+        guard let dict = raw as? [String: Any] else {
+            return "\(raw) isn't a shadow: use {blurRadius, color, offset}"
+        }
+        let unknown = dict.keys.filter { !shadowKeys.contains($0) }.sorted()
+        if !unknown.isEmpty {
+            return "unrecognised keys \(unknown.joined(separator: ", ")) (supported: \(shadowKeys.sorted().joined(separator: ", ")))"
+        }
+        if let blurRadius = dict["blurRadius"], !(blurRadius is NSNumber) {
+            return "blurRadius must be a number, not \(blurRadius)"
+        }
+        if let offset = dict["offset"] {
+            guard let offset = offset as? [String: Any],
+                  offset.allSatisfy({ ["w", "h"].contains($0.key) && $0.value is NSNumber }) else {
+                return "offset must be {w, h} with number values, not \(offset)"
+            }
+        }
+        return dict["color"].flatMap(colorProblem).map { "color: \($0)" }
+    }
+
     /// The element keys whose value is a color
     private static let colorAttributes: Set<String> = ["fillColor", "strokeColor", "textColor"]
 
@@ -637,6 +694,10 @@ enum CanvasElementDrawing {
         } else if key == "roundedRectRadii" {
             if let problem = cornerRadiiProblem(value) {
                 AKWarning("hs.canvas: \(caller)(): roundedRectRadii: \(problem)")
+            }
+        } else if key == "shadow" {
+            if let problem = shadowProblem(value) {
+                AKWarning("hs.canvas: \(caller)(): shadow: \(problem)")
             }
         } else if key == "fillGradientColors" {
             guard let colors = value as? [Any] else {

@@ -148,6 +148,152 @@ struct HSCanvasElementDrawingTests {
         }
     }
 
+    // MARK: - Shadows
+
+    @MainActor
+    private func render(_ elements: [[String: Any]]) throws -> NSBitmapImageRep {
+        let view = Canvas { context, size in
+            CanvasElementDrawing.render(elements: elements, into: context, size: size)
+        }.frame(width: 100, height: 100)
+        let image = try #require(ImageRenderer(content: view).cgImage)
+        return NSBitmapImageRep(cgImage: image)
+    }
+
+    @MainActor
+    private func centerColumnAlphas(_ elements: [[String: Any]]) throws -> [Double] {
+        let bitmap = try render(elements)
+        return (0..<100).map { bitmap.colorAt(x: 50, y: $0)?.alphaComponent ?? 0 }
+    }
+
+    @MainActor
+    private func centerRowAlphas(_ elements: [[String: Any]]) throws -> [Double] {
+        let bitmap = try render(elements)
+        return (0..<100).map { bitmap.colorAt(x: $0, y: 50)?.alphaComponent ?? 0 }
+    }
+
+    private let shadowed: [String: Any] = [
+        "type": "rectangle", "action": "fill", "fillColor": ["alpha": 1],
+        "frame": ["x": 30, "y": 30, "w": 40, "h": 40], "withShadow": true,
+        "shadow": ["blurRadius": 10, "color": ["alpha": 1], "offset": ["w": 0, "h": -5]],
+    ]
+
+    @Test("A shadow is drawn below the element for a negative offset height, and only with withShadow")
+    @MainActor
+    func shadowDraws() throws {
+        let alphas = try centerColumnAlphas([shadowed])
+        #expect(alphas[74] > 0.4 && alphas[74] < 0.65, "the shadow's edge, 5 points down, should be half as dark")
+        #expect(alphas[74] > alphas[25] + 0.2, "the shadow should be darker below than above")
+        #expect(alphas[80] > 0.08 && alphas[80] < 0.2, "the blur's standard deviation should be half its radius")
+        #expect(alphas[95] < 0.01)
+
+        var unshadowed = shadowed
+        unshadowed["withShadow"] = false
+        #expect(try centerColumnAlphas([unshadowed])[74] == 0)
+    }
+
+    @Test("Without shadow, withShadow draws v1's default shadow, below and to the right")
+    @MainActor
+    func shadowDefaults() throws {
+        var element = shadowed
+        element["shadow"] = nil
+        let column = try centerColumnAlphas([element])
+        let row = try centerRowAlphas([element])
+        #expect(column[71] > 0.25 && column[71] < 0.35, "should be about one third opaque")
+        #expect(row[71] > 0.25 && row[71] < 0.35, "should be about one third opaque")
+        for alphas in [column, row] {
+            #expect(alphas[74] > 0.16 && alphas[74] < 0.22, "should be blurred, and offset by 5")
+            #expect(alphas[78] > 0.015 && alphas[78] < 0.05, "should be blurred, and offset by 5")
+            #expect(alphas[27] < 0.01)
+        }
+    }
+
+    @Test("A shadow without an offset or blurRadius isn't offset or blurred")
+    @MainActor
+    func shadowPartial() throws {
+        var element = shadowed
+        element["shadow"] = ["blurRadius": 10]
+        let unoffset = try centerColumnAlphas([element])
+        #expect(unoffset[72] > 0.05)
+        #expect(abs(unoffset[72] - unoffset[27]) < 0.02, "should be the same above and below")
+
+        element["shadow"] = ["color": ["alpha": 1], "offset": ["h": -5]]
+        let unblurred = try centerColumnAlphas([element])
+        #expect(unblurred[73] > 0.95)
+        #expect(unblurred[76] < 0.05)
+    }
+
+    @Test("A nested canvas casts one shadow, not one for each of its elements")
+    @MainActor
+    func shadowNestedCanvas() throws {
+        let nested = HSCanvas(frame: CGRect(x: 0, y: 0, width: 40, height: 40), module: HSCanvasModule(engineID: UUID()))
+        nested.appendElements([
+            ["type": "rectangle", "action": "fill", "fillColor": ["white": 1]],
+            ["type": "rectangle", "action": "fill", "fillColor": ["white": 1], "frame": ["x": 0, "y": 0, "w": 40, "h": 20]],
+        ])
+        var element = shadowed
+        element["type"] = "canvas"
+        element["canvas"] = nested
+        let bitmap = try render([element])
+        let belowUpperElement = try #require(bitmap.colorAt(x: 50, y: 52)?.usingColorSpace(.sRGB))
+        #expect(belowUpperElement.redComponent > 0.95, "the upper element shouldn't cast a shadow on the lower one")
+        let belowCanvas = try #require(bitmap.colorAt(x: 50, y: 74))
+        #expect(belowCanvas.alphaComponent > 0.4 && belowCanvas.alphaComponent < 0.65)
+
+        element["rotation"] = 180
+        let rotated = try centerColumnAlphas([element])
+        #expect(rotated[74] > rotated[25] + 0.2, "rotating the element shouldn't rotate its shadow")
+
+        element["rotation"] = nil
+        element["canvasAlpha"] = 0.5
+        #expect(abs(try centerColumnAlphas([element])[50] - 0.5) < 0.02, "the shadow shouldn't show through")
+    }
+
+    @Test("Text and images cast shadows")
+    @MainActor
+    func shadowTextAndImage() throws {
+        let helper = HSCanvas(frame: CGRect(x: 0, y: 0, width: 40, height: 40), module: HSCanvasModule(engineID: UUID()))
+        helper.appendElements([["type": "rectangle", "action": "fill", "fillColor": ["white": 1]]])
+        var image = shadowed
+        image["type"] = "image"
+        image["image"] = helper.imageFromCanvas()
+        #expect(try centerColumnAlphas([image])[74] > 0.4)
+
+        var text = shadowed
+        text["type"] = "text"
+        text["text"] = "\u{2588}"
+        text["textColor"] = ["alpha": 1]
+        text["shadow"] = ["color": ["red": 1], "offset": ["h": -20]]
+        let bitmap = try render([text])
+        let hasRed = (0..<100).contains { y in
+            (0..<100).contains { x in (bitmap.colorAt(x: x, y: y)?.redComponent ?? 0) > 0.8 }
+        }
+        #expect(hasRed, "the text's red shadow should be visible")
+    }
+
+    @Test("A shadow doesn't carry over to later elements")
+    @MainActor
+    func shadowDoesNotLeak() throws {
+        var hidden = shadowed
+        hidden["frame"] = ["x": 0, "y": 0, "w": 1, "h": 1]
+        var plain = shadowed
+        plain["withShadow"] = nil
+        #expect(try centerColumnAlphas([hidden, plain])[74] == 0)
+    }
+
+    @Test("shadowProblem accepts v1's shadow tables, and reports anything else")
+    func shadowProblem() {
+        let valid: [Any] = [
+            NSNull(), [String: Any](), ["blurRadius": 10, "color": ["alpha": 0.5], "offset": ["w": 0, "h": -5]], ["color": "#000000"],
+        ]
+        for raw in valid {
+            #expect(CanvasElementDrawing.shadowProblem(raw) == nil, "\(raw) was reported")
+        }
+        let invalid: [Any] = [true, ["blur": 10], ["blurRadius": "10"], ["offset": ["x": 0, "y": 5]], ["offset": 5], ["color": "black"]]
+        for raw in invalid {
+            #expect(CanvasElementDrawing.shadowProblem(raw) != nil, "\(raw) wasn't reported")
+        }
+    }
+
     // MARK: - Gradients
 
     @Test("gradientShading returns nil without fillGradient")
