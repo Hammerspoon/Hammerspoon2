@@ -908,6 +908,11 @@ primary screen, matching `hs.screen` and `hs.window`, so v1's rects work unchang
 neither is the `HSColor` type that `hs.ui` uses. Any component you leave out defaults to `0`,
 except `alpha`, which defaults to `1`.
 
+**Shadow offsets are `{x, y}`, with positive `y` down.** v1's `shadow` used `{w, h}`, where a
+negative `h` was down the screen, unlike the rest of the canvas. Rename the keys and flip the sign
+of the vertical one: `offset = {w = 5, h = -5}` becomes `offset: { x: 5, y: 5 }`. An offset with `w`
+or `h` logs a warning and isn't applied. The rest of `shadow`, and `withShadow`, are as in v1.
+
 **Element attributes that didn't make the trip.** These v1 keys are silently ignored, so a
 ported element may draw but look different:
 

@@ -635,22 +635,23 @@ enum CanvasElementDrawing {
 
     private static let shadowKeys: Set<String> = ["blurRadius", "color", "offset"]
 
-    /// `blurRadius` and `offset` are in the units of v1's `NSShadow`, not SwiftUI's
+    /// `blurRadius` is in the units of v1's `NSShadow`, not SwiftUI's. `offset` is y-down, like
+    /// everything else on a canvas, so its `y` has the opposite sign to v1's `h`.
     struct Shadow {
         let blurRadius: Double
         let color: Color
-        let offset: CGSize
+        let offset: CGPoint
     }
 
     /// As in v1, the default blur and offset apply only to an element with no `shadow` at all: a
     /// `shadow` that leaves one out gets `NSShadow`'s default for it, which is zero. A missing
     /// color is always `NSShadow`'s default, black at one third opacity.
     static func resolveShadow(_ raw: Any?) -> Shadow {
-        let shadow = raw as? [String: Any] ?? ["blurRadius": 5, "offset": ["w": 5, "h": -5]]
+        let shadow = raw as? [String: Any] ?? ["blurRadius": 5, "offset": ["x": 5, "y": 5]]
         let offset = shadow["offset"] as? [String: Any]
         return Shadow(blurRadius: max(0, finiteNumber(shadow["blurRadius"]) ?? 0),
                       color: parseColor(shadow["color"]) ?? Color(.sRGB, white: 0, opacity: 1.0 / 3.0),
-                      offset: CGSize(width: finiteNumber(offset?["w"]) ?? 0, height: finiteNumber(offset?["h"]) ?? 0))
+                      offset: CGPoint(x: finiteNumber(offset?["x"]) ?? 0, y: finiteNumber(offset?["y"]) ?? 0))
     }
 
     private static func finiteNumber(_ raw: Any?) -> Double? {
@@ -666,9 +667,8 @@ enum CanvasElementDrawing {
                        // v1 draws with NSShadow, whose blur has a standard deviation of half its radius.
                        // SwiftUI uses the whole radius as the standard deviation.
                        radius: shadow.blurRadius / 2,
-                       x: shadow.offset.width,
-                       // In v1 a negative height is down the screen, but in SwiftUI a positive y is
-                       y: -shadow.offset.height)
+                       x: shadow.offset.x,
+                       y: shadow.offset.y)
     }
 
     static func shadowProblem(_ raw: Any) -> String? {
@@ -684,9 +684,12 @@ enum CanvasElementDrawing {
             return "blurRadius must be a finite number, not \(blurRadius)"
         }
         if let offset = dict["offset"] {
+            if let v1Offset = offset as? [String: Any], v1Offset["w"] != nil || v1Offset["h"] != nil {
+                return "offset must be {x, y}, where a positive y is down: v1's {w: 5, h: -5} is {x: 5, y: 5}"
+            }
             guard let offset = offset as? [String: Any],
-                  offset.allSatisfy({ ["w", "h"].contains($0.key) && finiteNumber($0.value) != nil }) else {
-                return "offset must be {w, h} with finite number values, not \(offset)"
+                  offset.allSatisfy({ ["x", "y"].contains($0.key) && finiteNumber($0.value) != nil }) else {
+                return "offset must be {x, y} with finite number values, not \(offset)"
             }
         }
         return dict["color"].flatMap(colorProblem).map { "color: \($0)" }

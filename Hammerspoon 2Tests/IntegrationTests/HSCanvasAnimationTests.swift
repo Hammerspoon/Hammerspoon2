@@ -115,28 +115,28 @@ struct HSCanvasAnimationTests {
         @Test("Every part of a shadow interpolates")
         func shadow() throws {
             let shadow = try #require(midpoint("shadow",
-                                               ["blurRadius": 10, "color": "#000000", "offset": ["w": 0, "h": -4]],
-                                               ["blurRadius": 20, "color": ["red": 1, "alpha": 0], "offset": ["w": 6, "h": -8]]) as? [String: Any])
+                                               ["blurRadius": 10, "color": "#000000", "offset": ["x": 0, "y": 4]],
+                                               ["blurRadius": 20, "color": ["red": 1, "alpha": 0], "offset": ["x": 6, "y": 8]]) as? [String: Any])
             let color = try #require(shadow["color"] as? [String: Any])
             let offset = try #require(shadow["offset"] as? [String: Any])
             #expect(HSCanvasAnimationTests.number(shadow["blurRadius"]) == 15)
             #expect(abs((HSCanvasAnimationTests.number(color["red"]) ?? 0) - 0.5) < 0.001)
             #expect(abs((HSCanvasAnimationTests.number(color["alpha"]) ?? 0) - 0.5) < 0.001)
-            #expect(HSCanvasAnimationTests.number(offset["w"]) == 3)
-            #expect(HSCanvasAnimationTests.number(offset["h"]) == -6)
+            #expect(HSCanvasAnimationTests.number(offset["x"]) == 3)
+            #expect(HSCanvasAnimationTests.number(offset["y"]) == 6)
         }
 
         @Test("An unset or partial shadow animates from what the renderer draws for it")
         func shadowDefaults() throws {
-            // An unset shadow draws with a blur of 5 and an offset of {5, -5}, but one that's set
+            // An unset shadow draws with a blur of 5 and an offset of {5, 5}, but one that's set
             // without them draws with 0 for both
             let shadow = try #require(midpoint("shadow", nil, ["color": ["alpha": 1]]) as? [String: Any])
             let color = try #require(shadow["color"] as? [String: Any])
             let offset = try #require(shadow["offset"] as? [String: Any])
             #expect(HSCanvasAnimationTests.number(shadow["blurRadius"]) == 2.5)
             #expect(abs((HSCanvasAnimationTests.number(color["alpha"]) ?? 0) - 2.0 / 3.0) < 0.001)
-            #expect(HSCanvasAnimationTests.number(offset["w"]) == 2.5)
-            #expect(HSCanvasAnimationTests.number(offset["h"]) == -2.5)
+            #expect(HSCanvasAnimationTests.number(offset["x"]) == 2.5)
+            #expect(HSCanvasAnimationTests.number(offset["y"]) == 2.5)
         }
 
         @Test("Values of different shapes, booleans and unlisted keys don't animate")
@@ -202,9 +202,9 @@ struct HSCanvasAnimationTests {
             let start = Date.now
             harness.eval("""
                 c.setElementAttribute(0, "withShadow", true);
-                c.setElementAttribute(0, "shadow", {color: HSColor.hex("#000000"), offset: {h: -10}});
+                c.setElementAttribute(0, "shadow", {color: HSColor.hex("#000000"), offset: {y: 10}});
                 hs.canvas.animate({duration: 10, curve: "linear"}, () => {
-                    c.setElementAttribute(0, "shadow", {color: HSColor.hex("#FF0000"), offset: {h: -30}});
+                    c.setElementAttribute(0, "shadow", {color: HSColor.hex("#FF0000"), offset: {y: 30}});
                 });
             """)
             #expect(!harness.hasException)
@@ -212,7 +212,7 @@ struct HSCanvasAnimationTests {
             let shadow = try #require(try canvas(harness).presentationElements(at: start.addingTimeInterval(5))[0]["shadow"] as? [String: Any])
             let color = try #require(shadow["color"] as? [String: Any])
             let offset = try #require(shadow["offset"] as? [String: Any])
-            #expect(abs((HSCanvasAnimationTests.number(offset["h"]) ?? 0) + 20) < 1)
+            #expect(abs((HSCanvasAnimationTests.number(offset["y"]) ?? 0) - 20) < 1)
             #expect(abs((HSCanvasAnimationTests.number(color["red"]) ?? 0) - 0.5) < 0.05)
         }
 

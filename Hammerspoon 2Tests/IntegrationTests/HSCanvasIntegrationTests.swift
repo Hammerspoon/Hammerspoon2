@@ -685,7 +685,7 @@ struct HSCanvasTests {
                 var c = hs.canvas.create({x: 0, y: 0, w: 100, h: 100})
                 c.appendElements([{
                     type: "rectangle", action: "fill", fillColor: { alpha: 1 }, frame: {x: 30, y: 30, w: 40, h: 40},
-                    withShadow: true, shadow: { color: HSColor.hex("#00FF00"), offset: { w: 0, h: -10 } }
+                    withShadow: true, shadow: { color: HSColor.hex("#00FF00"), offset: { x: 0, y: 10 } }
                 }])
                 """)
             #expect(!harness.hasException)
