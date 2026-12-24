@@ -712,11 +712,12 @@ extension HSScreenIntegrationTests {
         }
 
         @Test("getGamma() reads back what setGamma() applied")
-        func testSetGammaRoundTrip() {
+        func testSetGammaRoundTrip() throws {
             let harness = makeHarness()
             defer { harness.eval("hs.screen.restoreGamma()") }
 
-            #expect(harness.evalBool("hs.screen.primary().setGamma({red: 1, green: 0.5, blue: 0.25}, {red: 0.1, green: 0, blue: 0.2})") == true)
+            try #require(harness.evalBool("hs.screen.primary().setGamma({red: 1, green: 0.5, blue: 0.25}, {red: 0.1, green: 0, blue: 0.2})") == true,
+                         "The display must accept the transfer table")
             harness.eval("var g = hs.screen.primary().getGamma()")
             #expect(harness.evalDouble("g.whitepoint.green") == 0.5)
             #expect(harness.evalDouble("g.whitepoint.blue") == 0.25)
@@ -726,11 +727,12 @@ extension HSScreenIntegrationTests {
         }
 
         @Test("setGamma() defaults missing channels and clamps out-of-range ones")
-        func testSetGammaDefaultsAndClamps() {
+        func testSetGammaDefaultsAndClamps() throws {
             let harness = makeHarness()
             defer { harness.eval("hs.screen.restoreGamma()") }
 
-            #expect(harness.evalBool("hs.screen.primary().setGamma({green: 2, blue: -1})") == true)
+            try #require(harness.evalBool("hs.screen.primary().setGamma({green: 2, blue: -1})") == true,
+                         "The display must accept the transfer table")
             harness.eval("var g = hs.screen.primary().getGamma()")
             #expect(harness.evalDouble("g.whitepoint.red") == 1)
             #expect(harness.evalDouble("g.whitepoint.green") == 1)
@@ -740,14 +742,22 @@ extension HSScreenIntegrationTests {
         }
 
         @Test("restoreGamma() puts back the original colours")
-        func testRestoreGamma() {
+        func testRestoreGamma() throws {
             let harness = makeHarness()
-            harness.eval("var before = JSON.stringify(hs.screen.primary().getGamma())")
-            harness.eval("hs.screen.primary().setGamma({red: 0, green: 0, blue: 0}, {red: 0, green: 0, blue: 0})")
+            harness.eval("var before = hs.screen.primary().getGamma()")
+            try #require(harness.evalBool("hs.screen.primary().setGamma({red: 0, green: 0, blue: 0}, {red: 0, green: 0, blue: 0})") == true,
+                         "The display must accept the transfer table")
             #expect(harness.evalDouble("hs.screen.primary().getGamma().whitepoint.red") == 0)
 
             harness.eval("hs.screen.restoreGamma()")
-            harness.expectTrue("JSON.stringify(hs.screen.primary().getGamma()) === before")
+            harness.expectTrue("""
+                (function() {
+                    var after = hs.screen.primary().getGamma();
+                    return ['whitepoint', 'blackpoint'].every(function(k) {
+                        return ['red', 'green', 'blue'].every(function(c) { return after[k][c] === before[k][c] })
+                    })
+                })()
+                """)
             #expect(!harness.hasException)
         }
 
@@ -756,7 +766,7 @@ extension HSScreenIntegrationTests {
             let displayID = CGMainDisplayID()
             autoreleasepool {
                 let harness = makeHarness()
-                harness.eval("hs.screen.primary().setGamma({red: 0.3, green: 0.3, blue: 0.3})")
+                #expect(harness.evalBool("hs.screen.primary().setGamma({red: 0.3, green: 0.3, blue: 0.3})") == true)
                 harness.shutdownForLeakTest()
             }
             let whitepoint = try #require(HSGamma.shared.gamma(for: displayID)?.whitepoint)

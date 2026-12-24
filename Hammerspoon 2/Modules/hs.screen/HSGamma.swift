@@ -92,7 +92,11 @@ final class HSGamma {
             }
             originalTables[displayID] = table
         }
-        guard apply(setting, to: displayID) else { return false }
+        guard apply(setting, to: displayID) else {
+            // Nothing was changed, so don't keep a table that would make restore() think it was
+            if settings[displayID] == nil { originalTables[displayID] = nil }
+            return false
+        }
         settings[displayID] = setting
         startObserving()
         return true
@@ -103,7 +107,7 @@ final class HSGamma {
     ///   changed any, which also undoes changes other apps have made
     func restore(always: Bool) {
         stopObserving()
-        let hadChanges = !originalTables.isEmpty
+        let hadChanges = !settings.isEmpty
         settings = [:]
         originalTables = [:]
         guard always || hadChanges else { return }
