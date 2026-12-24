@@ -33,7 +33,7 @@ import SwiftUI
 ///   - action?: {"fill" | "stroke" | "strokeAndFill" | "build" | "clip" | "skip"} How the element's shape is drawn. Defaults to `"strokeAndFill"`
 ///   - compositeRule?: {string} A blend mode for this element only, one of the names in `hs.canvas.compositeTypes`
 ///   - withShadow?: {boolean} Whether the element casts a shadow. Defaults to `false`
-///   - shadow?: {{blurRadius?: number, color?: string | HSColor | HSCanvasColor, offset?: {w?: number, h?: number}}} The shadow to cast when `withShadow` is `true`. A negative `h` is down the screen. Defaults to `{blurRadius: 5, offset: {w: 5, h: -5}}`. If you set it, a missing `blurRadius`, `w` or `h` is `0`, and a missing `color` is black at one third opacity
+///   - shadow?: {{blurRadius?: number, color?: string | HSColor | HSCanvasColor, offset?: {x?: number, y?: number}}} The shadow to cast when `withShadow` is `true`. A positive `offset` is right and down, in points. Defaults to `{blurRadius: 5, offset: {x: 5, y: 5}}`. If you set it, a missing `blurRadius`, `x` or `y` is `0`, and a missing `color` is black at one third opacity
 ///   - id?: {any} Your own value for the element, passed back to mouse callbacks
 ///   - trackMouseDown?: {boolean} Report left mouse button presses on the element to the mouse callback
 ///   - trackMouseUp?: {boolean} Report left mouse button releases on the element to the mouse callback

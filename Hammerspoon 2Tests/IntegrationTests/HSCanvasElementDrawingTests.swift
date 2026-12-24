@@ -174,10 +174,10 @@ struct HSCanvasElementDrawingTests {
     private let shadowed: [String: Any] = [
         "type": "rectangle", "action": "fill", "fillColor": ["alpha": 1],
         "frame": ["x": 30, "y": 30, "w": 40, "h": 40], "withShadow": true,
-        "shadow": ["blurRadius": 10, "color": ["alpha": 1], "offset": ["w": 0, "h": -5]],
+        "shadow": ["blurRadius": 10, "color": ["alpha": 1], "offset": ["x": 0, "y": 5]],
     ]
 
-    @Test("A shadow is drawn below the element for a negative offset height, and only with withShadow")
+    @Test("A shadow is drawn below the element for a positive offset y, and only with withShadow")
     @MainActor
     func shadowDraws() throws {
         let alphas = try centerColumnAlphas([shadowed])
@@ -191,7 +191,7 @@ struct HSCanvasElementDrawingTests {
         #expect(try centerColumnAlphas([unshadowed])[74] == 0)
     }
 
-    @Test("Without shadow, withShadow draws v1's default shadow, below and to the right")
+    @Test("Without shadow, withShadow draws the default shadow, below and to the right")
     @MainActor
     func shadowDefaults() throws {
         var element = shadowed
@@ -216,7 +216,7 @@ struct HSCanvasElementDrawingTests {
         #expect(unoffset[72] > 0.05)
         #expect(abs(unoffset[72] - unoffset[27]) < 0.02, "should be the same above and below")
 
-        element["shadow"] = ["color": ["alpha": 1], "offset": ["h": -5]]
+        element["shadow"] = ["color": ["alpha": 1], "offset": ["y": 5]]
         let unblurred = try centerColumnAlphas([element])
         #expect(unblurred[73] > 0.95)
         #expect(unblurred[76] < 0.05)
@@ -262,7 +262,7 @@ struct HSCanvasElementDrawingTests {
         text["type"] = "text"
         text["text"] = "\u{2588}"
         text["textColor"] = ["alpha": 1]
-        text["shadow"] = ["color": ["red": 1], "offset": ["h": -20]]
+        text["shadow"] = ["color": ["red": 1], "offset": ["y": 20]]
         let bitmap = try render([text])
         let hasRed = (0..<100).contains { y in
             (0..<100).contains { x in (bitmap.colorAt(x: x, y: y)?.redComponent ?? 0) > 0.8 }
@@ -280,26 +280,35 @@ struct HSCanvasElementDrawingTests {
         #expect(try centerColumnAlphas([hidden, plain])[74] == 0)
     }
 
-    @Test("shadowProblem accepts v1's shadow tables, and reports anything else")
+    @Test("shadowProblem accepts valid shadows, and reports anything else")
     func shadowProblem() {
         let valid: [Any] = [
-            NSNull(), [String: Any](), ["blurRadius": 10, "color": ["alpha": 0.5], "offset": ["w": 0, "h": -5]], ["color": "#000000"],
+            NSNull(), [String: Any](), ["blurRadius": 10, "color": ["alpha": 0.5], "offset": ["x": 0, "y": 5]], ["color": "#000000"],
         ]
         for raw in valid {
             #expect(CanvasElementDrawing.shadowProblem(raw) == nil, "\(raw) was reported")
         }
         let invalid: [Any] = [
             true, ["blur": 10], ["blurRadius": "10"], ["blurRadius": true], ["blurRadius": Double.infinity],
-            ["offset": ["x": 0, "y": 5]], ["offset": ["w": true]], ["offset": ["h": Double.nan]], ["offset": 5], ["color": "black"],
+            ["offset": ["w": 5, "h": -5]], ["offset": ["x": true]], ["offset": ["y": Double.nan]], ["offset": 5], ["color": "black"],
         ]
         for raw in invalid {
             #expect(CanvasElementDrawing.shadowProblem(raw) != nil, "\(raw) wasn't reported")
         }
     }
 
+    @Test("A v1 {w, h} offset is reported with its {x, y} equivalent, and isn't applied", arguments: [
+        ["w": 5, "h": -5], ["h": -5], ["w": 5],
+    ])
+    func shadowV1Offset(offset: [String: Int]) throws {
+        let problem = try #require(CanvasElementDrawing.shadowProblem(["offset": offset]))
+        #expect(problem.contains("{x: 5, y: 5}"))
+        #expect(CanvasElementDrawing.resolveShadow(["offset": offset]).offset == .zero)
+    }
+
     @Test("Booleans and non-finite numbers in a shadow count as zero", arguments: [true, Double.infinity, Double.nan] as [any Sendable])
     func shadowInvalidNumbers(value: any Sendable) {
-        let shadow = CanvasElementDrawing.resolveShadow(["blurRadius": value, "offset": ["w": value, "h": value]])
+        let shadow = CanvasElementDrawing.resolveShadow(["blurRadius": value, "offset": ["x": value, "y": value]])
         #expect(shadow.blurRadius == 0)
         #expect(shadow.offset == .zero)
     }

@@ -210,7 +210,7 @@ indirect enum CanvasAnimatable: Equatable {
         let shadow = CanvasElementDrawing.resolveShadow(raw)
         return components(of: shadow.color).map { color in
             .dict(["blurRadius": .number(shadow.blurRadius), "color": color,
-                   "offset": .dict(["w": .number(shadow.offset.width), "h": .number(shadow.offset.height)])])
+                   "offset": .dict(["x": .number(shadow.offset.x), "y": .number(shadow.offset.y)])])
         }
     }
 

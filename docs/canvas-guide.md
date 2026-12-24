@@ -78,7 +78,7 @@ shares a few properties regardless of its `type`:
 | `action` | string | every element except `resetClip` | `"fill"`, `"stroke"`, `"strokeAndFill"` (default), `"build"`, `"clip"`, or `"skip"` — see [below](#the-action-pipeline-fill-stroke-build-clip-skip-resetclip) |
 | `compositeRule` | string | every element except `resetClip` | a blend mode name for this element only — see [Blend modes](#blend-modes-compositerule) |
 | `withShadow` | boolean | every element except `resetClip` | `true` makes the element cast a shadow. Defaults to `false` |
-| `shadow` | `{blurRadius, color, offset: {w, h}}` | every element except `resetClip` | the shadow `withShadow` casts — see [Shadows](#shadows-withshadow-and-shadow) |
+| `shadow` | `{blurRadius, color, offset: {x, y}}` | every element except `resetClip` | the shadow `withShadow` casts — see [Shadows](#shadows-withshadow-and-shadow) |
 | `id` | any | every element | not read by rendering at all — your own bookkeeping value, delivered back by mouse-tracking callbacks and readable via `canvasElements()` |
 | `trackMouseDown`, `trackMouseUp`, `trackRightMouseDown`, `trackRightMouseUp`, `trackMouseEnterExit`, `trackMouseMove` | boolean | every element | opts this element into mouse tracking (`trackMouseDown`/`trackMouseUp` are the left button only; Ctrl-click counts as a right click) — see [`HSCanvas.mouseCallback()`](HSCanvas.html) |
 | `rotation` + `rotationPoint` | number (degrees) + `{x, y}` | every element | rotate about `rotationPoint`, or the element's own bounding-box center if omitted |
@@ -161,12 +161,16 @@ it, even though earlier versions of this module had a bug where it briefly did.
 
 ```js
 { type: "rectangle", action: "fill", fillColor: { white: 1 }, frame: { x: 20, y: 20, w: 160, h: 80 },
-  withShadow: true, shadow: { blurRadius: 10, color: { alpha: 0.5 }, offset: { w: 0, h: -5 } } }
+  withShadow: true, shadow: { blurRadius: 10, color: { alpha: 0.5 }, offset: { x: 0, y: 5 } } }
 ```
 
-A negative `h` is *down* the screen, as in v1. Without a `shadow`, you get
-`{ blurRadius: 5, offset: { w: 5, h: -5 } }`. If you do set `shadow`, a missing `blurRadius`,
-`w` or `h` is `0`. Either way, a missing `color` is black at one third opacity.
+A positive `y` is *down* the screen, like every other canvas coordinate. v1's `offset` was
+`{w, h}`, with a negative `h` down the screen: `{w = 5, h = -5}` is now `{ x: 5, y: 5 }`. Setting
+`w` or `h` logs a warning.
+
+Without a `shadow`, you get `{ blurRadius: 5, offset: { x: 5, y: 5 } }`. If you do set `shadow`,
+a missing `blurRadius`, `x` or `y` is `0`. Either way, a missing `color` is black at one third
+opacity.
 
 - Shadows are cut off at the canvas's edges, so leave room for them. A nested canvas's `frame`
   doesn't cut them off.
@@ -187,7 +191,7 @@ A negative `h` is *down* the screen, as in v1. Without a `shadow`, you get
 turn it on with a transparent color before animating:
 
 ```js
-const shadow = { blurRadius: 10, offset: { w: 0, h: -5 } }
+const shadow = { blurRadius: 10, offset: { x: 0, y: 5 } }
 c.setElementAttribute(0, "shadow", { ...shadow, color: { alpha: 0 } })
 c.setElementAttribute(0, "withShadow", true)
 hs.canvas.animate({ duration: 0.3 }, () => {
