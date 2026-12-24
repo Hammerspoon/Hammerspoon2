@@ -23,6 +23,15 @@ import JavaScriptCore
 /// console.log("Listening on port " + server.getPort())
 /// ```
 ///
+/// ## Choosing who can connect
+///
+/// A server accepts connections from other computers on your network, unless you restrict it:
+///
+/// ```js
+/// // Only this Mac can connect
+/// server.setInterface("localhost")
+/// ```
+///
 /// ## Async callback
 ///
 /// ```js

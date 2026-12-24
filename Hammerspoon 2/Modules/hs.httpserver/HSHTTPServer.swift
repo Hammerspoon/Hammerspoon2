@@ -34,16 +34,24 @@ import UniformTypeIdentifiers
     /// ```
     @objc @discardableResult func setPort(_ port: Int) -> HSHTTPServer
 
-    /// Set the network interface to listen on.
+    /// Set the network interface to listen on. Must be called before `start()`.
     ///
-    /// Pass `null` to listen on all interfaces (the default). Pass `"localhost"` or `"loopback"`
-    /// to restrict to the loopback interface only.
+    /// The server only accepts connections that arrive on that interface:
+    /// - `null` listens on all interfaces (the default), so other computers on your network can connect.
+    /// - `"localhost"` or `"loopback"` only accepts connections from this Mac, made to `localhost`,
+    ///   `127.0.0.1` or `::1`.
+    /// - An interface name, such as `"en0"`, only accepts connections that arrive on that interface.
+    ///   This doesn't include connections to `localhost`.
+    /// - An IP address only accepts connections made to that address, which must be one of this Mac's.
     ///
-    /// - Parameter iface: Interface name or IP address string, or `null` for all interfaces.
+    /// If there's no such interface, `start()` logs an error and doesn't start, rather than listening
+    /// on all interfaces. `hs.network.interfaces()` lists the names.
+    ///
+    /// - Parameter iface: {string | null} Interface name or IP address string, or `null` for all interfaces.
     /// - Returns: This server, for chaining.
     /// - Example:
     /// ```js
-    /// server.setInterface("localhost")  // loopback only
+    /// server.setInterface("localhost")  // only this Mac can connect
     /// server.setInterface(null)         // all interfaces
     /// ```
     @objc @discardableResult func setInterface(_ iface: JSOptionalString) -> HSHTTPServer
@@ -469,7 +477,16 @@ struct ParsedHTTPRequest {
         do {
             let parameters = makeParameters()
             let port = NWEndpoint.Port(rawValue: _port) ?? .any
-            listener = try NWListener(using: parameters, on: port)
+            if let interface = _interface, !Self.restrict(parameters, to: interface, port: port) {
+                AKError("HSHTTPServer(\(identifier)): Not starting, because there's no network interface or IP address \"\(interface)\"")
+                return self
+            }
+            // A local endpoint includes the port, which can't be given twice
+            listener = if parameters.requiredLocalEndpoint == nil {
+                try NWListener(using: parameters, on: port)
+            } else {
+                try NWListener(using: parameters)
+            }
 
             if _bonjour {
                 listener?.service = NWListener.Service(name: _name, type: "_http._tcp")
@@ -485,6 +502,9 @@ struct ParsedHTTPRequest {
                     switch state {
                     case .ready:
                         AKDebug("HSHTTPServer(\(self.identifier)): Listening on port \(self.getPort())")
+                    case .waiting(let error):
+                        // e.g. the address given to setInterface() isn't one of this Mac's, for now at least
+                        AKWarning("HSHTTPServer(\(self.identifier)): Can't listen yet: \(error)")
                     case .failed(let error):
                         AKError("HSHTTPServer(\(self.identifier)): Failed: \(error)")
                         // Release the failed listener and its connections, not just the pin
@@ -974,6 +994,27 @@ struct ParsedHTTPRequest {
             return NWParameters(tls: tlsOptions)
         }
         return .tcp
+    }
+
+    /// Makes `parameters` only accept connections that arrive on `interface`: "localhost", "loopback",
+    /// an interface's name or an IP address.
+    /// - Returns: false if it's none of those, in which case `parameters` are unrestricted
+    private static func restrict(_ parameters: NWParameters, to interface: String, port: NWEndpoint.Port) -> Bool {
+        if ["localhost", "loopback"].contains(interface.lowercased()) {
+            // Not a local endpoint of "localhost", which Network.framework accepts, but then
+            // listens on every interface
+            parameters.requiredInterfaceType = .loopback
+        } else if let address = IPv4Address(interface) {
+            parameters.requiredLocalEndpoint = .hostPort(host: .ipv4(address), port: port)
+        } else if let address = IPv6Address(interface) {
+            parameters.requiredLocalEndpoint = .hostPort(host: .ipv6(address), port: port)
+        } else if let named = IPv6Address("::%\(interface)")?.interface {
+            // Parsing a scoped address is the only direct way to get an NWInterface from its name
+            parameters.requiredInterface = named
+        } else {
+            return false
+        }
+        return true
     }
 
     private func loadIdentityFromP12(atPath path: String, password: String) -> SecIdentity? {
