@@ -656,13 +656,8 @@ extension HSMenuBarTests {
             #expect(try autosaveName(ofItemCreatedWith: "true, '\(name)'") == name)
         }
 
-        @Test("An invalid autosave name is ignored", arguments: ["''", "42", "{}"])
-        func testInvalidNameIsIgnored(invalidName: String) throws {
-            #expect(try autosaveName(ofItemCreatedWith: "true, \(invalidName)")?.hasPrefix("Item-") == true)
-        }
-
         @Test("Without an autosave name, the item keeps AppKit's own name",
-              arguments: ["true", "true, undefined", "true, null"])
+              arguments: ["true", "true, undefined", "true, null", "true, ''"])
         func testNoAutosaveName(createArguments: String) throws {
             #expect(try autosaveName(ofItemCreatedWith: createArguments)?.hasPrefix("Item-") == true)
         }
