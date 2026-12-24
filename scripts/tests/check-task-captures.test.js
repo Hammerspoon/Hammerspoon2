@@ -70,3 +70,9 @@ test('silCommand keeps the options that affect compiling, from the last build of
     assert.deepEqual(command.slice(0, 9), ['/bin/swiftc', '-module-name', 'Hammerspoon_2', '@list', '-DDEBUG', '-swift-version', '6', '-Xcc', '-Ifoo']);
     assert.equal(silCommand('** BUILD SUCCEEDED **', 'out.sil', 'cache'), null);
 });
+
+test('silCommand keeps the default isolation, as one word or two', () => {
+    const isolation = option => silCommand(`builtin-SwiftDriver -- swiftc -module-name Hammerspoon_2 ${option} -c`, 'out.sil', 'cache').slice(3, 5);
+    assert.equal(isolation('-default-isolation\\=MainActor')[0], '-default-isolation=MainActor');
+    assert.deepEqual(isolation('-default-isolation MainActor'), ['-default-isolation', 'MainActor']);
+});

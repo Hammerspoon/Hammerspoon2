@@ -30,9 +30,9 @@ const MODULE = 'Hammerspoon_2';
 /** Compiler options needed to compile the app the same way: those that take a value, and flags. */
 const OPTIONS_WITH_VALUE = new Set([
     '-module-name', '-import-objc-header', '-Xcc', '-I', '-F', '-sdk', '-target', '-swift-version',
-    '-enable-upcoming-feature', '-enable-experimental-feature',
+    '-enable-upcoming-feature', '-enable-experimental-feature', '-default-isolation',
 ]);
-const FLAGS = /^(@|-D|-default-isolation|-strict-)/;
+const FLAGS = /^(@|-D|-default-isolation=|-strict-)/;
 
 /** What comes before the { of a closure that's run later. */
 const DEFERRED_CALL = /(\bTask(\.\w+)?|\baddTask\w*|\.async(After)?|\bDispatchWorkItem|\.addOperation)\s*(\((?:[^(){}]|\([^(){}]*\))*\)?)?\s*$/;
