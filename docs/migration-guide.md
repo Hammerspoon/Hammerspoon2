@@ -913,8 +913,7 @@ ported element may draw but look different:
 
 - Stroke styling beyond `strokeColor`/`strokeWidth`: `strokeDashPattern`, `strokeDashPhase`,
   `strokeCapStyle`, `strokeJoinStyle`, `miterLimit`.
-- Shadows (`withShadow`, `shadow`), `antialias`, `flatness`/`flattenPath`, `padding`, and
-  `absolutePosition`/`absoluteSize`.
+- `antialias`, `flatness`/`flattenPath`, `padding`, and `absolutePosition`/`absoluteSize`.
 - `trackMouseByBounds` — hit-testing always uses the element's actual shape.
 - Canvas-wide defaults (`c:canvasDefaults()`, `canvasDefaultFor()`, `canvasDefaultKeys()`):
   set the attribute on each element instead.
