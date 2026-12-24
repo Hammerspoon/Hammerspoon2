@@ -371,6 +371,18 @@ struct HSEventTapTests {
             #expect(!harness.hasException)
         }
 
+        @Test("sourcePID of an event made by Hammerspoon is Hammerspoon's own PID")
+        func testSourcePIDOfConstructedEvent() {
+            let harness = makeHarness()
+            harness.eval("var key = hs.eventtap.makeKeyEvent('a', true)")
+            harness.eval("var click = hs.eventtap.makeMouseEvent(hs.eventtap.eventTypes.leftMouseDown, 400, 300, 0)")
+            let ownPID = Int(ProcessInfo.processInfo.processIdentifier)
+            #expect(harness.evalInt("key.sourcePID") == ownPID)
+            #expect(harness.evalInt("click.sourcePID") == ownPID)
+            #expect(harness.evalInt("key.duplicate().sourcePID") == ownPID)
+            #expect(!harness.hasException)
+        }
+
         @Test("makeKeyEvent sets a non-zero keyCode for 'a'")
         func testMakeKeyEventKeyCodeForA() {
             let harness = makeHarness()
