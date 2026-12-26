@@ -298,6 +298,9 @@ import CoreGraphics
         var isExplicit = false
     }
 
+    /// The most events one callback can return to post
+    nonisolated static let maxEventsToPost = 1000
+
     /// Interpret a modify tap callback's return value: a boolean, or `[boolean, HSEventTapEvent[]]`.
     /// Anything else passes the event through. Invalid entries in the events array are skipped with a warning.
     static func interpretCallbackResult(_ result: JSValue?, tapIdentifier: String) -> CallbackDecision {
@@ -323,7 +326,13 @@ import CoreGraphics
             return decision
         }
 
-        let count = Int(events.forProperty("length")?.toInt32() ?? 0)
+        // JS array lengths are unsigned 32-bit, so read the length without signed wrapping, and refuse
+        // lists far longer than any callback needs (a sparse array can be huge and hold nothing).
+        let count = Int(events.forProperty("length")?.toUInt32() ?? 0)
+        guard count <= maxEventsToPost else {
+            AKWarning("hs.eventtap(\(tapIdentifier)): the callback returned \(count) events, more than the limit of \(maxEventsToPost) — ignoring them")
+            return decision
+        }
         for index in 0..<count {
             guard let element = events.atIndex(index), element.isObject,
                   let event = element.toObjectOf(HSEventTapEvent.self) as? HSEventTapEvent else {
