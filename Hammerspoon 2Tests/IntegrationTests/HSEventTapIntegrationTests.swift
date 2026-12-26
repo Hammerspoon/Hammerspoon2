@@ -1209,8 +1209,11 @@ struct HSEventTapTests {
         }
 
         // F19 and F18, so nothing is typed into whatever app has focus.
-        @Test("Events a callback returns are posted ahead of the handled event, and skip its tap")
-        func testCallbackPostsEvents() {
+        // A modify tap's events arrive ahead of the handled event. A listen-only tap doesn't hold
+        // the event while its callback runs, so its events arrive just after it.
+        @Test("Events a callback returns skip its tap, ahead of the handled event for a modify tap and after it for a listen-only one",
+              arguments: [false, true])
+        func testCallbackPostsEvents(posterIsListenOnly: Bool) {
             let harness = makeHarness()
             var posterSaw: [Int] = []
             var downstreamSaw: [Int] = []
@@ -1231,7 +1234,7 @@ struct HSEventTapTests {
                     sawAtPoster(evt.keyCode)
                     if (evt.keyCode !== \(kVK_F19)) return hs.eventtap.emit
                     return [hs.eventtap.emit, [hs.eventtap.makeKeyEventWithCode(\(kVK_F18), true)]]
-                })
+                }, \(posterIsListenOnly))
                 poster.start()
             """)
             harness.eval("hs.eventtap.keyStroke([], \(kVK_F19))")
@@ -1241,7 +1244,8 @@ struct HSEventTapTests {
 
             #expect(ok, "The downstream tap should have seen both events")
             #expect(posterSaw == [kVK_F19], "The posted event must not pass through the tap that posted it")
-            #expect(downstreamSaw == [kVK_F18, kVK_F19], "The posted event must arrive ahead of the handled one")
+            let expected = posterIsListenOnly ? [kVK_F19, kVK_F18] : [kVK_F18, kVK_F19]
+            #expect(downstreamSaw == expected, "The posted event arrived in the wrong order")
             #expect(!harness.hasException)
         }
 
