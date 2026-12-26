@@ -7,8 +7,8 @@
 // You can also browse it locally at any time with: hs.docs.show()
 //
 // See also:
-// - https://www.hammerspoon.org/2/main/js/getting-started.html
-// - https://www.hammerspoon.org/2/main/js/migration-guide.html
+// - https://www.hammerspoon.org/2/latest/js/getting-started.html
+// - https://www.hammerspoon.org/2/latest/js/migration-guide.html
 
 hs.notify.show("Hammerspoon 2", "Config loaded successfully.")
 
