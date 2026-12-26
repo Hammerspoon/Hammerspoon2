@@ -43,6 +43,19 @@ import Carbon
 /// blocker.start()
 /// ```
 ///
+/// ## Posting events from a tap
+///
+/// A callback can return `[decision, events]` to post events ahead of the one being handled.
+/// They skip the tap that posted them, so they won't call its callback again:
+///
+/// ```js
+/// const doubler = hs.eventtap.addWatcher(
+///     [hs.eventtap.eventTypes.keyDown],
+///     (event) => [hs.eventtap.emit, [event.duplicate()]]   // every key press is typed twice
+/// )
+/// doubler.start()
+/// ```
+///
 /// ## Sending events
 ///
 /// ```js
@@ -124,9 +137,14 @@ import Carbon
     /// to pass it through. For listen-only taps the callback's return value is ignored — events
     /// are always delivered to other applications. Requires Accessibility permission.
     ///
+    /// A modify tap's callback can also return `[decision, events]`, where `decision` is
+    /// `hs.eventtap.consume` or `hs.eventtap.emit` and `events` is an array of `HSEventTapEvent`s
+    /// to post. They're posted in order, ahead of the event being handled, and don't pass through
+    /// this tap again (unlike `event.post()`, which posts behind it and through every tap).
+    ///
     /// - Parameters:
     ///   - types: An array of event type integers from `hs.eventtap.eventTypes`
-    ///   - callback: {(event: HSEventTapEvent) => boolean | undefined} Function called for each matching event. The return value is only meaningful for modify taps.
+    ///   - callback: {(event: HSEventTapEvent) => boolean | [boolean, HSEventTapEvent[]] | undefined} Function called for each matching event. The return value is only meaningful for modify taps.
     ///   - listenOnly?: If true, the tap receives events but cannot modify or suppress them. Omit or pass false for a modify tap (the default).
     /// - Returns: An HSEventTap watcher, or null if the tap could not be created
     /// - Note: event tap watchers will not be automatically destroyed by JavaScript garbage collection. You *MUST* call `removeWatcher()` if you want to dispose of a watcher.
@@ -149,6 +167,17 @@ import Carbon
     ///     true
     /// )
     /// listener.start()
+    ///
+    /// // Replace each "a" with "b", posted ahead of the original key
+    /// const swapper = hs.eventtap.addWatcher(
+    ///     [hs.eventtap.eventTypes.keyDown, hs.eventtap.eventTypes.keyUp],
+    ///     (event) => {
+    ///         if (event.characters !== "a") return hs.eventtap.emit
+    ///         const isDown = event.code === hs.eventtap.eventTypes.keyDown
+    ///         return [hs.eventtap.consume, [hs.eventtap.makeKeyEvent("b", isDown)]]
+    ///     }
+    /// )
+    /// swapper.start()
     /// ```
     @objc func addWatcher(_ types: JSArray<Int>, _ callback: JSFunction, _ listenOnly: Bool) -> HSEventTap?
 
