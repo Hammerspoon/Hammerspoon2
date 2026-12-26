@@ -50,7 +50,7 @@ import CoreGraphics
     @objc @discardableResult func stop() -> HSEventTap
 
     /// Replace the callback function
-    /// - Parameter callback: {(event: HSEventTapEvent) => boolean | undefined} A function called for each matching event. Return false to consume (suppress) the event; return anything else to pass it through.
+    /// - Parameter callback: {(event: HSEventTapEvent) => boolean | [boolean, HSEventTapEvent[]] | undefined} A function called for each matching event. Return false to consume (suppress) the event; return anything else to pass it through. To also post events, return `[decision, events]`: the events enter the event stream ahead of the one being handled, and skip this tap (modify taps only).
     /// - Returns: This tap, for chaining
     /// - Example:
     /// ```js
@@ -216,16 +216,16 @@ import CoreGraphics
 
     // Static @convention(c) function used as the CGEventTap callback.
     // Delivery is always on the main run loop thread (we use CFRunLoopGetMain()).
-    private static let tapCallback: CGEventTapCallBack = { _, type, event, userInfo in
+    private static let tapCallback: CGEventTapCallBack = { proxy, type, event, userInfo in
         guard let userInfo = unsafe userInfo else {
             // Pass the event through unowned — we did not create it, so no retain is needed.
             return unsafe Unmanaged.passUnretained(event)
         }
         let tap = unsafe Unmanaged<HSEventTap>.fromOpaque(userInfo).takeUnretainedValue()
-        return unsafe tap.handleEvent(type: type, event: event)
+        return unsafe tap.handleEvent(proxy: proxy, type: type, event: event)
     }
 
-    private func handleEvent(type: CGEventType, event: CGEvent) -> Unmanaged<CGEvent>? {
+    private func handleEvent(proxy: CGEventTapProxy, type: CGEventType, event: CGEvent) -> Unmanaged<CGEvent>? {
         // macOS disables taps that take too long; re-enable immediately.
         if type == .tapDisabledByTimeout || type == .tapDisabledByUserInput {
             if let port = unsafe tapPort {
@@ -259,19 +259,79 @@ import CoreGraphics
         // For listen-only taps the OS ignores the return value; always pass through.
         if listenOnly { return unsafe Unmanaged.passUnretained(event) }
 
+        let decision = Self.interpretCallbackResult(result, tapIdentifier: identifier)
+
         // Warn once per modify tap if the callback does not explicitly return a boolean.
-        if !hasWarnedAboutReturnValue, result?.isBoolean != true {
+        if !hasWarnedAboutReturnValue, !decision.isExplicit {
             AKWarning("hs.eventtap(\(identifier)): callback did not return hs.eventtap.consume or hs.eventtap.emit — defaulting to emit (pass-through). Return false/hs.eventtap.consume to suppress events, or true/hs.eventtap.emit to pass them through.")
             hasWarnedAboutReturnValue = true
         }
 
+        // Post any events the callback returned. Posting through the tap's proxy puts them into
+        // the event stream ahead of the event being handled, and past this tap (as v1 did).
+        if !decision.eventsToPost.isEmpty {
+            PermissionsManager.shared.warnIfEventPostingDenied("hs.eventtap(\(identifier))")
+            for newEvent in decision.eventsToPost {
+                unsafe newEvent.cgEvent.tapPostEvent(proxy)
+            }
+        }
+
         // Returning false from the callback suppresses (consumes) the event.
-        if let result, result.isBoolean, !result.toBool() {
+        if !decision.passThrough {
             return nil
         }
 
         // Return the event from the wrapper in case the callback modified any properties.
         // Still the same CGEvent we were given, so no retain is needed.
         return unsafe Unmanaged.passUnretained(wrapper.cgEvent)
+    }
+
+    // MARK: - Callback results
+
+    /// What a modify tap's callback asked for
+    struct CallbackDecision {
+        /// Whether the handled event passes through (false consumes it)
+        var passThrough = true
+        /// Events to post ahead of the handled event
+        var eventsToPost: [HSEventTapEvent] = []
+        /// Whether the callback returned a boolean decision (alone or as the first element of an array)
+        var isExplicit = false
+    }
+
+    /// Interpret a modify tap callback's return value: a boolean, or `[boolean, HSEventTapEvent[]]`.
+    /// Anything else passes the event through. Invalid entries in the events array are skipped with a warning.
+    static func interpretCallbackResult(_ result: JSValue?, tapIdentifier: String) -> CallbackDecision {
+        var decision = CallbackDecision()
+        guard let result else { return decision }
+
+        if result.isBoolean {
+            decision.passThrough = result.toBool()
+            decision.isExplicit = true
+            return decision
+        }
+
+        guard result.isArray else { return decision }
+
+        if let first = result.atIndex(0), first.isBoolean {
+            decision.passThrough = first.toBool()
+            decision.isExplicit = true
+        }
+
+        guard let events = result.atIndex(1), !events.isUndefined, !events.isNull else { return decision }
+        guard events.isArray else {
+            AKWarning("hs.eventtap(\(tapIdentifier)): the second element of the callback's return value must be an array of events — ignoring it")
+            return decision
+        }
+
+        let count = Int(events.forProperty("length")?.toInt32() ?? 0)
+        for index in 0..<count {
+            guard let element = events.atIndex(index), element.isObject,
+                  let event = element.toObjectOf(HSEventTapEvent.self) as? HSEventTapEvent else {
+                AKWarning("hs.eventtap(\(tapIdentifier)): element \(index) of the callback's events array is not an HSEventTapEvent — skipping it")
+                continue
+            }
+            decision.eventsToPost.append(event)
+        }
+        return decision
     }
 }

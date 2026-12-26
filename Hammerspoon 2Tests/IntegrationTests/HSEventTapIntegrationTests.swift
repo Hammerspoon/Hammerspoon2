@@ -999,6 +999,77 @@ struct HSEventTapTests {
         }
     }
 
+    // MARK: - Suite 2b: Callback return values
+
+    @Suite("hs.eventtap callback return value tests")
+    @MainActor
+    struct HSEventTapCallbackResultTests {
+
+        private func decision(for script: String) -> HSEventTap.CallbackDecision {
+            let harness = JSTestHarness()
+            harness.loadModule(HSEventTapModule.self, as: "eventtap")
+            return HSEventTap.interpretCallbackResult(harness.evalValue(script), tapIdentifier: "test")
+        }
+
+        @Test("A boolean decides whether the event passes through", arguments: [true, false])
+        func testBoolean(_ value: Bool) {
+            let result = decision(for: "\(value)")
+            #expect(result.passThrough == value)
+            #expect(result.isExplicit)
+            #expect(result.eventsToPost.isEmpty)
+        }
+
+        @Test("A value that isn't a boolean or an array passes the event through, and isn't explicit",
+              arguments: ["undefined", "null", "0", "'consume'", "({})"])
+        func testOtherValues(_ script: String) {
+            let result = decision(for: script)
+            #expect(result.passThrough)
+            #expect(!result.isExplicit)
+            #expect(result.eventsToPost.isEmpty)
+        }
+
+        @Test("[decision, events] returns the decision and the events, in order")
+        func testDecisionAndEvents() {
+            let result = decision(for: """
+                [hs.eventtap.consume, [hs.eventtap.makeKeyEventWithCode(1, true), hs.eventtap.makeKeyEventWithCode(2, false)]]
+            """)
+            #expect(!result.passThrough)
+            #expect(result.isExplicit)
+            #expect(result.eventsToPost.map(\.keyCode) == [1, 2])
+        }
+
+        @Test("[decision] alone, or with null or undefined events, posts nothing",
+              arguments: ["[false]", "[false, null]", "[false, undefined]", "[false, []]"])
+        func testDecisionWithoutEvents(_ script: String) {
+            let result = decision(for: script)
+            #expect(!result.passThrough)
+            #expect(result.isExplicit)
+            #expect(result.eventsToPost.isEmpty)
+        }
+
+        @Test("Entries in the events array that aren't events are skipped")
+        func testInvalidEventsSkipped() {
+            let result = decision(for: "[true, [1, hs.eventtap.makeKeyEventWithCode(3, true), 'x', null, {}]]")
+            #expect(result.passThrough)
+            #expect(result.eventsToPost.map(\.keyCode) == [3])
+        }
+
+        @Test("An events value that isn't an array is ignored")
+        func testEventsNotArray() {
+            let result = decision(for: "[false, hs.eventtap.makeKeyEventWithCode(3, true)]")
+            #expect(!result.passThrough)
+            #expect(result.eventsToPost.isEmpty)
+        }
+
+        @Test("An array without a boolean first element passes through, but still posts its events")
+        func testArrayWithoutDecision() {
+            let result = decision(for: "[undefined, [hs.eventtap.makeKeyEventWithCode(4, true)]]")
+            #expect(result.passThrough)
+            #expect(!result.isExplicit)
+            #expect(result.eventsToPost.map(\.keyCode) == [4])
+        }
+    }
+
     // MARK: - Suite 3: Accessibility-gated tests
 
     private nonisolated func isAccessibilityEnabled() -> Bool {
@@ -1119,6 +1190,43 @@ struct HSEventTapTests {
             #expect(received.map(\.type) == [.flagsChanged, .flagsChanged, .keyDown, .keyUp, .flagsChanged, .flagsChanged])
             #expect(received.map(\.keyCode) == [kVK_Command, kVK_Shift, kVK_ANSI_R, kVK_ANSI_R, kVK_Shift, kVK_Command].map(UInt16.init))
             #expect(received.map { $0.modifierFlags.intersection(both) } == [.command, both, both, both, .command, []])
+            #expect(!harness.hasException)
+        }
+
+        // F19 and F18, so nothing is typed into whatever app has focus.
+        @Test("Events a callback returns are posted ahead of the handled event, and skip its tap")
+        func testCallbackPostsEvents() {
+            let harness = makeHarness()
+            var posterSaw: [Int] = []
+            var downstreamSaw: [Int] = []
+            harness.registerCallback("sawAtPoster") { (code: Int) in posterSaw.append(code) }
+            harness.registerCallback("sawDownstream") { (code: Int) in downstreamSaw.append(code) }
+
+            // Taps are inserted at the head of the session's taps, so the one started last sees
+            // events first: the poster runs ahead of the downstream tap.
+            harness.eval("""
+                var downstream = hs.eventtap.addWatcher([hs.eventtap.eventTypes.keyDown], function(evt) {
+                    if (evt.keyCode !== \(kVK_F19) && evt.keyCode !== \(kVK_F18)) return hs.eventtap.emit
+                    sawDownstream(evt.keyCode)
+                    return hs.eventtap.consume
+                })
+                downstream.start()
+                var poster = hs.eventtap.addWatcher([hs.eventtap.eventTypes.keyDown], function(evt) {
+                    if (evt.keyCode !== \(kVK_F19) && evt.keyCode !== \(kVK_F18)) return hs.eventtap.emit
+                    sawAtPoster(evt.keyCode)
+                    if (evt.keyCode !== \(kVK_F19)) return hs.eventtap.emit
+                    return [hs.eventtap.emit, [hs.eventtap.makeKeyEventWithCode(\(kVK_F18), true)]]
+                })
+                poster.start()
+            """)
+            harness.eval("hs.eventtap.keyStroke([], \(kVK_F19))")
+
+            let ok = harness.waitFor(timeout: 1.0) { downstreamSaw.count >= 2 }
+            harness.eval("poster.stop(); downstream.stop()")
+
+            #expect(ok, "The downstream tap should have seen both events")
+            #expect(posterSaw == [kVK_F19], "The posted event must not pass through the tap that posted it")
+            #expect(downstreamSaw == [kVK_F18, kVK_F19], "The posted event must arrive ahead of the handled one")
             #expect(!harness.hasException)
         }
 
