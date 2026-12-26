@@ -139,7 +139,7 @@ import Carbon
     ///
     /// A modify tap's callback can also return `[decision, events]`, where `decision` is
     /// `hs.eventtap.consume` or `hs.eventtap.emit` and `events` is an array of `HSEventTapEvent`s
-    /// to post. They're posted in order, ahead of the event being handled, and don't pass through
+    /// to post (at most 1000). They're posted in order, ahead of the event being handled, and don't pass through
     /// this tap again (unlike `event.post()`, which posts behind it and through every tap).
     ///
     /// - Parameters:

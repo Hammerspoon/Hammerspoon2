@@ -1061,6 +1061,21 @@ struct HSEventTapTests {
             #expect(result.eventsToPost.isEmpty)
         }
 
+        @Test("An events array longer than the limit is ignored, however sparse",
+              arguments: ["new Array(2 ** 31)", "new Array(2 ** 32 - 1)", "new Array(\(HSEventTap.maxEventsToPost + 1))"])
+        func testOversizedEventsIgnored(_ events: String) {
+            let result = decision(for: "[false, \(events)]")
+            #expect(!result.passThrough)
+            #expect(result.isExplicit)
+            #expect(result.eventsToPost.isEmpty)
+        }
+
+        @Test("A sparse events array within the limit posts only its events")
+        func testSparseEventsArray() {
+            let result = decision(for: "(() => { const a = new Array(10); a[7] = hs.eventtap.makeKeyEventWithCode(5, true); return [true, a] })()")
+            #expect(result.eventsToPost.map(\.keyCode) == [5])
+        }
+
         @Test("An array without a boolean first element passes through, but still posts its events")
         func testArrayWithoutDecision() {
             let result = decision(for: "[undefined, [hs.eventtap.makeKeyEventWithCode(4, true)]]")
