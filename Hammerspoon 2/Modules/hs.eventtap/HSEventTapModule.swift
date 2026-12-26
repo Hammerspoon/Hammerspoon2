@@ -45,8 +45,9 @@ import Carbon
 ///
 /// ## Posting events from a tap
 ///
-/// A callback can return `[decision, events]` to post events ahead of the one being handled.
-/// They skip the tap that posted them, so they won't call its callback again:
+/// A callback can return `[decision, events]` to post events. They skip the tap that posted
+/// them, so they won't call its callback again. A modify tap's events arrive ahead of the event
+/// being handled; a listen-only tap ignores the decision and its events arrive just after it:
 ///
 /// ```js
 /// const doubler = hs.eventtap.addWatcher(
@@ -134,17 +135,19 @@ import Carbon
     ///
     /// The callback receives an `HSEventTapEvent`. For modify taps (`listenOnly` omitted or false),
     /// return `hs.eventtap.consume` (false) to suppress the event or `hs.eventtap.emit` (true)
-    /// to pass it through. For listen-only taps the callback's return value is ignored — events
-    /// are always delivered to other applications. Requires Accessibility permission.
+    /// to pass it through. For listen-only taps that decision is ignored — events are always
+    /// delivered to other applications. Requires Accessibility permission.
     ///
-    /// A modify tap's callback can also return `[decision, events]`, where `decision` is
+    /// Either kind of tap's callback can also return `[decision, events]`, where `decision` is
     /// `hs.eventtap.consume` or `hs.eventtap.emit` and `events` is an array of `HSEventTapEvent`s
-    /// to post (at most 1000). They're posted in order, ahead of the event being handled, and don't pass through
-    /// this tap again (unlike `event.post()`, which posts behind it and through every tap).
+    /// to post (at most 1000). They're posted in order and don't pass through this tap again
+    /// (unlike `event.post()`, which posts through every tap). A modify tap's events arrive ahead
+    /// of the event being handled. A listen-only tap ignores `decision`, and because macOS doesn't
+    /// hold the event while a listen-only tap's callback runs, its events arrive just after it.
     ///
     /// - Parameters:
     ///   - types: An array of event type integers from `hs.eventtap.eventTypes`
-    ///   - callback: {(event: HSEventTapEvent) => boolean | [boolean, HSEventTapEvent[]] | undefined} Function called for each matching event. The return value is only meaningful for modify taps.
+    ///   - callback: {(event: HSEventTapEvent) => boolean | [boolean, HSEventTapEvent[]] | undefined} Function called for each matching event. Listen-only taps ignore the decision, but still post any returned events (just after the handled event, not ahead of it).
     ///   - listenOnly?: If true, the tap receives events but cannot modify or suppress them. Omit or pass false for a modify tap (the default).
     /// - Returns: An HSEventTap watcher, or null if the tap could not be created
     /// - Note: event tap watchers will not be automatically destroyed by JavaScript garbage collection. You *MUST* call `removeWatcher()` if you want to dispose of a watcher.

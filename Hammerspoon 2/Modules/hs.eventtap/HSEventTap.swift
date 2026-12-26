@@ -50,7 +50,7 @@ import CoreGraphics
     @objc @discardableResult func stop() -> HSEventTap
 
     /// Replace the callback function
-    /// - Parameter callback: {(event: HSEventTapEvent) => boolean | [boolean, HSEventTapEvent[]] | undefined} A function called for each matching event. Return false to consume (suppress) the event; return anything else to pass it through. To also post events, return `[decision, events]`: the events enter the event stream ahead of the one being handled, and skip this tap (modify taps only).
+    /// - Parameter callback: {(event: HSEventTapEvent) => boolean | [boolean, HSEventTapEvent[]] | undefined} A function called for each matching event. Return false to consume (suppress) the event; return anything else to pass it through. To also post events, return `[decision, events]`: the events skip this tap, and enter the event stream ahead of the one being handled. Listen-only taps can post events too, but ignore `decision`, and their events arrive just after the handled one.
     /// - Returns: This tap, for chaining
     /// - Example:
     /// ```js
@@ -256,24 +256,26 @@ import CoreGraphics
             context.exception = nil
         }
 
-        // For listen-only taps the OS ignores the return value; always pass through.
-        if listenOnly { return unsafe Unmanaged.passUnretained(event) }
-
         let decision = Self.interpretCallbackResult(result, tapIdentifier: identifier)
 
-        // Warn once per modify tap if the callback does not explicitly return a boolean.
-        if !hasWarnedAboutReturnValue, !decision.isExplicit {
-            AKWarning("hs.eventtap(\(identifier)): callback did not return hs.eventtap.consume or hs.eventtap.emit — defaulting to emit (pass-through). Return false/hs.eventtap.consume to suppress events, or true/hs.eventtap.emit to pass them through.")
-            hasWarnedAboutReturnValue = true
-        }
-
-        // Post any events the callback returned. Posting through the tap's proxy puts them into
-        // the event stream ahead of the event being handled, and past this tap (as v1 did).
+        // Post any events the callback returned, from either kind of tap. Posting through the tap's
+        // proxy puts them into the event stream past this tap (as v1 did). For a modify tap they're
+        // ahead of the event being handled; a listen-only tap doesn't hold the event, so it has
+        // already moved on and they land just after it.
         if !decision.eventsToPost.isEmpty {
             PermissionsManager.shared.warnIfEventPostingDenied("hs.eventtap(\(identifier))")
             for newEvent in decision.eventsToPost {
                 unsafe newEvent.cgEvent.tapPostEvent(proxy)
             }
+        }
+
+        // For listen-only taps the OS ignores the decision; always pass through.
+        if listenOnly { return unsafe Unmanaged.passUnretained(event) }
+
+        // Warn once per modify tap if the callback does not explicitly return a boolean.
+        if !hasWarnedAboutReturnValue, !decision.isExplicit {
+            AKWarning("hs.eventtap(\(identifier)): callback did not return hs.eventtap.consume or hs.eventtap.emit — defaulting to emit (pass-through). Return false/hs.eventtap.consume to suppress events, or true/hs.eventtap.emit to pass them through.")
+            hasWarnedAboutReturnValue = true
         }
 
         // Returning false from the callback suppresses (consumes) the event.
