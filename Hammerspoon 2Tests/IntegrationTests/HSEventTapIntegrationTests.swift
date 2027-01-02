@@ -698,6 +698,38 @@ struct HSEventTapTests {
             #expect(!harness.hasException)
         }
 
+        // MARK: isRepeat
+
+        @Test("isRepeat is false for a new key press")
+        func testIsRepeatFalseForNewKeyPress() {
+            let harness = makeHarness()
+            harness.eval("var evt = hs.eventtap.makeKeyEvent('a', true)")
+            #expect(harness.evalBool("evt.isRepeat") == false)
+            #expect(!harness.hasException)
+        }
+
+        @Test("isRepeat is true for an auto-repeated key down")
+        func testIsRepeatTrueForAutorepeat() throws {
+            let harness = makeHarness()
+            let cgEvent = try #require(CGEvent(keyboardEventSource: nil, virtualKey: 0, keyDown: true))
+            // Set the field as macOS does for the key downs it repeats while a key is held.
+            cgEvent.setIntegerValueField(.keyboardEventAutorepeat, value: 1)
+            harness.context.setObject(HSEventTapEvent(cgEvent: cgEvent), forKeyedSubscript: "evt" as NSString)
+            #expect(harness.evalBool("evt.isRepeat") == true)
+            #expect(harness.evalBool("evt.duplicate().isRepeat") == true)
+            #expect(!harness.hasException)
+        }
+
+        @Test("isRepeat is false for events that aren't key down events")
+        func testIsRepeatFalseForNonKeyDownEvent() {
+            let harness = makeHarness()
+            harness.eval("var up = hs.eventtap.makeKeyEvent('a', false)")
+            harness.eval("var click = hs.eventtap.makeMouseEvent(hs.eventtap.eventTypes.leftMouseDown, 400, 300, 0)")
+            #expect(harness.evalBool("up.isRepeat") == false)
+            #expect(harness.evalBool("click.isRepeat") == false)
+            #expect(!harness.hasException)
+        }
+
         // MARK: System keys
         //
         // These only build and decode events - posting them would play/pause media or change the
