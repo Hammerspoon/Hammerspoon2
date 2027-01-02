@@ -539,9 +539,13 @@ struct HSUITests {
             return (nsWindow, hosting.rootView.background, harness)
         }
 
+        private func glass(of background: UICanvasBackground) -> UIGlassBackground? {
+            guard case .glass(let glass) = background else { return nil }
+            return glass
+        }
+
         private func glassCornerRadius(of background: UICanvasBackground) -> CGFloat? {
-            guard case .glass(_, let cornerRadius) = background else { return nil }
-            return cornerRadius
+            glass(of: background)?.cornerRadius
         }
 
         @Test("backgroundGlass() puts the content on glass in a transparent window with a shadow")
@@ -549,7 +553,11 @@ struct HSUITests {
             let (nsWindow, background, harness) = try shownBackground("""
                 var w = hs.ui.window({x: 0, y: 0, w: 100, h: 100}).titled(false).backgroundGlass().text("Test")
             """)
-            #expect(glassCornerRadius(of: background) == HSUIWindow.defaultGlassCornerRadius)
+            let options = try #require(glass(of: background))
+            #expect(options == UIGlassBackground())
+            #expect(options.cornerRadius == UIGlassBackground.defaultCornerRadius)
+            #expect(options.style == .regular)
+            #expect(options.tint == nil)
             #expect(nsWindow.backgroundColor.alphaComponent == 0)
             #expect(!nsWindow.isOpaque)
             #expect(nsWindow.hasShadow)
@@ -564,7 +572,14 @@ struct HSUITests {
                     .backgroundGlass({cornerRadius: 8, style: "clear", tint: HSColor.hex("#0A84FF40")})
                     .text("Test")
             """)
-            #expect(glassCornerRadius(of: background) == 8)
+            let options = try #require(glass(of: background))
+            #expect(options.cornerRadius == 8)
+            #expect(options.style == .clear)
+            let tint = try #require(options.tint?.usingColorSpace(.sRGB))
+            #expect(abs(tint.redComponent - 0x0A / 255.0) < 0.01)
+            #expect(abs(tint.greenComponent - 0x84 / 255.0) < 0.01)
+            #expect(abs(tint.blueComponent - 1) < 0.01)
+            #expect(abs(tint.alphaComponent - 0x40 / 255.0) < 0.01)
             harness.eval("w.destroy()")
         }
 
@@ -592,8 +607,21 @@ struct HSUITests {
                 var w = hs.ui.window({x: 0, y: 0, w: 100, h: 100})
                     .titled(false).backgroundColor("#FF0000").backgroundGlass().text("Test")
             """)
-            #expect(glassCornerRadius(of: glassBackground) == HSUIWindow.defaultGlassCornerRadius)
+            #expect(glassCornerRadius(of: glassBackground) == UIGlassBackground.defaultCornerRadius)
             glassHarness.eval("w.destroy()")
+        }
+
+        @Test("an invalid backgroundGlass() tint keeps the glass set before it")
+        func testGlassInvalidTintKeepsEarlierGlass() throws {
+            let (_, background, harness) = try shownBackground("""
+                var w = hs.ui.window({x: 0, y: 0, w: 100, h: 100})
+                    .titled(false)
+                    .backgroundGlass({cornerRadius: 8})
+                    .backgroundGlass({tint: "#GGGGGG"})
+                    .text("Test")
+            """)
+            #expect(glass(of: background) == UIGlassBackground(cornerRadius: 8))
+            harness.eval("w.destroy()")
         }
 
         @Test("backgroundGlass() with invalid options logs an error, doesn't throw, and leaves the background alone",
@@ -601,6 +629,7 @@ struct HSUITests {
                   "'big'",
                   "{style: 'frosted'}",
                   "{tint: 42}",
+                  "{tint: '#GGGGGG'}",
                   "{cornerRadius: 'round'}",
               ])
         func testGlassInvalidOptions(options: String) throws {

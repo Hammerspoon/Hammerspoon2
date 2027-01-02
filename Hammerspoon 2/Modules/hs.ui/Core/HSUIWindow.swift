@@ -698,7 +698,7 @@ import SwiftUI
     private var windowBackgroundColor = Color(nsColor: .windowBackgroundColor)
     // Set by backgroundGlass(), and cleared by backgroundColor(): the glass is drawn instead of
     // windowBackgroundColor, in a borderless window
-    private var windowGlass: (glass: Glass, cornerRadius: CGFloat)?
+    private var windowGlass: UIGlassBackground?
     private weak var module: HSUIModule?
 
     // A shown window is active: it stays on screen, with its callbacks (and those of any web
@@ -837,7 +837,7 @@ import SwiftUI
         }
         let background: UICanvasBackground
         if let windowGlass, !isTitled {
-            background = .glass(windowGlass.glass, cornerRadius: windowGlass.cornerRadius)
+            background = .glass(windowGlass)
             // Only the glass is drawn, so the window server shapes the shadow to its corners
             window.backgroundColor = .clear
             window.hasShadow = true
@@ -1057,43 +1057,40 @@ import SwiftUI
         return self
     }
 
-    /// The corner radius backgroundGlass() uses when none is asked for
-    static let defaultGlassCornerRadius: CGFloat = 16
-
     @objc func backgroundGlass(_ options: JSValue) -> HSUIWindow {
-        var glass = Glass.regular
-        var cornerRadius = Self.defaultGlassCornerRadius
+        var glass = UIGlassBackground()
 
         if options.isObject {
             if let style = options.forProperty("style"), !style.isUndefined, !style.isNull {
                 switch style.toString() {
-                case "regular": glass = .regular
-                case "clear":   glass = .clear
+                case "regular": glass.style = .regular
+                case "clear":   glass.style = .clear
                 default:
                     AKError("hs.ui.window: backgroundGlass() style must be 'regular' or 'clear'")
                     return self
                 }
             }
             if let tint = options.forProperty("tint"), !tint.isUndefined, !tint.isNull {
-                guard let hsColor = HSColor.fromJSValue(tint) else {
+                // nsColor(from:) rejects a malformed hex string, where fromJSValue() makes it black
+                guard let color = HSColor.nsColor(from: tint) else {
                     AKError("hs.ui.window: backgroundGlass() tint requires a hex color string or HSColor object")
                     return self
                 }
-                glass = glass.tint(hsColor.color)
+                glass.tint = color
             }
             if let radius = options.forProperty("cornerRadius"), !radius.isUndefined, !radius.isNull {
                 guard radius.isNumber, radius.toDouble().isFinite else {
                     AKError("hs.ui.window: backgroundGlass() cornerRadius must be a number")
                     return self
                 }
-                cornerRadius = max(0, CGFloat(radius.toDouble()))
+                glass.cornerRadius = max(0, CGFloat(radius.toDouble()))
             }
         } else if !options.isUndefined && !options.isNull {
             AKError("hs.ui.window: backgroundGlass() options must be an object, or omitted")
             return self
         }
 
-        windowGlass = (glass, cornerRadius)
+        windowGlass = glass
         return self
     }
 

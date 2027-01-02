@@ -28,12 +28,12 @@ struct UICanvasView: View {
         switch background {
         case .color(let color):
             canvas.background(color.ignoresSafeArea())
-        case .glass(let glass, let cornerRadius):
-            let shape = RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
+        case .glass(let glass):
+            let shape = RoundedRectangle(cornerRadius: glass.cornerRadius, style: .continuous)
             // glassEffect(in:) only shapes the glass, so clip the content too, or a web view
             // or fill that reaches the window's edges pokes out past the rounded corners
             canvas
-                .glassEffect(glass, in: shape)
+                .glassEffect(glass.glass, in: shape)
                 .clipShape(shape)
         }
     }

@@ -11,5 +11,5 @@ enum UICanvasBackground {
     /// A flat color filling the window
     case color(Color)
     /// Liquid Glass in a rounded rectangle, which also clips the content to its corners
-    case glass(Glass, cornerRadius: CGFloat)
+    case glass(UIGlassBackground)
 }
