@@ -82,6 +82,10 @@ class AppDelegate: NSObject, NSApplicationDelegate {
     }
 
     func application(_ application: NSApplication, open urls: [URL]) {
+        // The URLs arrive in an Apple event (GURL or odoc), which records the PID of the app that
+        // sent it, e.g. the app whose link was clicked. It's only current during this call.
+        let senderPID = NSAppleEventManager.shared().currentAppleEvent?
+            .attributeDescriptor(forKeyword: keySenderPIDAttr)?.int32Value ?? -1
         for url in urls {
             switch OpenedURLRoute(for: url, importSpoonsOnOpen: SettingsManager.shared.importSpoonsOnOpen) {
             case .importSpoon:
@@ -89,7 +93,7 @@ class AppDelegate: NSObject, NSApplicationDelegate {
             case .openFile:
                 openFileQueue.open(url)
             case .urlEvent:
-                URLEventDispatcher.shared.dispatch(url)
+                URLEventDispatcher.shared.dispatch(url, senderPID: senderPID)
             }
         }
     }

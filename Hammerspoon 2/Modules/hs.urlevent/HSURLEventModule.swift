@@ -184,8 +184,8 @@ import JavaScriptCoreExtras
     required init(engineID: UUID) {
         self.engineID = engineID
         super.init()
-        URLEventDispatcher.shared.setHandler { [weak self] url in
-            self?.handleURL(url)
+        URLEventDispatcher.shared.setHandler { [weak self] url, senderPID in
+            self?.handleURL(url, senderPID: senderPID)
         }
         AKGarbage("Init of \(moduleName): \(engineID)")
     }
@@ -216,11 +216,10 @@ import JavaScriptCoreExtras
 
     // MARK: - Internal URL dispatch
 
-    func handleURL(_ url: URL) {
+    func handleURL(_ url: URL, senderPID: pid_t) {
         let scheme = url.scheme ?? ""
         let fullURL = url.absoluteString
         let params = parseQueryParams(from: url)
-        let senderPID = -1
 
         switch scheme {
         case "hammerspoon2":
