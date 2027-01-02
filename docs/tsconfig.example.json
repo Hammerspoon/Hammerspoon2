@@ -8,6 +8,12 @@
     // Output directory for compiled JavaScript
     "outDir": "./compiled",
 
+    // The compiled output mirrors your source layout below this directory, so ./config.ts
+    // compiles to ./compiled/config.js and ./src/foo.ts to ./compiled/src/foo.js. If you keep
+    // all of your TypeScript in a subdirectory, set this to that directory (e.g. "./src") and
+    // its files compile straight into ./compiled instead
+    "rootDir": ".",
+
     // Strict type checking
     "strict": true,
     "noImplicitAny": true,

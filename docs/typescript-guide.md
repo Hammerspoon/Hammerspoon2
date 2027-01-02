@@ -24,6 +24,9 @@ ever loaded.
 
 ### 1. Install TypeScript
 
+You need TypeScript 6.0 or later: the example tsconfig below targets ES2025, which older
+releases don't know about.
+
 In your config directory (`hs.appinfo.configDir`, typically `~/.config/Hammerspoon2/`):
 
 ```bash
@@ -64,7 +67,9 @@ To read the TS docs using the in-app viewer, call `hs.docs.show(null, true)`.
 
 The example tsconfig's important choices: `module: "commonjs"` (matching how Hammerspoon's
 own `require()` works), an `outDir` of `./compiled` so compiled output stays out of the way,
-and `strict` mode on. Point its `include` at wherever your `.ts` files actually live:
+a `rootDir` of `.` so the compiled files mirror your source layout (`src/foo.ts` becomes
+`compiled/src/foo.js`), and `strict` mode on. Point its `include` at wherever your `.ts` files
+actually live:
 
 ```json
 {
@@ -146,7 +151,10 @@ pick up each recompiled build.
 This works exactly like the plain-JS version covered in
 [Splitting a growing config into multiple files](getting-started.html#splitting-a-growing-config-into-multiple-files)
 — `require()` doesn't know or care whether the file it's loading started out as `.ts`, only
-that the compiled `.js` exists on disk. A common structure:
+that the compiled `.js` exists on disk. A common structure keeps all the TypeScript in `src/`
+and sets `"rootDir": "./src"` in `tsconfig.json`, so it compiles straight into `compiled/`
+(with the example's default `rootDir` of `.`, the same files would land in `compiled/src/`
+instead):
 
 ```
 config/
