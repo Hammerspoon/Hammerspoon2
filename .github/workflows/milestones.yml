@@ -1,0 +1,119 @@
+name: Milestones
+
+# Closes the milestone for a version once its release is published.
+#
+# A milestone matches a release when its title is the same version as the
+# release's tag, ignoring a leading "v" and trailing ".0"s, so the release
+# tagged 2.0.0 closes a milestone called "2.0" or "2.0.0" (but not "2.0.1").
+# Milestones whose titles aren't plain versions (e.g. "1.0 beta 1") are never
+# touched, and prereleases (release candidates) close nothing.
+#
+# scripts/release/release.sh creates each release as a draft and publishes it
+# once its assets are uploaded, with the maintainer's own token, so this runs
+# once per release, only after it has actually gone out. To close a milestone
+# by hand (e.g. for a release published before this workflow existed, or once
+# a milestone's leftover items have been dealt with), run it from the Actions
+# tab with the release's tag.
+#
+# A milestone that still has open issues or pull requests is left open, and
+# the run fails, listing them. Close them or move them to another milestone,
+# then run this workflow by hand with the release's tag to close it.
+
+on:
+  release:
+    types: [published]
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "Tag of the published release whose milestone to close"
+        required: true
+        type: string
+
+permissions:
+  contents: read
+  issues: write
+
+jobs:
+  close:
+    name: Close milestone
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Close matching milestone
+        uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0
+        env:
+          TAG: ${{ github.event.release.tag_name || inputs.tag }}
+        with:
+          script: |
+            const { owner, repo } = context.repo;
+            const tag = process.env.TAG.trim();
+
+            // "v2.0", "2.0.0" and "2" all become "2.0.0"; anything that isn't
+            // a plain version (prereleases, "1.0 beta 1", ...) becomes null.
+            function normalise(version) {
+              const match = /^v?(\d+)(?:\.(\d+))?(?:\.(\d+))?$/.exec(version.trim());
+              if (!match) return null;
+              return match.slice(1).map((part) => Number(part ?? 0)).join('.');
+            }
+
+            // Look the release up rather than trusting the event, so a manual
+            // run can't close a milestone for a draft or missing release.
+            let release;
+            try {
+              ({ data: release } = await github.rest.repos.getReleaseByTag({ owner, repo, tag }));
+            } catch (error) {
+              if (error.status === 404) {
+                core.setFailed(`There's no published release tagged "${tag}".`);
+                return;
+              }
+              throw error;
+            }
+            if (release.draft) {
+              core.setFailed(`The release tagged "${tag}" is still a draft.`);
+              return;
+            }
+            if (release.prerelease) {
+              core.info(`"${tag}" is a prerelease, so no milestone is closed.`);
+              return;
+            }
+
+            const version = normalise(tag);
+            if (!version) {
+              core.info(`"${tag}" isn't a plain version number, so no milestone is closed.`);
+              return;
+            }
+
+            const milestones = await github.paginate(github.rest.issues.listMilestones, {
+              owner, repo, state: 'open', per_page: 100,
+            });
+            const matches = milestones.filter((m) => normalise(m.title) === version);
+            if (matches.length === 0) {
+              core.info(`No open milestone matches version ${version}.`);
+              return;
+            }
+
+            const blocked = [];
+            for (const milestone of matches) {
+              if (milestone.open_issues > 0) {
+                const open = await github.paginate(github.rest.issues.listForRepo, {
+                  owner, repo, milestone: String(milestone.number), state: 'open', per_page: 100,
+                });
+                const list = open.map((i) => `#${i.number} ${i.title}`).join('\n');
+                core.error(
+                  `Milestone "${milestone.title}" still has ${milestone.open_issues} open issue(s) or pull request(s), so it was left open:\n${list}`,
+                  { title: `Milestone "${milestone.title}" left open` },
+                );
+                blocked.push(milestone.title);
+                continue;
+              }
+              core.info(`Closing milestone "${milestone.title}" (#${milestone.number}).`);
+              await github.rest.issues.updateMilestone({
+                owner, repo, milestone_number: milestone.number, state: 'closed',
+              });
+            }
+            if (blocked.length > 0) {
+              core.setFailed(
+                `Left open, because they still have open items: ${blocked.map((t) => `"${t}"`).join(', ')}. ` +
+                `Close or move those items, then run this workflow again with the tag "${tag}".`,
+              );
+            }
