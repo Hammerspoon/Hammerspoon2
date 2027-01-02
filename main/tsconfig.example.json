@@ -1,0 +1,62 @@
+{
+  "compilerOptions": {
+    // Target modern JavaScript
+    "target": "ES2025",
+    "module": "commonjs",
+    "lib": ["ES2025"],
+
+    // Output directory for compiled JavaScript
+    "outDir": "./compiled",
+
+    // The compiled output mirrors your source layout below this directory, so ./config.ts
+    // compiles to ./compiled/config.js and ./src/foo.ts to ./compiled/src/foo.js. If you keep
+    // all of your TypeScript in a subdirectory, set this to that directory (e.g. "./src") and
+    // its files compile straight into ./compiled instead
+    "rootDir": ".",
+
+    // Strict type checking
+    "strict": true,
+    "noImplicitAny": true,
+    "strictNullChecks": true,
+    "strictFunctionTypes": true,
+    "strictBindCallApply": true,
+    "strictPropertyInitialization": true,
+    "noImplicitThis": true,
+    "alwaysStrict": true,
+
+    // Additional checks
+    "noUnusedLocals": true,
+    "noUnusedParameters": true,
+    "noImplicitReturns": true,
+    "noFallthroughCasesInSwitch": true,
+
+    // Module interop
+    "esModuleInterop": true,
+    "allowSyntheticDefaultImports": true,
+    "resolveJsonModule": true,
+
+    // Source maps for debugging
+    "sourceMap": true,
+
+    // Skip lib check for faster compilation
+    "skipLibCheck": true,
+    "forceConsistentCasingInFileNames": true,
+
+    // Include Hammerspoon type definitions
+    "types": []
+  },
+
+  // Include your TypeScript config files (and the hammerspoon.d.ts symlinked next to them), and
+  // the type declarations of any installed Spoons that ship them
+  "include": [
+    "*.ts",
+    "src/**/*.ts",
+    "Spoons/*/init.d.ts"
+  ],
+
+  // Exclude output and dependencies
+  "exclude": [
+    "node_modules",
+    "compiled"
+  ]
+}
