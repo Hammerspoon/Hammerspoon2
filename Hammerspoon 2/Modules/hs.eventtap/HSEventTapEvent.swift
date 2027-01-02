@@ -96,23 +96,91 @@ import Carbon
     /// ```
     @objc var buttonNumber: Int { get set }
 
-    /// The horizontal scroll delta for scroll wheel events
+    /// The horizontal scroll delta for scroll wheel events, in lines, which may be fractional.
+    ///
+    /// Setting this changes how far the event scrolls. The pixel delta (`scrollingPixelDeltaX`)
+    /// is scaled to match, so negating this reverses the event's horizontal scrolling. To choose
+    /// the pixel delta yourself, set `scrollingPixelDeltaX` after this.
     /// - Example:
     /// ```js
     /// hs.eventtap.addWatcher([hs.eventtap.eventTypes.scrollWheel], (event) => {
     ///     console.log("Scroll X: " + event.scrollingDeltaX)
     /// })
     /// ```
-    @objc var scrollingDeltaX: Double { get }
+    @objc var scrollingDeltaX: Double { get set }
 
-    /// The vertical scroll delta for scroll wheel events
+    /// The vertical scroll delta for scroll wheel events, in lines, which may be fractional.
+    ///
+    /// Setting this changes how far the event scrolls. The pixel delta (`scrollingPixelDeltaY`)
+    /// is scaled to match, so negating this reverses the event's vertical scrolling. To choose
+    /// the pixel delta yourself, set `scrollingPixelDeltaY` after this.
+    /// - Example:
+    /// ```js
+    /// // Reverse the direction of the mouse wheel, but not of the trackpad
+    /// const tap = hs.eventtap.addWatcher([hs.eventtap.eventTypes.scrollWheel], (event) => {
+    ///     if (!event.isContinuousScroll) event.scrollingDeltaY = -event.scrollingDeltaY
+    ///     return hs.eventtap.emit
+    /// })
+    /// tap.start()
+    /// ```
+    @objc var scrollingDeltaY: Double { get set }
+
+    /// The horizontal scroll delta for scroll wheel events, in pixels.
+    ///
+    /// Applications that scroll smoothly, as most do on a trackpad, use this rather than
+    /// `scrollingDeltaX`. Setting it changes only the pixel delta.
     /// - Example:
     /// ```js
     /// hs.eventtap.addWatcher([hs.eventtap.eventTypes.scrollWheel], (event) => {
-    ///     console.log("Scroll Y: " + event.scrollingDeltaY)
+    ///     console.log("Scrolled " + event.scrollingPixelDeltaX + " pixels horizontally")
     /// })
     /// ```
-    @objc var scrollingDeltaY: Double { get }
+    @objc var scrollingPixelDeltaX: Double { get set }
+
+    /// The vertical scroll delta for scroll wheel events, in pixels.
+    ///
+    /// Applications that scroll smoothly, as most do on a trackpad, use this rather than
+    /// `scrollingDeltaY`. Setting it changes only the pixel delta.
+    /// - Example:
+    /// ```js
+    /// // Make trackpad scrolling twice as fast
+    /// const tap = hs.eventtap.addWatcher([hs.eventtap.eventTypes.scrollWheel], (event) => {
+    ///     if (event.isContinuousScroll) event.scrollingPixelDeltaY *= 2
+    ///     return hs.eventtap.emit
+    /// })
+    /// tap.start()
+    /// ```
+    @objc var scrollingPixelDeltaY: Double { get set }
+
+    /// Where this scroll wheel event falls in a scrolling gesture on a trackpad or Magic Mouse:
+    /// "mayBegin" (fingers touched down), "began", "changed", "ended" (fingers lifted) or
+    /// "cancelled". Null for scrolling that isn't part of a gesture (such as a mouse wheel, or
+    /// momentum scrolling after the fingers lift, which `momentumPhase` describes), and for
+    /// events that aren't scroll wheel events.
+    /// - Example:
+    /// ```js
+    /// const tap = hs.eventtap.addWatcher([hs.eventtap.eventTypes.scrollWheel], (event) => {
+    ///     if (event.scrollPhase === "began") console.log("Started scrolling")
+    ///     return hs.eventtap.emit
+    /// })
+    /// tap.start()
+    /// ```
+    @objc var scrollPhase: String? { get }
+
+    /// Where this scroll wheel event falls in the momentum (inertial) scrolling that continues
+    /// after the fingers lift from a trackpad or Magic Mouse: "began", "changed" or "ended".
+    /// Null for scrolling that isn't momentum scrolling, and for events that aren't scroll
+    /// wheel events.
+    /// - Example:
+    /// ```js
+    /// // Ignore momentum scrolling, so scrolling stops as soon as the fingers lift
+    /// const tap = hs.eventtap.addWatcher([hs.eventtap.eventTypes.scrollWheel], (event) => {
+    ///     if (event.momentumPhase !== null) return hs.eventtap.consume
+    ///     return hs.eventtap.emit
+    /// })
+    /// tap.start()
+    /// ```
+    @objc var momentumPhase: String? { get }
 
     /// Whether this scroll wheel event came from a device that scrolls continuously, such as a
     /// trackpad or Magic Mouse, rather than one that scrolls in discrete steps, such as a
@@ -187,6 +255,129 @@ import Carbon
     /// tap.start()
     /// ```
     @objc var sourcePID: Int { get }
+
+    /// The Unix process ID of the process macOS intends to deliver this event to, or 0 if it
+    /// hasn't chosen one.
+    ///
+    /// This is macOS's choice at the point event taps see the event, which for keyboard events
+    /// is the frontmost application. Mouse events may also report the frontmost application,
+    /// even when they are over another application's window: to find what is under the
+    /// pointer, use `hs.window.windowAtPoint(event.location)`.
+    /// - Example:
+    /// ```js
+    /// const tap = hs.eventtap.addWatcher([hs.eventtap.eventTypes.keyDown], (event) => {
+    ///     const app = hs.application.frontmost()
+    ///     if (app && event.targetPID === app.pid) console.log("Key press for " + app.name)
+    ///     return hs.eventtap.emit
+    /// })
+    /// tap.start()
+    /// ```
+    @objc var targetPID: Int { get }
+
+    /// When this event occurred, in nanoseconds since the system started, on the same clock as
+    /// `hs.timer.absoluteTime()`. Events made with `hs.eventtap`'s `make...` functions may
+    /// report 0.
+    /// - Example:
+    /// ```js
+    /// // Detect the Shift key being tapped twice within 300ms
+    /// let lastShift = 0
+    /// const tap = hs.eventtap.addWatcher([hs.eventtap.eventTypes.flagsChanged], (event) => {
+    ///     if (!event.flags.includes("shift")) return hs.eventtap.emit
+    ///     if (event.timestamp - lastShift < 300e6) console.log("Double Shift")
+    ///     lastShift = event.timestamp
+    ///     return hs.eventtap.emit
+    /// })
+    /// tap.start()
+    /// ```
+    @objc var timestamp: Int { get }
+
+    /// A number stored in the event for your own use, 0 unless something has set it.
+    ///
+    /// Tag the events you post with a value of your choosing, and your watchers can then
+    /// recognise them, for example to let them through rather than acting on them again.
+    /// It is an integer: fractional values are truncated.
+    /// - Example:
+    /// ```js
+    /// const MY_TAG = 4242
+    /// const tap = hs.eventtap.addWatcher([hs.eventtap.eventTypes.keyDown], (event) => {
+    ///     if (event.userData === MY_TAG) return hs.eventtap.emit  // posted by us below
+    ///     console.log("Key pressed: " + event.keyCode)
+    ///     return hs.eventtap.emit
+    /// })
+    /// tap.start()
+    ///
+    /// const evt = hs.eventtap.makeKeyEvent("a", true)
+    /// evt.userData = MY_TAG
+    /// evt.post()  // passes through every tap, including the one above
+    /// ```
+    @objc var userData: Int { get set }
+
+    /// The click count of a mouse button event: 1 for a single click, 2 for the second click of
+    /// a double click, and so on. 0 for events that aren't mouse button or drag events.
+    ///
+    /// Setting this changes the click count that applications see, for example to turn a single
+    /// click into a double click.
+    /// - Example:
+    /// ```js
+    /// const tap = hs.eventtap.addWatcher([hs.eventtap.eventTypes.leftMouseDown], (event) => {
+    ///     if (event.clickCount === 2) console.log("Double click")
+    ///     return hs.eventtap.emit
+    /// })
+    /// tap.start()
+    /// ```
+    @objc var clickCount: Int { get set }
+
+    /// How far the mouse moved horizontally since the previous mouse movement event, in
+    /// pixels. Positive values are to the right. Unlike `location`, this keeps changing when
+    /// the pointer is held at the edge of the screen. 0 for events that aren't mouse events.
+    /// - Example:
+    /// ```js
+    /// const tap = hs.eventtap.addWatcher([hs.eventtap.eventTypes.mouseMoved], (event) => {
+    ///     console.log("Moved " + event.mouseDeltaX + ", " + event.mouseDeltaY)
+    ///     return hs.eventtap.emit
+    /// })
+    /// tap.start()
+    /// ```
+    @objc var mouseDeltaX: Double { get }
+
+    /// How far the mouse moved vertically since the previous mouse movement event, in pixels.
+    /// Positive values are downward. Unlike `location`, this keeps changing when the pointer
+    /// is held at the edge of the screen. 0 for events that aren't mouse events.
+    /// - Example:
+    /// ```js
+    /// const tap = hs.eventtap.addWatcher([hs.eventtap.eventTypes.otherMouseDragged], (event) => {
+    ///     console.log("Dragged " + event.mouseDeltaY + " pixels vertically")
+    ///     return hs.eventtap.emit
+    /// })
+    /// tap.start()
+    /// ```
+    @objc var mouseDeltaY: Double { get }
+
+    /// How firmly a mouse button is being pressed, from 0 to 1. On a Force Touch trackpad this
+    /// varies with the pressure applied; devices that can't sense pressure usually report 1
+    /// while a button is down and 0 otherwise. 0 for events that aren't mouse events.
+    /// - Example:
+    /// ```js
+    /// const tap = hs.eventtap.addWatcher([hs.eventtap.eventTypes.leftMouseDragged], (event) => {
+    ///     if (event.pressure > 0.8) console.log("Pressing hard")
+    ///     return hs.eventtap.emit
+    /// })
+    /// tap.start()
+    /// ```
+    @objc var pressure: Double { get }
+
+    /// The hardware type of the keyboard that produced this keyboard event, as a number macOS
+    /// assigns. It identifies the kind of keyboard, such as ANSI, ISO or JIS, that the key codes
+    /// come from. 0 for events that aren't keyboard events.
+    /// - Example:
+    /// ```js
+    /// const tap = hs.eventtap.addWatcher([hs.eventtap.eventTypes.keyDown], (event) => {
+    ///     console.log("Keyboard type: " + event.keyboardType)
+    ///     return hs.eventtap.emit
+    /// })
+    /// tap.start()
+    /// ```
+    @objc var keyboardType: Int { get }
 
     /// Create an independent copy of this event
     /// - Returns: A new HSEventTapEvent with the same properties, or null if the copy failed
@@ -287,11 +478,72 @@ import Carbon
     }
 
     @objc var scrollingDeltaX: Double {
-        return Double(cgEvent.getIntegerValueField(.scrollWheelEventDeltaAxis2))
+        get { cgEvent.getDoubleValueField(.scrollWheelEventFixedPtDeltaAxis2) }
+        set { setScrollDelta(newValue, lines: .scrollWheelEventDeltaAxis2,
+                             fractionalLines: .scrollWheelEventFixedPtDeltaAxis2,
+                             pixels: .scrollWheelEventPointDeltaAxis2) }
     }
 
     @objc var scrollingDeltaY: Double {
-        return Double(cgEvent.getIntegerValueField(.scrollWheelEventDeltaAxis1))
+        get { cgEvent.getDoubleValueField(.scrollWheelEventFixedPtDeltaAxis1) }
+        set { setScrollDelta(newValue, lines: .scrollWheelEventDeltaAxis1,
+                             fractionalLines: .scrollWheelEventFixedPtDeltaAxis1,
+                             pixels: .scrollWheelEventPointDeltaAxis1) }
+    }
+
+    @objc var scrollingPixelDeltaX: Double {
+        get { cgEvent.getDoubleValueField(.scrollWheelEventPointDeltaAxis2) }
+        set { cgEvent.setDoubleValueField(.scrollWheelEventPointDeltaAxis2, value: newValue) }
+    }
+
+    @objc var scrollingPixelDeltaY: Double {
+        get { cgEvent.getDoubleValueField(.scrollWheelEventPointDeltaAxis1) }
+        set { cgEvent.setDoubleValueField(.scrollWheelEventPointDeltaAxis1, value: newValue) }
+    }
+
+    /// Sets one axis of a scroll event's line delta, keeping its pixel delta in proportion.
+    ///
+    /// Setting the integer line field makes CoreGraphics recompute the other two fields for that
+    /// axis, and its recomputed pixel delta has a different magnitude from the original (3 lines
+    /// of 30 pixels, negated, becomes -24 pixels). So scale the original pixel delta instead,
+    /// then restore the fractional line delta, which the recompute rounds.
+    private func setScrollDelta(_ value: Double, lines: CGEventField,
+                                fractionalLines: CGEventField, pixels: CGEventField) {
+        // A NaN or infinite value from JS would trap when converted to an integer.
+        guard value.isFinite else {
+            AKError("HSEventTapEvent: scroll deltas must be finite numbers, not \(value)")
+            return
+        }
+        let oldLines = cgEvent.getDoubleValueField(fractionalLines)
+        let oldPixels = cgEvent.getDoubleValueField(pixels)
+        let wholeLines = max(Double(Int32.min), min(Double(Int32.max), value.rounded()))
+        cgEvent.setIntegerValueField(lines, value: Int64(wholeLines))
+        cgEvent.setDoubleValueField(fractionalLines, value: value)
+        if oldLines != 0 {
+            cgEvent.setDoubleValueField(pixels, value: (oldPixels * value / oldLines).rounded())
+        }
+    }
+
+    @objc var scrollPhase: String? {
+        guard cgEvent.type == .scrollWheel else { return nil }
+        switch CGScrollPhase(rawValue: UInt32(truncatingIfNeeded: cgEvent.getIntegerValueField(.scrollWheelEventScrollPhase))) {
+        case .mayBegin: return "mayBegin"
+        case .began: return "began"
+        case .changed: return "changed"
+        case .ended: return "ended"
+        case .cancelled: return "cancelled"
+        default: return nil
+        }
+    }
+
+    @objc var momentumPhase: String? {
+        guard cgEvent.type == .scrollWheel else { return nil }
+        switch CGMomentumScrollPhase(rawValue: UInt32(truncatingIfNeeded: cgEvent.getIntegerValueField(.scrollWheelEventMomentumPhase))) {
+        case .begin: return "began"
+        case .continuous: return "changed"
+        case .end: return "ended"
+        default: return nil
+        }
     }
 
     @objc var isContinuousScroll: Bool {
@@ -322,6 +574,60 @@ import Carbon
     @objc var sourcePID: Int {
         return Int(cgEvent.getIntegerValueField(.eventSourceUnixProcessID))
     }
+
+    @objc var targetPID: Int {
+        return Int(cgEvent.getIntegerValueField(.eventTargetUnixProcessID))
+    }
+
+    @objc var timestamp: Int {
+        return Int(clamping: cgEvent.timestamp)
+    }
+
+    @objc var userData: Int {
+        get { Int(cgEvent.getIntegerValueField(.eventSourceUserData)) }
+        set { cgEvent.setIntegerValueField(.eventSourceUserData, value: Int64(newValue)) }
+    }
+
+    @objc var clickCount: Int {
+        get {
+            guard Self.mouseButtonTypes.contains(cgEvent.type) else { return 0 }
+            return Int(cgEvent.getIntegerValueField(.mouseEventClickState))
+        }
+        set { cgEvent.setIntegerValueField(.mouseEventClickState, value: Int64(newValue)) }
+    }
+
+    @objc var mouseDeltaX: Double {
+        guard Self.mouseTypes.contains(cgEvent.type) else { return 0 }
+        return cgEvent.getDoubleValueField(.mouseEventDeltaX)
+    }
+
+    @objc var mouseDeltaY: Double {
+        guard Self.mouseTypes.contains(cgEvent.type) else { return 0 }
+        return cgEvent.getDoubleValueField(.mouseEventDeltaY)
+    }
+
+    @objc var pressure: Double {
+        guard Self.mouseTypes.contains(cgEvent.type) else { return 0 }
+        return cgEvent.getDoubleValueField(.mouseEventPressure)
+    }
+
+    @objc var keyboardType: Int {
+        guard Self.keyboardTypes.contains(cgEvent.type) else { return 0 }
+        return Int(cgEvent.getIntegerValueField(.keyboardEventKeyboardType))
+    }
+
+    /// Mouse button events, which carry a click count.
+    private static let mouseButtonTypes: Set<CGEventType> = [
+        .leftMouseDown, .leftMouseUp, .leftMouseDragged,
+        .rightMouseDown, .rightMouseUp, .rightMouseDragged,
+        .otherMouseDown, .otherMouseUp, .otherMouseDragged,
+    ]
+
+    /// Mouse button and movement events, which carry movement deltas and pressure.
+    private static let mouseTypes: Set<CGEventType> = mouseButtonTypes.union([.mouseMoved])
+
+    /// Keyboard events, which carry a keyboard type.
+    private static let keyboardTypes: Set<CGEventType> = [.keyDown, .keyUp, .flagsChanged]
 
     @objc func duplicate() -> HSEventTapEvent? {
         guard let copy = cgEvent.copy() else { return nil }
