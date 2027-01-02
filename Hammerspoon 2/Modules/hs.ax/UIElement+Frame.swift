@@ -18,12 +18,15 @@ extension UIElement {
     ///
     /// An element that can't be resized (e.g. a fixed-size window) refuses any size, even its own,
     /// so it's only moved.
+    ///
+    /// Some applications (e.g. Ghostty) return an error for a resize that they did apply. An error from
+    /// the first resize is ignored, as it must not stop the move, and the last step sets the size again.
     func setFrameAcrossScreens(_ frame: CGRect) throws {
         guard (try? attributeIsSettable(.size)) != false else {
             try setAttribute(.position, value: frame.origin)
             return
         }
-        try setAttribute(.size, value: frame.size)
+        try? setAttribute(.size, value: frame.size)
         try setAttribute(.position, value: frame.origin)
         try setAttribute(.size, value: frame.size)
     }
