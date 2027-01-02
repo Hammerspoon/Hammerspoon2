@@ -879,4 +879,21 @@ struct HSOSAScriptIntegrationTests {
         let completed = await harness.waitForAsync(timeout: 15.0) { resolved }
         #expect(completed, "Slow script should complete")
     }
+
+    // MARK: - GUI Session Tests
+
+    @Test("Scripts run in the user's GUI session")
+    func testScriptsRunInGUISession() {
+        let harness = JSTestHarness()
+        harness.loadModule(HSOSAScriptModule.self, as: "osascript")
+
+        // Calls made through JXA's ObjC bridge run in the helper process itself.
+        // CGSessionCopyCurrentDictionary() returns NULL outside a Quartz GUI session,
+        // which is where the helper ran before it joined Hammerspoon's session (#689).
+        harness.eval(#"""
+        var r = hs.osascript.javascriptSync('ObjC.import("CoreGraphics"); ObjC.castRefToObject($.CGSessionCopyCurrentDictionary()).count === undefined ? "none" : "session"');
+        """#)
+        #expect(harness.evalBool("r.success") == true)
+        #expect(harness.evalString("r.result") == "session")
+    }
 }
