@@ -765,12 +765,45 @@ struct HSEventTapTests {
             #expect(!harness.hasException)
         }
 
-        @Test("scrollingDeltaY accepts fractional lines")
-        func testScrollingDeltaYFractional() {
+        @Test("scrollingDeltaY accepts fractional lines, rounding the whole-line field and scaling pixels")
+        func testScrollingDeltaYFractional() throws {
             let harness = makeHarness()
-            harness.eval("var evt = hs.eventtap.makeScrollWheelEvent(0, 2, 500, 400)")
+            let cgEvent = try #require(CGEvent(scrollWheelEvent2Source: nil, units: .line,
+                                               wheelCount: 1, wheel1: 2, wheel2: 0, wheel3: 0))
+            let pixels = cgEvent.getDoubleValueField(.scrollWheelEventPointDeltaAxis1)
+            #expect(pixels != 0)
+            harness.context.setObject(HSEventTapEvent(cgEvent: cgEvent), forKeyedSubscript: "evt" as NSString)
             harness.eval("evt.scrollingDeltaY = 1.5")
             #expect(harness.evalDouble("evt.scrollingDeltaY") == 1.5)
+            // Applications that only read whole lines see the value rounded
+            #expect(cgEvent.getIntegerValueField(.scrollWheelEventDeltaAxis1) == 2)
+            #expect(cgEvent.getDoubleValueField(.scrollWheelEventFixedPtDeltaAxis1) == 1.5)
+            #expect(cgEvent.getDoubleValueField(.scrollWheelEventPointDeltaAxis1) == (pixels * 0.75).rounded())
+            #expect(!harness.hasException)
+        }
+
+        @Test("Setting a scroll axis that started at zero gives it line and pixel deltas")
+        func testScrollingDeltaFromZeroAxis() throws {
+            let harness = makeHarness()
+            let cgEvent = try #require(CGEvent(scrollWheelEvent2Source: nil, units: .line,
+                                               wheelCount: 2, wheel1: 3, wheel2: 0, wheel3: 0))
+            harness.context.setObject(HSEventTapEvent(cgEvent: cgEvent), forKeyedSubscript: "evt" as NSString)
+            harness.eval("evt.scrollingDeltaX = -2")
+            #expect(harness.evalDouble("evt.scrollingDeltaX") == -2)
+            #expect(cgEvent.getIntegerValueField(.scrollWheelEventDeltaAxis2) == -2)
+            #expect(cgEvent.getDoubleValueField(.scrollWheelEventFixedPtDeltaAxis2) == -2)
+            // There is no old pixel delta to scale, so it's the one CoreGraphics computes for
+            // the new line delta, which scrolls the same way
+            #expect(cgEvent.getDoubleValueField(.scrollWheelEventPointDeltaAxis2) < 0)
+            #expect(!harness.hasException)
+        }
+
+        @Test("Non-finite scroll deltas are ignored")
+        func testScrollingDeltaNonFinite() {
+            let harness = makeHarness()
+            harness.eval("var evt = hs.eventtap.makeScrollWheelEvent(0, 3, 500, 400)")
+            harness.eval("evt.scrollingDeltaY = NaN; evt.scrollingDeltaY = Infinity")
+            #expect(harness.evalDouble("evt.scrollingDeltaY") == 3)
             #expect(!harness.hasException)
         }
 
