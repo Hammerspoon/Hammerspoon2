@@ -17,13 +17,24 @@ import SwiftUI
 /// needs: NSHostingView makes the content's minimum size the window's.
 struct UICanvasView: View {
     let element: any HSUIElement
-    let backgroundColor: Color
+    let background: UICanvasBackground
 
     var body: some View {
         // A percentage on the outermost element is a share of the whole window
-        UIZStackLayout(fillsProposal: true) {
+        let canvas = UIZStackLayout(fillsProposal: true) {
             element.stackChild()
         }
-        .background(backgroundColor.ignoresSafeArea())
+
+        switch background {
+        case .color(let color):
+            canvas.background(color.ignoresSafeArea())
+        case .glass(let glass, let cornerRadius):
+            let shape = RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
+            // glassEffect(in:) only shapes the glass, so clip the content too, or a web view
+            // or fill that reaches the window's edges pokes out past the rounded corners
+            canvas
+                .glassEffect(glass, in: shape)
+                .clipShape(shape)
+        }
     }
 }
