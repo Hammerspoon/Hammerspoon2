@@ -224,9 +224,8 @@ struct HSOSAScriptIntegrationTests {
         var resolved = false
         harness.registerCallback("onResolve") { resolved = true }
 
-        // Use identifiers that are not recognized AE keywords so they are stored
-        // in the 'usrf' field as unicode strings (which the parser can extract).
-        // 'name' is the reserved AE property pnam and would be dropped by the parser.
+        // Identifiers that are not AE keywords are stored in the record's 'usrf'
+        // field, keyed by the identifier as written.
         harness.eval("""
         var r;
         hs.osascript.applescript('return {firstName: "Alice", personAge: 30}').then(function(result) {
@@ -263,6 +262,141 @@ struct HSOSAScriptIntegrationTests {
         #expect(completed, "Promise should resolve")
         #expect(harness.evalBool("r.success") == true)
         harness.expectTrue("r.result === null")
+    }
+
+    // MARK: - Record And Value Conversion Tests
+
+    @Test("Record fields keyed by AE keywords keep their AppleScript names")
+    func testRecordKeepsKeywordFields() {
+        let harness = JSTestHarness()
+        harness.loadModule(HSOSAScriptModule.self, as: "osascript")
+
+        // 'name' is the keyword 'pnam'; 'firstName' is a user-defined ('usrf') key.
+        harness.eval("var r = hs.osascript.applescriptSync('return {name:\"Bob\", firstName:\"Alice\"}');")
+        #expect(harness.evalBool("r.success") == true)
+        harness.expectEqual("r.result.name", "Bob")
+        harness.expectEqual("r.result.firstName", "Alice")
+        harness.expectEqual("Object.keys(r.result).length", 2)
+    }
+
+    @Test("Keyword record fields keep their values' types")
+    func testRecordKeywordFieldTypes() {
+        let harness = JSTestHarness()
+        harness.loadModule(HSOSAScriptModule.self, as: "osascript")
+
+        harness.eval("var r = hs.osascript.applescriptSync('return {bounds:{1, 2, 3, 4}, size:10}');")
+        #expect(harness.evalBool("r.success") == true)
+        harness.expectTrue("Array.isArray(r.result.bounds)")
+        harness.expectEqual("r.result.bounds.join(',')", "1,2,3,4")
+        harness.expectEqual("r.result.size", 10)
+    }
+
+    @Test("Multi-word keywords from Standard Additions are named as AppleScript shows them")
+    func testRecordStandardAdditionsKeys() {
+        let harness = JSTestHarness()
+        harness.loadModule(HSOSAScriptModule.self, as: "osascript")
+
+        harness.eval("var r = hs.osascript.applescriptSync('return info for POSIX file \"/tmp\"');")
+        #expect(harness.evalBool("r.success") == true)
+        harness.expectEqual("r.result.name", "tmp")
+        #expect(harness.evalBool("r.result.folder") == true)
+        harness.expectEqual("r.result['displayed name']", "tmp")
+        harness.expectTrue("typeof r.result['creation date'] === 'string'")
+        harness.expectTrue("!isNaN(Date.parse(r.result['creation date']))")
+    }
+
+    @Test("A record typed as a class gets a class field")
+    func testTypedRecordHasClass() {
+        let harness = JSTestHarness()
+        harness.loadModule(HSOSAScriptModule.self, as: "osascript")
+
+        // AppleScript returns a record with a 'class' field as a descriptor of that
+        // class's type ('long' here), rather than as a plain 'reco'.
+        harness.eval("var r = hs.osascript.applescriptSync('return {class:integer, id:3}');")
+        #expect(harness.evalBool("r.success") == true)
+        harness.expectEqual("r.result.class", "integer")
+        harness.expectEqual("r.result.id", 3)
+        harness.expectEqual("r.raw", "{class:integer, id:3}")
+    }
+
+    @Test("A keyword field whose name is taken by a user-defined key is kept in raw form")
+    func testRecordKeyCollision() {
+        let harness = JSTestHarness()
+        harness.loadModule(HSOSAScriptModule.self, as: "osascript")
+
+        harness.eval("var r = hs.osascript.applescriptSync('return {name:1, |name|:2}');")
+        #expect(harness.evalBool("r.success") == true)
+        harness.expectEqual("r.result.name", 2)
+        harness.expectEqual("r.result['«class pnam»']", 1)
+    }
+
+    @Test("Application properties are named with the application's terminology")
+    func testAppPropertiesRecord() {
+        let harness = JSTestHarness()
+        harness.loadModule(HSOSAScriptModule.self, as: "osascript")
+
+        harness.eval("var r = hs.osascript.applescriptSync('tell application \"Finder\" to return properties of home');")
+        #expect(harness.evalBool("r.success") == true)
+        harness.expectEqual("r.result.class", "folder")
+        harness.expectTrue("typeof r.result.name === 'string' && r.result.name.length > 0")
+        // Finder's own terms, and one of its enumerations.
+        harness.expectEqual("r.result['owner privileges']", "read write")
+        // Object specifiers are shown as AppleScript source.
+        harness.expectTrue("r.result.disk.indexOf('of application \"Finder\"') !== -1")
+    }
+
+    @Test("raw shows records and lists as AppleScript source")
+    func testRawForRecordsAndLists() {
+        let harness = JSTestHarness()
+        harness.loadModule(HSOSAScriptModule.self, as: "osascript")
+
+        harness.eval("var rRec = hs.osascript.applescriptSync('return {name:\"Bob\", firstName:\"Alice\"}');")
+        harness.expectEqual("rRec.raw", "{name:\"Bob\", firstName:\"Alice\"}")
+
+        harness.eval("var rList = hs.osascript.applescriptSync('return {1, 2, 3}');")
+        harness.expectEqual("rList.raw", "{1, 2, 3}")
+    }
+
+    @Test("Dates become ISO 8601 strings")
+    func testDates() {
+        let harness = JSTestHarness()
+        harness.loadModule(HSOSAScriptModule.self, as: "osascript")
+
+        harness.eval("var rAS = hs.osascript.applescriptSync('return current date');")
+        #expect(harness.evalBool("rAS.success") == true)
+        harness.expectTrue("typeof rAS.result === 'string' && !isNaN(Date.parse(rAS.result))")
+        harness.expectTrue("rAS.raw.indexOf('date ') === 0")
+
+        harness.eval("var rJS = hs.osascript.javascriptSync('new Date(86400000)');")
+        harness.expectEqual("rJS.result", "1970-01-02T00:00:00Z")
+    }
+
+    @Test("File references become POSIX paths")
+    func testFileReferences() {
+        let harness = JSTestHarness()
+        harness.loadModule(HSOSAScriptModule.self, as: "osascript")
+
+        harness.eval("var rFile = hs.osascript.applescriptSync('return POSIX file \"/tmp\"');")
+        harness.expectEqual("rFile.result", "/tmp")
+
+        harness.eval("var rAlias = hs.osascript.applescriptSync('return path to home folder');")
+        harness.expectTrue("rAlias.result.indexOf('/') === 0 && rAlias.result.slice(-1) === '/'")
+
+        harness.eval("var rPath = hs.osascript.javascriptSync('Path(\"/tmp\")');")
+        harness.expectEqual("rPath.result", "/private/tmp")
+    }
+
+    @Test("Types and constants become their names")
+    func testTypesAndConstants() {
+        let harness = JSTestHarness()
+        harness.loadModule(HSOSAScriptModule.self, as: "osascript")
+
+        harness.eval("var r = hs.osascript.applescriptSync('return {integer, text, yes, missing value}');")
+        #expect(harness.evalBool("r.success") == true)
+        harness.expectEqual("r.result[0]", "integer")
+        harness.expectEqual("r.result[1]", "text")
+        harness.expectEqual("r.result[2]", "yes")
+        harness.expectTrue("r.result[3] === null")
     }
 
     // MARK: - AppleScript Error Handling Tests

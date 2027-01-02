@@ -117,9 +117,10 @@ class HSOSAScriptXPCHelper {
                                  jsonMessage: nil)
         }
 
+        let languageInstance = OSALanguageInstance(language: osaLanguage)
         let script = OSAScript(source: request.source,
                                from: nil,
-                               languageInstance: OSALanguageInstance(language: osaLanguage),
+                               languageInstance: languageInstance,
                                using: [])
 
         let compiled = signposter.withIntervalSignpost("Compile", id: signpostID) { () -> HSOSAResponse? in
@@ -135,9 +136,14 @@ class HSOSAScriptXPCHelper {
             return compileFailure
         }
 
+        // The display value is the result as the script's language shows it, e.g.
+        // `{name:"Bob", size:10}`. It's the script's own rendering of its result, which
+        // re-displaying the returned descriptor can't always reproduce (a record with a
+        // `class` field comes back typed as that class, e.g. `integer`).
         var execError: NSDictionary?
+        var displayValue: NSAttributedString?
         let executed = signposter.withIntervalSignpost("Execute", id: signpostID) {
-            script.executeAndReturnError(&execError)
+            script.executeAndReturnDisplayValue(&displayValue, error: &execError)
         }
         guard let result = executed else {
             let message = errorMessage(from: execError, fallback: "Execution failed")
@@ -148,8 +154,19 @@ class HSOSAScriptXPCHelper {
         // Finally, attempt to convert the response into a dictionary of foundation objects
         // and encode that to JSON
         return signposter.withIntervalSignpost("Serialise", id: signpostID) {
-            let rawString  = result.stringValue ?? ""
-            let jsonObject = result.toJSONCompatibleObject()
+            // Names of record keys, constants and object specifiers are resolved with
+            // the terminology the script loaded, so this must use its language instance.
+            let displayer = OSADescriptorDisplayer(languageInstance: languageInstance)
+
+            // Text is returned as is; anything else as the script's language shows it,
+            // as most other values (records, lists, dates, ...) have no stringValue.
+            let rawString: String
+            if result.isTextDescriptor {
+                rawString = result.stringValue ?? ""
+            } else {
+                rawString = displayValue?.string ?? result.stringValue ?? ""
+            }
+            let jsonObject = result.toJSONCompatibleObject(using: displayer)
 
             if let jsonData = try? JSONSerialization.data(withJSONObject: jsonObject, options: [.fragmentsAllowed]),
                let jsonString = String(data: jsonData, encoding: .utf8) {

@@ -73,10 +73,31 @@ import JavaScriptCore
 /// Prefer the async API, and only use the `*Sync` variants for scripts that are
 /// known to finish quickly.
 ///
-/// The `result` field is typed based on what the script returned: strings,
-/// numbers, booleans, lists, and records are all mapped to their JavaScript
-/// equivalents. `null` is used for AppleScript's `missing value` and for any
-/// failure case.
+/// ## Result types
+///
+/// The `result` field is typed based on what the script returned:
+///
+/// - Strings, numbers, booleans and lists become their JavaScript equivalents.
+/// - Records become objects, keeping every field. Keys are named the way
+///   AppleScript shows them, including the terminology of any application the
+///   script talks to, e.g. `{name:"Bob", firstName:"Alice"}` or
+///   `info for`'s `{"displayed name": "tmp", folder: true, ...}`; use bracket
+///   notation for keys with spaces. A field AppleScript has no name for is keyed `«class xxxx»`.
+///   Records of an application's properties (`properties of home`) also have a
+///   `class` field, e.g. `"folder"`.
+/// - Dates become ISO 8601 strings, e.g. `"2026-01-02T12:00:00Z"`, which
+///   `new Date()` accepts.
+/// - Files (`alias`, `POSIX file`, `file`, OSA JavaScript's `Path()`) become
+///   POSIX paths, e.g. `"/Users/me/"`.
+/// - Types and constants become their names, e.g. `"integer"` or `"read write"`.
+/// - References to an application's objects, and anything else with no
+///   JavaScript equivalent, become their source text, e.g.
+///   `'folder "Users" of startup disk of application "Finder"'`.
+/// - `null` is used for AppleScript's `missing value` and for any failure case.
+///
+/// The `raw` field holds text results as they are, and any other result the way
+/// the script's language shows it, e.g. `{name:"Bob", firstName:"Alice"}` or
+/// `date "Friday, 2 January 2026 at 12:00:00"`.
 ///
 /// ## Examples
 ///
@@ -120,7 +141,7 @@ import JavaScriptCore
 /// - Typedef HSOSAScriptResult: The outcome of running a script
 ///   - success: {boolean} `true` if the script ran without error
 ///   - result: {any} Parsed return value of the script, or `null` on failure
-///   - raw: {string} Raw string representation of the result, or the error message on failure
+///   - raw: {string} The result as the script's language shows it (text results as they are), or the error message on failure
 @objc protocol HSOSAScriptModuleAPI: JSExport {
     /// Run an AppleScript source string.
     ///
