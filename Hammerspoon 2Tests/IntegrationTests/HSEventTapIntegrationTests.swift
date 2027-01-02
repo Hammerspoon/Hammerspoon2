@@ -730,6 +730,225 @@ struct HSEventTapTests {
             #expect(!harness.hasException)
         }
 
+        // MARK: Scroll deltas and phases
+
+        @Test("scrollingDeltaX and scrollingDeltaY report a scroll event's line deltas")
+        func testScrollingDeltasFromMadeEvent() {
+            let harness = makeHarness()
+            harness.eval("var evt = hs.eventtap.makeScrollWheelEvent(2, 3, 500, 400)")
+            #expect(harness.evalDouble("evt.scrollingDeltaX") == 2)
+            #expect(harness.evalDouble("evt.scrollingDeltaY") == 3)
+            #expect(!harness.hasException)
+        }
+
+        @Test("Negating scrollingDeltaY negates the pixel delta too")
+        func testNegatingScrollingDeltaYScalesPixelDelta() throws {
+            let harness = makeHarness()
+            harness.eval("var evt = hs.eventtap.makeScrollWheelEvent(0, 3, 500, 400)")
+            let pixels = try #require(harness.evalDouble("evt.scrollingPixelDeltaY"))
+            #expect(pixels != 0)
+            harness.eval("evt.scrollingDeltaY = -evt.scrollingDeltaY")
+            #expect(harness.evalDouble("evt.scrollingDeltaY") == -3)
+            #expect(harness.evalDouble("evt.scrollingPixelDeltaY") == -pixels)
+            #expect(!harness.hasException)
+        }
+
+        @Test("Negating scrollingDeltaX negates the pixel delta too")
+        func testNegatingScrollingDeltaXScalesPixelDelta() throws {
+            let harness = makeHarness()
+            harness.eval("var evt = hs.eventtap.makeScrollWheelEvent(2, 0, 500, 400)")
+            let pixels = try #require(harness.evalDouble("evt.scrollingPixelDeltaX"))
+            #expect(pixels != 0)
+            harness.eval("evt.scrollingDeltaX = -evt.scrollingDeltaX")
+            #expect(harness.evalDouble("evt.scrollingDeltaX") == -2)
+            #expect(harness.evalDouble("evt.scrollingPixelDeltaX") == -pixels)
+            #expect(!harness.hasException)
+        }
+
+        @Test("scrollingDeltaY accepts fractional lines, rounding the whole-line field and scaling pixels")
+        func testScrollingDeltaYFractional() throws {
+            let harness = makeHarness()
+            let cgEvent = try #require(CGEvent(scrollWheelEvent2Source: nil, units: .line,
+                                               wheelCount: 1, wheel1: 2, wheel2: 0, wheel3: 0))
+            let pixels = cgEvent.getDoubleValueField(.scrollWheelEventPointDeltaAxis1)
+            #expect(pixels != 0)
+            harness.context.setObject(HSEventTapEvent(cgEvent: cgEvent), forKeyedSubscript: "evt" as NSString)
+            harness.eval("evt.scrollingDeltaY = 1.5")
+            #expect(harness.evalDouble("evt.scrollingDeltaY") == 1.5)
+            // Applications that only read whole lines see the value rounded
+            #expect(cgEvent.getIntegerValueField(.scrollWheelEventDeltaAxis1) == 2)
+            #expect(cgEvent.getDoubleValueField(.scrollWheelEventFixedPtDeltaAxis1) == 1.5)
+            #expect(cgEvent.getDoubleValueField(.scrollWheelEventPointDeltaAxis1) == (pixels * 0.75).rounded())
+            #expect(!harness.hasException)
+        }
+
+        @Test("Setting a scroll axis that started at zero gives it line and pixel deltas")
+        func testScrollingDeltaFromZeroAxis() throws {
+            let harness = makeHarness()
+            let cgEvent = try #require(CGEvent(scrollWheelEvent2Source: nil, units: .line,
+                                               wheelCount: 2, wheel1: 3, wheel2: 0, wheel3: 0))
+            harness.context.setObject(HSEventTapEvent(cgEvent: cgEvent), forKeyedSubscript: "evt" as NSString)
+            harness.eval("evt.scrollingDeltaX = -2")
+            #expect(harness.evalDouble("evt.scrollingDeltaX") == -2)
+            #expect(cgEvent.getIntegerValueField(.scrollWheelEventDeltaAxis2) == -2)
+            #expect(cgEvent.getDoubleValueField(.scrollWheelEventFixedPtDeltaAxis2) == -2)
+            // There is no old pixel delta to scale, so it's the one CoreGraphics computes for
+            // the new line delta, which scrolls the same way
+            #expect(cgEvent.getDoubleValueField(.scrollWheelEventPointDeltaAxis2) < 0)
+            #expect(!harness.hasException)
+        }
+
+        @Test("Non-finite scroll deltas are ignored")
+        func testScrollingDeltaNonFinite() {
+            let harness = makeHarness()
+            harness.eval("var evt = hs.eventtap.makeScrollWheelEvent(0, 3, 500, 400)")
+            harness.eval("evt.scrollingDeltaY = NaN; evt.scrollingDeltaY = Infinity")
+            #expect(harness.evalDouble("evt.scrollingDeltaY") == 3)
+            #expect(!harness.hasException)
+        }
+
+        @Test("Setting the scroll pixel deltas changes only the pixel deltas")
+        func testSetScrollingPixelDeltas() {
+            let harness = makeHarness()
+            harness.eval("var evt = hs.eventtap.makeScrollWheelEvent(2, 3, 500, 400)")
+            harness.eval("evt.scrollingPixelDeltaX = -12; evt.scrollingPixelDeltaY = 40")
+            #expect(harness.evalDouble("evt.scrollingPixelDeltaX") == -12)
+            #expect(harness.evalDouble("evt.scrollingPixelDeltaY") == 40)
+            #expect(harness.evalDouble("evt.scrollingDeltaX") == 2)
+            #expect(harness.evalDouble("evt.scrollingDeltaY") == 3)
+            #expect(!harness.hasException)
+        }
+
+        @Test("scrollPhase and momentumPhase are null outside a gesture")
+        func testScrollPhasesNullOutsideGesture() {
+            let harness = makeHarness()
+            harness.eval("var evt = hs.eventtap.makeScrollWheelEvent(0, 3, 500, 400)")
+            harness.eval("var key = hs.eventtap.makeKeyEvent('a', true)")
+            harness.expectTrue("evt.scrollPhase === null && evt.momentumPhase === null")
+            harness.expectTrue("key.scrollPhase === null && key.momentumPhase === null")
+            #expect(!harness.hasException)
+        }
+
+        @Test("scrollPhase names each phase of a scrolling gesture",
+              arguments: [(CGScrollPhase.mayBegin, "mayBegin"), (.began, "began"), (.changed, "changed"),
+                          (.ended, "ended"), (.cancelled, "cancelled")])
+        func testScrollPhaseNames(phase: CGScrollPhase, name: String) throws {
+            let harness = makeHarness()
+            let cgEvent = try #require(CGEvent(scrollWheelEvent2Source: nil, units: .pixel,
+                                               wheelCount: 1, wheel1: 10, wheel2: 0, wheel3: 0))
+            cgEvent.setIntegerValueField(.scrollWheelEventScrollPhase, value: Int64(phase.rawValue))
+            harness.context.setObject(HSEventTapEvent(cgEvent: cgEvent), forKeyedSubscript: "evt" as NSString)
+            #expect(harness.evalString("evt.scrollPhase") == name)
+            harness.expectTrue("evt.momentumPhase === null")
+            #expect(!harness.hasException)
+        }
+
+        @Test("momentumPhase names each phase of momentum scrolling",
+              arguments: [(CGMomentumScrollPhase.begin, "began"), (.continuous, "changed"), (.end, "ended")])
+        func testMomentumPhaseNames(phase: CGMomentumScrollPhase, name: String) throws {
+            let harness = makeHarness()
+            let cgEvent = try #require(CGEvent(scrollWheelEvent2Source: nil, units: .pixel,
+                                               wheelCount: 1, wheel1: 10, wheel2: 0, wheel3: 0))
+            cgEvent.setIntegerValueField(.scrollWheelEventMomentumPhase, value: Int64(phase.rawValue))
+            harness.context.setObject(HSEventTapEvent(cgEvent: cgEvent), forKeyedSubscript: "evt" as NSString)
+            #expect(harness.evalString("evt.momentumPhase") == name)
+            harness.expectTrue("evt.scrollPhase === null")
+            #expect(!harness.hasException)
+        }
+
+        // MARK: Other event fields
+
+        @Test("clickCount reports and sets a mouse event's click count")
+        func testClickCount() {
+            let harness = makeHarness()
+            harness.eval("var click = hs.eventtap.makeMouseEvent(hs.eventtap.eventTypes.leftMouseDown, 400, 300, 0)")
+            #expect(harness.evalInt("click.clickCount") == 1)
+            harness.eval("click.clickCount = 2")
+            #expect(harness.evalInt("click.clickCount") == 2)
+            #expect(harness.evalInt("click.duplicate().clickCount") == 2)
+            #expect(!harness.hasException)
+        }
+
+        @Test("Mouse-only fields are 0 for keyboard events")
+        func testMouseFieldsZeroForKeyEvents() {
+            let harness = makeHarness()
+            harness.eval("var key = hs.eventtap.makeKeyEvent('a', true)")
+            #expect(harness.evalInt("key.clickCount") == 0)
+            #expect(harness.evalDouble("key.mouseDeltaX") == 0)
+            #expect(harness.evalDouble("key.mouseDeltaY") == 0)
+            #expect(harness.evalDouble("key.pressure") == 0)
+            #expect(!harness.hasException)
+        }
+
+        @Test("mouseDeltaX and mouseDeltaY report a mouse event's movement")
+        func testMouseDeltas() throws {
+            let harness = makeHarness()
+            let cgEvent = try #require(CGEvent(mouseEventSource: nil, mouseType: .mouseMoved,
+                                               mouseCursorPosition: CGPoint(x: 100, y: 100), mouseButton: .left))
+            cgEvent.setIntegerValueField(.mouseEventDeltaX, value: 7)
+            cgEvent.setIntegerValueField(.mouseEventDeltaY, value: -4)
+            harness.context.setObject(HSEventTapEvent(cgEvent: cgEvent), forKeyedSubscript: "evt" as NSString)
+            #expect(harness.evalDouble("evt.mouseDeltaX") == 7)
+            #expect(harness.evalDouble("evt.mouseDeltaY") == -4)
+            #expect(!harness.hasException)
+        }
+
+        @Test("pressure reports a mouse event's pressure")
+        func testPressure() throws {
+            let harness = makeHarness()
+            let cgEvent = try #require(CGEvent(mouseEventSource: nil, mouseType: .leftMouseDragged,
+                                               mouseCursorPosition: CGPoint(x: 100, y: 100), mouseButton: .left))
+            cgEvent.setDoubleValueField(.mouseEventPressure, value: 0.25)
+            harness.context.setObject(HSEventTapEvent(cgEvent: cgEvent), forKeyedSubscript: "evt" as NSString)
+            // CoreGraphics stores pressure in 8 bits, so 0.25 reads back as 63/255.
+            let pressure = try #require(harness.evalDouble("evt.pressure"))
+            #expect(abs(pressure - 0.25) < 0.01)
+            #expect(!harness.hasException)
+        }
+
+        @Test("keyboardType is set for keyboard events and 0 for others")
+        func testKeyboardType() throws {
+            let harness = makeHarness()
+            let cgEvent = try #require(CGEvent(keyboardEventSource: nil, virtualKey: 0, keyDown: true))
+            cgEvent.setIntegerValueField(.keyboardEventKeyboardType, value: 40)
+            harness.context.setObject(HSEventTapEvent(cgEvent: cgEvent), forKeyedSubscript: "evt" as NSString)
+            harness.eval("var click = hs.eventtap.makeMouseEvent(hs.eventtap.eventTypes.leftMouseDown, 400, 300, 0)")
+            #expect(harness.evalInt("evt.keyboardType") == 40)
+            #expect(harness.evalInt("click.keyboardType") == 0)
+            #expect(!harness.hasException)
+        }
+
+        @Test("userData defaults to 0 and can be set")
+        func testUserData() {
+            let harness = makeHarness()
+            harness.eval("var evt = hs.eventtap.makeKeyEvent('a', true)")
+            #expect(harness.evalInt("evt.userData") == 0)
+            harness.eval("evt.userData = 4242")
+            #expect(harness.evalInt("evt.userData") == 4242)
+            #expect(harness.evalInt("evt.duplicate().userData") == 4242)
+            #expect(!harness.hasException)
+        }
+
+        @Test("targetPID reports the process an event is addressed to")
+        func testTargetPID() throws {
+            let harness = makeHarness()
+            let cgEvent = try #require(CGEvent(keyboardEventSource: nil, virtualKey: 0, keyDown: true))
+            cgEvent.setIntegerValueField(.eventTargetUnixProcessID, value: 321)
+            harness.context.setObject(HSEventTapEvent(cgEvent: cgEvent), forKeyedSubscript: "evt" as NSString)
+            #expect(harness.evalInt("evt.targetPID") == 321)
+            #expect(!harness.hasException)
+        }
+
+        @Test("timestamp reports when an event occurred, in nanoseconds since boot")
+        func testTimestamp() throws {
+            let harness = makeHarness()
+            let cgEvent = try #require(CGEvent(keyboardEventSource: nil, virtualKey: 0, keyDown: true))
+            cgEvent.timestamp = 123_456_789
+            harness.context.setObject(HSEventTapEvent(cgEvent: cgEvent), forKeyedSubscript: "evt" as NSString)
+            #expect(harness.evalInt("evt.timestamp") == 123_456_789)
+            #expect(!harness.hasException)
+        }
+
         // MARK: System keys
         //
         // These only build and decode events - posting them would play/pause media or change the
