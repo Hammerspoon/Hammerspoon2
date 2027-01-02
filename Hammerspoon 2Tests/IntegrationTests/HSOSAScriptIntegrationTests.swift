@@ -328,6 +328,13 @@ struct HSOSAScriptIntegrationTests {
         #expect(harness.evalBool("r.success") == true)
         harness.expectEqual("r.result.name", 2)
         harness.expectEqual("r.result['«class pnam»']", 1)
+
+        // Even when the raw form is taken too, the field is kept.
+        harness.eval("var r2 = hs.osascript.applescriptSync('return {name:1, |name|:2, |«class pnam»|:3}');")
+        #expect(harness.evalBool("r2.success") == true)
+        harness.expectEqual("r2.result.name", 2)
+        harness.expectEqual("r2.result['«class pnam»']", 3)
+        harness.expectEqual("r2.result['«class pnam» 2']", 1)
     }
 
     @Test("Application properties are named with the application's terminology")

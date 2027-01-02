@@ -232,13 +232,19 @@ extension NSAppleEventDescriptor {
 
         // User-defined keys go in first, as they are exactly what the script wrote.
         // A keyword field whose name is already taken (`{name:1, |name|:2}`) keeps
-        // its raw form, so that it isn't lost either.
+        // its raw form, numbered if even that is taken, so that it isn't lost either.
         func insert(_ value: Any, keyword: AEKeyword) {
-            let name = displayer.recordKey(for: keyword)
-            let key = dict[name] == nil ? name : "«class \(fourCharCode(keyword))»"
-            if dict[key] == nil {
-                dict[key] = value
+            var key = displayer.recordKey(for: keyword)
+            if dict[key] != nil {
+                let rawKey = "«class \(fourCharCode(keyword))»"
+                key = rawKey
+                var suffix = 2
+                while dict[key] != nil {
+                    key = "\(rawKey) \(suffix)"
+                    suffix += 1
+                }
             }
+            dict[key] = value
         }
 
         if descriptorType != kTypeAERecord {
