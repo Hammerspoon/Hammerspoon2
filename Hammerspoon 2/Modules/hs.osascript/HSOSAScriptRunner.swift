@@ -31,7 +31,7 @@ final class HSOSAScriptRunner: Sendable {
     /// - Returns: A tuple where:
     ///   - `success` mirrors the helper's success flag.
     ///   - `resultJSON` is a JSON string of the parsed result (nil on failure).
-    ///   - `raw` is `result.stringValue` on success, or the error message on failure.
+    ///   - `raw` is the result's display text on success, or the error message on failure.
     /// - Throws: Only for XPC infrastructure failures (connection refused, helper crash
     ///   before reply, etc.).  Script-level errors are returned as `(false, nil, message)`.
     func run(source: String, language: String) async throws -> (Bool, String?, String) {
@@ -80,7 +80,7 @@ final class HSOSAScriptRunner: Sendable {
     /// - Returns: A tuple where:
     ///   - `success` mirrors the helper's success flag.
     ///   - `resultJSON` is a JSON string of the parsed result (nil on failure).
-    ///   - `raw` is `result.stringValue` on success, or the error message on failure.
+    ///   - `raw` is the result's display text on success, or the error message on failure.
     /// - Throws: Only for XPC infrastructure failures (connection refused, helper crash, etc.).
     ///   Script-level errors are returned as `(false, nil, message)`.
     func runSync(source: String, language: String) throws -> (Bool, String?, String) {
