@@ -114,6 +114,21 @@ import Carbon
     /// ```
     @objc var scrollingDeltaY: Double { get }
 
+    /// Whether this scroll wheel event came from a device that scrolls continuously, such as a
+    /// trackpad or Magic Mouse, rather than one that scrolls in discrete steps, such as a
+    /// traditional mouse wheel. Always false for events that aren't scroll wheel events.
+    /// - Example:
+    /// ```js
+    /// const tap = hs.eventtap.addWatcher([hs.eventtap.eventTypes.scrollWheel], (event) => {
+    ///     // Only affect the mouse wheel, not the trackpad
+    ///     if (event.isContinuousScroll) return hs.eventtap.emit
+    ///     console.log("Mouse wheel scrolled " + event.scrollingDeltaY + " lines")
+    ///     return hs.eventtap.emit
+    /// })
+    /// tap.start()
+    /// ```
+    @objc var isContinuousScroll: Bool { get }
+
     /// The Unicode characters produced by this keyboard event, or null for non-keyboard events
     /// - Example:
     /// ```js
@@ -262,6 +277,11 @@ import Carbon
 
     @objc var scrollingDeltaY: Double {
         return Double(cgEvent.getIntegerValueField(.scrollWheelEventDeltaAxis1))
+    }
+
+    @objc var isContinuousScroll: Bool {
+        guard cgEvent.type == .scrollWheel else { return false }
+        return cgEvent.getIntegerValueField(.scrollWheelEventIsContinuous) != 0
     }
 
     @objc var characters: String? {
