@@ -666,6 +666,38 @@ struct HSEventTapTests {
             #expect(!harness.hasException)
         }
 
+        @Test("isContinuousScroll is false for a line-based scroll wheel event")
+        func testMakeScrollWheelEventIsNotContinuous() {
+            let harness = makeHarness()
+            harness.eval("var evt = hs.eventtap.makeScrollWheelEvent(0, 3, 500, 400)")
+            #expect(harness.evalBool("evt.isContinuousScroll") == false)
+            #expect(!harness.hasException)
+        }
+
+        @Test("isContinuousScroll is true for a scroll wheel event from a continuous device")
+        func testIsContinuousScrollForContinuousEvent() throws {
+            let harness = makeHarness()
+            let cgEvent = try #require(CGEvent(scrollWheelEvent2Source: nil, units: .pixel,
+                                               wheelCount: 1, wheel1: 10, wheel2: 0, wheel3: 0))
+            // Set the field explicitly, as a trackpad would, rather than relying on how
+            // CoreGraphics fills it in for synthesised pixel events.
+            cgEvent.setIntegerValueField(.scrollWheelEventIsContinuous, value: 1)
+            harness.context.setObject(HSEventTapEvent(cgEvent: cgEvent), forKeyedSubscript: "evt" as NSString)
+            #expect(harness.evalBool("evt.isContinuousScroll") == true)
+            #expect(harness.evalBool("evt.duplicate().isContinuousScroll") == true)
+            #expect(!harness.hasException)
+        }
+
+        @Test("isContinuousScroll is false for events that aren't scroll wheel events")
+        func testIsContinuousScrollForNonScrollEvent() {
+            let harness = makeHarness()
+            harness.eval("var key = hs.eventtap.makeKeyEvent('a', true)")
+            harness.eval("var click = hs.eventtap.makeMouseEvent(hs.eventtap.eventTypes.leftMouseDown, 400, 300, 0)")
+            #expect(harness.evalBool("key.isContinuousScroll") == false)
+            #expect(harness.evalBool("click.isContinuousScroll") == false)
+            #expect(!harness.hasException)
+        }
+
         // MARK: System keys
         //
         // These only build and decode events - posting them would play/pause media or change the
