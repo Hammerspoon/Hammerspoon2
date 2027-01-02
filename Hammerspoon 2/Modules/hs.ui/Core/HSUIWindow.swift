@@ -385,6 +385,44 @@ import SwiftUI
     /// ```
     @objc func backgroundColor(_ colorValue: JSValue) -> HSUIWindow
 
+    /// Give the window a Liquid Glass background
+    ///
+    /// The window's content sits on the same frosted, light-bending glass as the system's own
+    /// panels, in a rounded rectangle that also clips the content to its corners, with the
+    /// window's shadow following that shape. It adapts to light and dark mode, and to the
+    /// Increase Contrast and Reduce Transparency accessibility settings, on its own.
+    ///
+    /// It's for borderless windows (`.titled(false)`), such as a floating panel or HUD: a window
+    /// with a title bar logs a warning and keeps its usual background. To put a web view on the
+    /// glass, turn off the web view's own background with `contentBackground(false)`, and leave
+    /// the page's background transparent.
+    ///
+    /// This replaces any `backgroundColor()`, and `backgroundColor()` replaces the glass: the
+    /// last one called wins. Call it before the window is first shown.
+    ///
+    /// - Parameter options?: How the glass looks
+    ///   - cornerRadius?: {number} The radius of the glass's corners, in points. Defaults to 16
+    ///   - style?: {"regular" | "clear"} `"regular"` (the default) frosts what's behind the window, for content that needs to stay legible over anything. `"clear"` is more transparent, for content over media
+    ///   - tint?: {string | HSColor} A hex color string or HSColor object to tint the glass with. Use a translucent color, such as `"#0A84FF40"`, to keep the glass see-through
+    /// - Returns: Self for chaining
+    /// - Example:
+    /// ```js
+    /// // A Spotlight-like panel: a web page on Liquid Glass
+    /// const page = hs.ui.webview()
+    ///     .contentBackground(false)
+    ///     .loadHTML("<input placeholder='Search' autofocus style='font-size: 24px; width: 100%; background: transparent; border: none; outline: none'>")
+    ///
+    /// hs.ui.window({x: 400, y: 200, w: 600, h: 60})
+    ///     .titled(false)
+    ///     .level("floating")
+    ///     .allowKeyboardFocus(true)
+    ///     .acceptFirstClick(true)
+    ///     .backgroundGlass({cornerRadius: 20})
+    ///     .webview(page)
+    ///     .show()
+    /// ```
+    @objc func backgroundGlass(_ options: JSValue) -> HSUIWindow
+
     // MARK: Shape Elements
 
     /// Add a rectangle shape
@@ -658,6 +696,9 @@ import SwiftUI
     // The standard window background, which follows the system appearance like Color.primary
     // (the default text color) does
     private var windowBackgroundColor = Color(nsColor: .windowBackgroundColor)
+    // Set by backgroundGlass(), and cleared by backgroundColor(): the glass is drawn instead of
+    // windowBackgroundColor, in a borderless window
+    private var windowGlass: UIGlassBackground?
     private weak var module: HSUIModule?
 
     // A shown window is active: it stays on screen, with its callbacks (and those of any web
@@ -790,10 +831,23 @@ import SwiftUI
             defer: false
         )
 
-        let contentView = UICanvasView(element: root, backgroundColor: windowBackgroundColor)
+        if windowGlass != nil && isTitled {
+            // The title bar is drawn on the window's background, which the glass has to clear
+            AKWarning("hs.ui.window: backgroundGlass() only works on a window with titled(false); using its background color instead")
+        }
+        let background: UICanvasBackground
+        if let windowGlass, !isTitled {
+            background = .glass(windowGlass)
+            // Only the glass is drawn, so the window server shapes the shadow to its corners
+            window.backgroundColor = .clear
+            window.hasShadow = true
+        } else {
+            background = .color(windowBackgroundColor)
+            window.backgroundColor = NSColor(windowBackgroundColor)
+        }
+        let contentView = UICanvasView(element: root, background: background)
         window.contentView = NSHostingView(rootView: contentView)
         window.isOpaque = false
-        window.backgroundColor = NSColor(windowBackgroundColor)
         window.level = resolvedLevel()
         window.canBecomeKeyOverride = canBecomeKeyOverride
         window.acceptsFirstClick = acceptsFirstClick
@@ -996,9 +1050,47 @@ import SwiftUI
     @objc func backgroundColor(_ colorValue: JSValue) -> HSUIWindow {
         if let hsColor = HSColor.fromJSValue(colorValue) {
             windowBackgroundColor = hsColor.color
+            windowGlass = nil
         } else {
             AKError("hs.ui.window: backgroundColor() requires a hex color string or HSColor object")
         }
+        return self
+    }
+
+    @objc func backgroundGlass(_ options: JSValue) -> HSUIWindow {
+        var glass = UIGlassBackground()
+
+        if options.isObject {
+            if let style = options.forProperty("style"), !style.isUndefined, !style.isNull {
+                switch style.toString() {
+                case "regular": glass.style = .regular
+                case "clear":   glass.style = .clear
+                default:
+                    AKError("hs.ui.window: backgroundGlass() style must be 'regular' or 'clear'")
+                    return self
+                }
+            }
+            if let tint = options.forProperty("tint"), !tint.isUndefined, !tint.isNull {
+                // nsColor(from:) rejects a malformed hex string, where fromJSValue() makes it black
+                guard let color = HSColor.nsColor(from: tint) else {
+                    AKError("hs.ui.window: backgroundGlass() tint requires a hex color string or HSColor object")
+                    return self
+                }
+                glass.tint = color
+            }
+            if let radius = options.forProperty("cornerRadius"), !radius.isUndefined, !radius.isNull {
+                guard radius.isNumber, radius.toDouble().isFinite else {
+                    AKError("hs.ui.window: backgroundGlass() cornerRadius must be a number")
+                    return self
+                }
+                glass.cornerRadius = max(0, CGFloat(radius.toDouble()))
+            }
+        } else if !options.isUndefined && !options.isNull {
+            AKError("hs.ui.window: backgroundGlass() options must be an object, or omitted")
+            return self
+        }
+
+        windowGlass = glass
         return self
     }
 

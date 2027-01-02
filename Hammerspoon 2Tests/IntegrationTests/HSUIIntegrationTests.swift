@@ -527,6 +527,120 @@ struct HSUITests {
             harness.eval("w.destroy()")
         }
 
+        /// Shows the window built by `script` (which must assign it to `w`), and returns its
+        /// NSWindow and the background its canvas draws
+        private func shownBackground(_ script: String) throws -> (NSWindow, UICanvasBackground, JSTestHarness) {
+            let harness = makeHarness()
+            harness.eval(script + "\nw.show(); void 0")
+            #expect(!harness.hasException)
+            let win = try #require(harness.evalValue("w")?.toObjectOf(HSUIWindow.self) as? HSUIWindow)
+            let nsWindow = try #require(NSApp.windows.first { ($0.delegate as AnyObject?) === win })
+            let hosting = try #require(nsWindow.contentView as? NSHostingView<UICanvasView>)
+            return (nsWindow, hosting.rootView.background, harness)
+        }
+
+        private func glass(of background: UICanvasBackground) -> UIGlassBackground? {
+            guard case .glass(let glass) = background else { return nil }
+            return glass
+        }
+
+        private func glassCornerRadius(of background: UICanvasBackground) -> CGFloat? {
+            glass(of: background)?.cornerRadius
+        }
+
+        @Test("backgroundGlass() puts the content on glass in a transparent window with a shadow")
+        func testGlassBackground() throws {
+            let (nsWindow, background, harness) = try shownBackground("""
+                var w = hs.ui.window({x: 0, y: 0, w: 100, h: 100}).titled(false).backgroundGlass().text("Test")
+            """)
+            let options = try #require(glass(of: background))
+            #expect(options == UIGlassBackground())
+            #expect(options.cornerRadius == UIGlassBackground.defaultCornerRadius)
+            #expect(options.style == .regular)
+            #expect(options.tint == nil)
+            #expect(nsWindow.backgroundColor.alphaComponent == 0)
+            #expect(!nsWindow.isOpaque)
+            #expect(nsWindow.hasShadow)
+            harness.eval("w.destroy()")
+        }
+
+        @Test("backgroundGlass() takes a corner radius, style and tint")
+        func testGlassOptions() throws {
+            let (_, background, harness) = try shownBackground("""
+                var w = hs.ui.window({x: 0, y: 0, w: 100, h: 100})
+                    .titled(false)
+                    .backgroundGlass({cornerRadius: 8, style: "clear", tint: HSColor.hex("#0A84FF40")})
+                    .text("Test")
+            """)
+            let options = try #require(glass(of: background))
+            #expect(options.cornerRadius == 8)
+            #expect(options.style == .clear)
+            let tint = try #require(options.tint?.usingColorSpace(.sRGB))
+            #expect(abs(tint.redComponent - 0x0A / 255.0) < 0.01)
+            #expect(abs(tint.greenComponent - 0x84 / 255.0) < 0.01)
+            #expect(abs(tint.blueComponent - 1) < 0.01)
+            #expect(abs(tint.alphaComponent - 0x40 / 255.0) < 0.01)
+            harness.eval("w.destroy()")
+        }
+
+        @Test("backgroundGlass() leaves a titled window's background alone")
+        func testGlassTitledWindow() throws {
+            let (nsWindow, background, harness) = try shownBackground("""
+                var w = hs.ui.window({x: 0, y: 0, w: 100, h: 100}).backgroundGlass({}).text("Test")
+            """)
+            #expect(glassCornerRadius(of: background) == nil)
+            #expect(nsWindow.backgroundColor.usingColorSpace(.sRGB)?.alphaComponent == 1)
+            harness.eval("w.destroy()")
+        }
+
+        @Test("backgroundColor() and backgroundGlass() replace each other, the last one winning")
+        func testGlassAndColorReplaceEachOther() throws {
+            let (colorWindow, colorBackground, colorHarness) = try shownBackground("""
+                var w = hs.ui.window({x: 0, y: 0, w: 100, h: 100})
+                    .titled(false).backgroundGlass().backgroundColor("#FF0000").text("Test")
+            """)
+            #expect(glassCornerRadius(of: colorBackground) == nil)
+            #expect(colorWindow.backgroundColor.alphaComponent == 1)
+            colorHarness.eval("w.destroy()")
+
+            let (_, glassBackground, glassHarness) = try shownBackground("""
+                var w = hs.ui.window({x: 0, y: 0, w: 100, h: 100})
+                    .titled(false).backgroundColor("#FF0000").backgroundGlass().text("Test")
+            """)
+            #expect(glassCornerRadius(of: glassBackground) == UIGlassBackground.defaultCornerRadius)
+            glassHarness.eval("w.destroy()")
+        }
+
+        @Test("an invalid backgroundGlass() tint keeps the glass set before it")
+        func testGlassInvalidTintKeepsEarlierGlass() throws {
+            let (_, background, harness) = try shownBackground("""
+                var w = hs.ui.window({x: 0, y: 0, w: 100, h: 100})
+                    .titled(false)
+                    .backgroundGlass({cornerRadius: 8})
+                    .backgroundGlass({tint: "#GGGGGG"})
+                    .text("Test")
+            """)
+            #expect(glass(of: background) == UIGlassBackground(cornerRadius: 8))
+            harness.eval("w.destroy()")
+        }
+
+        @Test("backgroundGlass() with invalid options logs an error, doesn't throw, and leaves the background alone",
+              arguments: [
+                  "'big'",
+                  "{style: 'frosted'}",
+                  "{tint: 42}",
+                  "{tint: '#GGGGGG'}",
+                  "{cornerRadius: 'round'}",
+              ])
+        func testGlassInvalidOptions(options: String) throws {
+            let (nsWindow, background, harness) = try shownBackground("""
+                var w = hs.ui.window({x: 0, y: 0, w: 100, h: 100}).titled(false).backgroundGlass(\(options)).text("Test")
+            """)
+            #expect(glassCornerRadius(of: background) == nil)
+            #expect(nsWindow.backgroundColor.usingColorSpace(.sRGB)?.alphaComponent == 1)
+            harness.eval("w.destroy()")
+        }
+
         @Test("onHide does not fire if the window was never shown")
         func testOnHideDoesNotFireWithoutShow() {
             let harness = makeHarness()
@@ -1025,7 +1139,7 @@ struct HSUITests {
             let window = NSWindow(contentRect: NSRect(origin: CGPoint(x: 100, y: 100), size: size),
                                   styleMask: [.borderless], backing: .buffered, defer: false)
             window.isReleasedWhenClosed = false
-            window.contentView = NSHostingView(rootView: UICanvasView(element: root, backgroundColor: .clear))
+            window.contentView = NSHostingView(rootView: UICanvasView(element: root, background: .color(.clear)))
             window.orderFrontRegardless()
             settle(window)
             return window
