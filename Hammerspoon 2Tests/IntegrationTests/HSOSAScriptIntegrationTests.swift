@@ -342,14 +342,19 @@ struct HSOSAScriptIntegrationTests {
         let harness = JSTestHarness()
         harness.loadModule(HSOSAScriptModule.self, as: "osascript")
 
-        harness.eval("var r = hs.osascript.applescriptSync('tell application \"Finder\" to return properties of home');")
+        // Built from Finder's terms without sending Finder any events (compiling the
+        // tell block reads Finder's terminology, and `a reference to` isn't evaluated),
+        // so this needs no Automation permission. With a Finder class as its 'class',
+        // the record is typed as 'cfol', like the result of `properties of home`.
+        harness.eval("""
+        var r = hs.osascript.applescriptSync('tell application "Finder" to return {class:folder, owner privileges:read write, disk:a reference to startup disk}');
+        """)
         #expect(harness.evalBool("r.success") == true)
         harness.expectEqual("r.result.class", "folder")
-        harness.expectTrue("typeof r.result.name === 'string' && r.result.name.length > 0")
         // Finder's own terms, and one of its enumerations.
         harness.expectEqual("r.result['owner privileges']", "read write")
         // Object specifiers are shown as AppleScript source.
-        harness.expectTrue("r.result.disk.indexOf('of application \"Finder\"') !== -1")
+        harness.expectEqual("r.result.disk", "startup disk of application \"Finder\"")
     }
 
     @Test("raw shows records and lists as AppleScript source")
